@@ -34,6 +34,7 @@ Multiple family members edit this game with Antigravity. Follow these rules on *
 - `public/js/map-timber-creek.js` — Timber Creek arena (creek, bridges, log cabin, woodland).
 - `public/js/map-desert-dunes.js` — Desert Dunes arena (mega-dunes, oasis, mesas, palms, cacti).
 - `public/js/map-frozen-basin.js` — Frozen Basin arena (snow, ice lake, igloos, Santa's Workshop).
+- `public/js/map-iron-rail.js` — Iron Rail Canyon showcase arena (sunset canyon, railroad loop, deterministic moving freight train, steel stunt ramps, optional GLB loader hook).
 - `public/js/gameplay.js` — World loader, red ball, particle pool, `ATV` physics/AI, ball tag collisions, minimap, and HUD.
 - `public/js/multiplayer-and-main.js` — WebRTC + HTTP room sync, match lifecycle, Three.js scene init, animation loop, and lobby UI wiring.
 - `server.js` — Zero-dependency Node HTTP server serving `public/*`, `/healthz`, and `/api/atv-tag/v1/room/*`.

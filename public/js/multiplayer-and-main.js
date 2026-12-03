@@ -488,6 +488,9 @@ function animate() {
     cachedCreekWaterTex.offset.x = (cachedCreekWaterTex.offset.x + dt * 0.09) % 1;
     cachedCreekWaterTex.offset.y = (cachedCreekWaterTex.offset.y + dt * 0.025) % 1;
   }
+  if (currentMapId === 'iron_rail') {
+    updateIronRailTrain(dt);
+  }
   if (currentMapId === 'timber_creek' || currentMapId === 'frozen_basin') {
     for (let i = 0; i < cabinSmokePuffs.length; i++) {
       const sp = cabinSmokePuffs[i];

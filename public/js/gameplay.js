@@ -10,7 +10,13 @@ function buildWorld() {
     const x = pos.getX(i), z = pos.getZ(i), y = getBaseTerrainHeight(x, z);
     pos.setY(i, y);
     const dist = Math.hypot(x, z), trail = getTrailFactor(x, z);
-    if (currentMapId === 'desert_dunes') {
+    if (currentMapId === 'iron_rail') {
+      const railD = Math.abs(dist - IRON_RAIL_RADIUS);
+      if (dist > BOWL_START_RADIUS + 8) { const t = Math.min(1, (dist - BOWL_START_RADIUS) / 50); col.setRGB(0.58 - t * 0.14, 0.25 - t * 0.06, 0.15 - t * 0.03); }
+      else if (railD < 6.5) col.setRGB(0.36, 0.34, 0.32);
+      else if (trail > 0.25) col.setRGB(0.56, 0.34, 0.20).lerp(new THREE.Color(0.72, 0.44, 0.24), 1 - trail * 0.7);
+      else { const s = Math.max(-0.07, Math.min(0.09, y * 0.008)); col.setRGB(0.72 + s * 0.6, 0.41 + s * 0.45, 0.24 + s * 0.3); }
+    } else if (currentMapId === 'desert_dunes') {
       const duneBoost = getDesertDuneBoost(x, z);
       const od = Math.hypot((x - DESERT_OASIS.x) / DESERT_OASIS.rx, (z - DESERT_OASIS.z) / DESERT_OASIS.rz);
       if (od < 1.38) {
@@ -48,13 +54,13 @@ function buildWorld() {
   geo.computeVertexNormals();
   const tMatOpts = { vertexColors: true };
   if (currentMapId === 'pine_valley' || currentMapId === 'timber_creek') tMatOpts.map = getPineValleyGroundTexture();
-  else if (currentMapId === 'desert_dunes') tMatOpts.map = getDesertSandTexture();
+  else if (currentMapId === 'desert_dunes' || currentMapId === 'iron_rail') tMatOpts.map = getDesertSandTexture();
   else if (currentMapId === 'frozen_basin') tMatOpts.map = getSnowGroundTexture();
   let tMat;
   if (getGfx().pbrTerrain) {
     tMatOpts.bumpMap = getTerrainBumpTexture();
-    tMatOpts.bumpScale = currentMapId === 'desert_dunes' ? 0.55 : (currentMapId === 'frozen_basin' ? 0.32 : 0.45);
-    tMatOpts.roughness = currentMapId === 'frozen_basin' ? 0.64 : (currentMapId === 'desert_dunes' ? 0.86 : 0.92);
+    tMatOpts.bumpScale = currentMapId === 'desert_dunes' || currentMapId === 'iron_rail' ? 0.55 : (currentMapId === 'frozen_basin' ? 0.32 : 0.45);
+    tMatOpts.roughness = currentMapId === 'frozen_basin' ? 0.64 : (currentMapId === 'desert_dunes' || currentMapId === 'iron_rail' ? 0.86 : 0.92);
     tMatOpts.metalness = currentMapId === 'frozen_basin' ? 0.06 : 0.02;
     tMat = new THREE.MeshStandardMaterial(tMatOpts);
   } else {
@@ -65,9 +71,10 @@ function buildWorld() {
   if (currentMapId === 'timber_creek') { buildPineValleySky(); buildTimberCreekFeatures(); }
   else if (currentMapId === 'desert_dunes') { buildDesertDunesSky(); buildDesertDunesFeatures(); }
   else if (currentMapId === 'frozen_basin') { buildFrozenBasinSky(); buildFrozenBasinFeatures(); }
+  else if (currentMapId === 'iron_rail') { buildIronRailSky(); buildIronRailFeatures(); }
   else { buildPineValleySky(); buildPineValleyRamps(); }
 
-  let seed = currentMapId === 'timber_creek' ? 8831 : currentMapId === 'desert_dunes' ? 5517 : currentMapId === 'frozen_basin' ? 9923 : 4219;
+  let seed = currentMapId === 'timber_creek' ? 8831 : currentMapId === 'desert_dunes' ? 5517 : currentMapId === 'frozen_basin' ? 9923 : currentMapId === 'iron_rail' ? 7741 : 4219;
   const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
 
   if (currentMapId === 'pine_valley') {
@@ -87,6 +94,11 @@ function buildWorld() {
   }
   if (currentMapId === 'frozen_basin') {
     buildFrozenBasinDetails(rand);
+    buildGraphicsLabDetails(rand);
+    return;
+  }
+  if (currentMapId === 'iron_rail') {
+    buildIronRailDetails(rand);
     buildGraphicsLabDetails(rand);
     return;
   }
@@ -157,7 +169,7 @@ function buildWorld() {
 }
 
 function loadMap(mapId) {
-  const valid = ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin'];
+  const valid = ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail'];
   currentMapId = valid.includes(mapId) ? mapId : 'pine_valley';
   config.map = currentMapId;
   if (currentMapId === 'desert_dunes') {
@@ -180,6 +192,10 @@ function loadMap(mapId) {
     scene.background = new THREE.Color(0xb7daf5); scene.fog = new THREE.FogExp2(0xd6ebfa, 0.00175);
     if (hemiLight) { hemiLight.color.setHex(0xe0f2fe); hemiLight.groundColor.setHex(0x64748b); hemiLight.intensity = 0.85; }
     if (sunLight) { sunLight.color.setHex(0xf0f9ff); sunLight.intensity = 1.0; sunLight.position.set(95, 150, 105); }
+  } else if (currentMapId === 'iron_rail') {
+    scene.background = new THREE.Color(0xc2593f); scene.fog = new THREE.FogExp2(0xd97d4f, 0.00165);
+    if (hemiLight) { hemiLight.color.setHex(0xfed7aa); hemiLight.groundColor.setHex(0x5c2b18); hemiLight.intensity = 0.82; }
+    if (sunLight) { sunLight.color.setHex(0xfdba74); sunLight.intensity = 1.3; sunLight.position.set(165, 92, 68); }
   } else {
     scene.background = new THREE.Color(0x7cc4f8); scene.fog = new THREE.FogExp2(0x9fd3f6, 0.00175);
     if (hemiLight) { hemiLight.color.setHex(0xdbeafe); hemiLight.groundColor.setHex(0x3f6212); hemiLight.intensity = 0.78; }
@@ -848,6 +864,15 @@ function renderMinimap() {
   ctx.clearRect(0, 0, c.width, c.height);
   if (minimapBgCanvas) ctx.drawImage(minimapBgCanvas, 0, 0, c.width, c.height);
   const toX = (w) => half + (w / ARENA_HALF) * (half - 8), toY = (w) => half + (w / ARENA_HALF) * (half - 8);
+  if (currentMapId === 'iron_rail' && ironRailTrain) {
+    for (let i = 0; i < ironRailTrain.cars.length; i++) {
+      const car = ironRailTrain.cars[i];
+      ctx.fillStyle = i === 0 ? '#facc15' : '#f97316';
+      ctx.beginPath();
+      ctx.arc(toX(car.x), toY(car.z), i === 0 ? 3.5 : 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   for (let i = 0; i < atvs.length; i++) {
     const a = atvs[i]; ctx.save(); ctx.translate(toX(a.pos.x), toY(a.pos.z)); ctx.rotate(-a.heading);
     if (a.isPlayer) {

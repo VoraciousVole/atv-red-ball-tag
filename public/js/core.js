@@ -130,6 +130,10 @@ let tireTrackMesh = null, tireTrackIndex = 0, tireTrackCapacity = 0;
 const tireTrackDummy = new THREE.Object3D();
 let cachedTerrainBumpTex = null;
 let gfxElapsedTime = 0;
+const IRON_RAIL_RADIUS = 114;
+const IRON_RAIL_Y = 2.5;
+let ironRailTrain = null;
+let ironRailSmokePuffs = [];
 let worldGroup = null;
 let currentMapId = 'pine_valley';
 let matchActive = false;
@@ -268,6 +272,18 @@ function getDesertDuneBoost(x, z) {
 
 function getBaseTerrainHeight(x, z) {
   const dist = Math.hypot(x, z);
+  if (currentMapId === 'iron_rail') {
+    let h = 3.2 + Math.sin(x * 0.017) * Math.cos(z * 0.019) * 7.8 + Math.sin((x + z) * 0.028) * 3.1;
+    // Smooth flat railroad bed around r = IRON_RAIL_RADIUS
+    const railD = Math.abs(dist - IRON_RAIL_RADIUS);
+    if (railD < 18) {
+      const t = Math.max(0, 1 - railD / 18);
+      const s = t * t * (3 - 2 * t);
+      h = h * (1 - s) + IRON_RAIL_Y * s;
+    }
+    if (dist > BOWL_START_RADIUS) h += Math.pow((dist - BOWL_START_RADIUS) / (ARENA_HALF - BOWL_START_RADIUS), 2.0) * 58;
+    return h;
+  }
   if (currentMapId === 'desert_dunes') {
     let h = 2.0
       + Math.sin(x * 0.013 + Math.cos(z * 0.010) * 1.4) * 8.5
@@ -389,6 +405,8 @@ function clearWorldGroup() {
   tireTrackMesh = null;
   tireTrackIndex = 0;
   tireTrackCapacity = 0;
+  ironRailTrain = null;
+  ironRailSmokePuffs = [];
 }
 
 function getTerrainBumpTexture() {

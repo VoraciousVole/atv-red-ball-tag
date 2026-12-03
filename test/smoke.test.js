@@ -98,7 +98,7 @@ describe('ATV Red Ball Tag smoke tests', () => {
     assert.match(html, /<title>ATV Red Ball Tag 3D<\/title>/);
     assert.match(html, /"restUrl":"\/api\/atv-tag\/v1"/);
     assert.doesNotMatch(html, /stafstromhome\.com/);
-    for (const mapId of ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin']) {
+    for (const mapId of ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail']) {
       assert.ok(html.includes(mapId), `expected map ${mapId} in HTML`);
     }
 

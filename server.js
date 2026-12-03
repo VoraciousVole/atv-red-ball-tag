@@ -17,7 +17,7 @@ const PLAYER_COLORS = [
   '#06b6d4',
   '#f43f5e'
 ];
-const VALID_MAPS = new Set(['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin']);
+const VALID_MAPS = new Set(['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail']);
 const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
 const VALID_DURATIONS = new Set([1, 5, 10, 15]);
 const MAX_PLAYERS = 8;
