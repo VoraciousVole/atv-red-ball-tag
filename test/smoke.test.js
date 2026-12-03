@@ -2,6 +2,9 @@
 
 const { describe, it, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const { createServer } = require('../server');
 
 describe('ATV Red Ball Tag smoke tests', () => {
@@ -28,6 +31,34 @@ describe('ATV Red Ball Tag smoke tests', () => {
     const data = await res.json();
     return { status: res.status, data };
   }
+
+  it('has valid JavaScript syntax in server.js and all inline scripts in public/index.html', () => {
+    const rootDir = path.join(__dirname, '..');
+
+    // 1. Validate server.js syntax
+    const serverSrc = fs.readFileSync(path.join(rootDir, 'server.js'), 'utf8');
+    assert.doesNotThrow(() => {
+      new vm.Script(serverSrc, { filename: 'server.js' });
+    }, 'server.js contains a JavaScript syntax error');
+
+    // 2. Validate every inline <script> block in public/index.html
+    const html = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
+    const scriptRegex = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
+    let match;
+    let inlineCount = 0;
+
+    while ((match = scriptRegex.exec(html)) !== null) {
+      const code = match[1];
+      if (!code.trim()) continue;
+      inlineCount += 1;
+      const lineOffset = html.slice(0, match.index).split('\n').length - 1;
+      assert.doesNotThrow(() => {
+        new vm.Script(code, { filename: `public/index.html (inline script #${inlineCount})`, lineOffset });
+      }, `public/index.html inline script #${inlineCount} contains a JavaScript syntax error`);
+    }
+
+    assert.ok(inlineCount >= 2, `expected at least 2 inline scripts in public/index.html, found ${inlineCount}`);
+  });
 
   it('serves healthy status at /healthz', async () => {
     const res = await fetch(`${baseUrl}/healthz`);
