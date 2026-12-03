@@ -643,6 +643,30 @@ function setupUI() {
     document.getElementById('hud-layer').classList.add('hidden');
     document.getElementById('setup-overlay').classList.remove('hidden');
   });
+  let hudMinimized = ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+  try {
+    const savedHud = localStorage.getItem('atv_tag_hud_minimized');
+    if (savedHud === '1' || savedHud === '0') hudMinimized = savedHud === '1';
+  } catch (e) {}
+  const applyHudMinimized = () => {
+    const drawer = document.getElementById('hud-menu-drawer');
+    const lb = document.getElementById('hud-leaderboard-card');
+    const spd = document.getElementById('hud-speed-card');
+    const btn = document.getElementById('toggle-hud-btn');
+    if (drawer) drawer.classList.toggle('hidden', hudMinimized);
+    if (lb) lb.classList.toggle('hidden', hudMinimized);
+    if (spd) spd.classList.toggle('hidden', hudMinimized);
+    if (btn) btn.textContent = hudMinimized ? '☰ HUD' : '✕ Hide HUD';
+  };
+  applyHudMinimized();
+  const toggleHud = () => {
+    hudMinimized = !hudMinimized;
+    try { localStorage.setItem('atv_tag_hud_minimized', hudMinimized ? '1' : '0'); } catch (e) {}
+    applyHudMinimized();
+  };
+  const hudBtn = document.getElementById('toggle-hud-btn');
+  if (hudBtn) hudBtn.addEventListener('click', toggleHud);
+
   const applyMinimapVisibility = () => {
     const box = document.getElementById('minimap-container');
     const btn = document.getElementById('toggle-minimap-btn');
@@ -674,6 +698,7 @@ function setupUI() {
     keys[e.code] = true;
     if (e.code === 'KeyR' && matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); }
     if (e.code === 'KeyM' && matchActive) toggleMinimap();
+    if (e.code === 'KeyH' && matchActive) toggleHud();
     if (e.code === 'Space' && matchActive) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });

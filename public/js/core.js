@@ -274,10 +274,16 @@ function getBaseTerrainHeight(x, z) {
   const dist = Math.hypot(x, z);
   if (currentMapId === 'iron_rail') {
     let h = 3.2 + Math.sin(x * 0.017) * Math.cos(z * 0.019) * 7.8 + Math.sin((x + z) * 0.028) * 3.1;
-    // Smooth flat railroad bed around r = IRON_RAIL_RADIUS
-    const railD = Math.abs(dist - IRON_RAIL_RADIUS);
-    if (railD < 18) {
-      const t = Math.max(0, 1 - railD / 18);
+    // 1) Smooth flat pad at center mega two-way jump (0, 0) so both side-by-side ramp pairs sit 100% flush
+    if (dist < 42) {
+      const t = Math.max(0, 1 - Math.max(0, dist - 22) / 20);
+      const s = t * t * (3 - 2 * t);
+      h = h * (1 - s) + IRON_RAIL_Y * s;
+    }
+    // 2) Smooth flat railroad bed around r = IRON_RAIL_RADIUS (widened to cover the 4 over-track ramp pads at r - 17)
+    const railD = Math.abs(dist - (IRON_RAIL_RADIUS - 6));
+    if (railD < 26) {
+      const t = Math.max(0, 1 - Math.max(0, railD - 14) / 12);
       const s = t * t * (3 - 2 * t);
       h = h * (1 - s) + IRON_RAIL_Y * s;
     }
