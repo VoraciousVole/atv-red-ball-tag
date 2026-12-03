@@ -378,21 +378,22 @@ function buildIronRailTrain() {
     });
   });
 
-  // Optional showcase GLB drop-in hooks: automatically swap locomotive & wagons if present in public/models/
+  // Load real Quaternius GLB models for each car on Med/High (falls back to procedural on Low)
   if (graphicsQuality !== 'low') {
-    tryLoadShowcaseModel('/models/train-locomotive.glb', (modelScene) => {
-      if (!ironRailTrain || !ironRailTrain.cars[0]) return;
-      const locoGroup = ironRailTrain.cars[0].mesh;
-      while (locoGroup.children.length > 0) locoGroup.remove(locoGroup.children[0]);
-      locoGroup.add(normalizeShowcaseModel(modelScene, 13.6, { yOffset: 0.12 }));
-    });
-    tryLoadShowcaseModel('/models/train-wagon.glb', (modelScene) => {
-      if (!ironRailTrain) return;
-      for (let i = 1; i < ironRailTrain.cars.length; i++) {
-        const carGroup = ironRailTrain.cars[i].mesh;
+    const carModelMap = [
+      { idx: 0, url: '/models/train-locomotive.glb', len: 13.6 },
+      { idx: 1, url: '/models/train-container.glb',  len: 12.2 },
+      { idx: 2, url: '/models/train-coal.glb',       len: 12.2 },
+      { idx: 3, url: '/models/train-wagon.glb',      len: 12.2 },
+      { idx: 4, url: '/models/train-container.glb',  len: 11.4 }
+    ];
+    carModelMap.forEach(({ idx, url, len }) => {
+      tryLoadShowcaseModel(url, (modelScene) => {
+        if (!ironRailTrain || !ironRailTrain.cars[idx]) return;
+        const carGroup = ironRailTrain.cars[idx].mesh;
         while (carGroup.children.length > 0) carGroup.remove(carGroup.children[0]);
-        carGroup.add(normalizeShowcaseModel(modelScene, 12.0, { yOffset: 0.12 }));
-      }
+        carGroup.add(normalizeShowcaseModel(modelScene, len, { yOffset: 0.12 }));
+      });
     });
   }
 
