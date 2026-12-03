@@ -400,24 +400,91 @@ class ATV {
     scene.add(this.group);
 
     if (currentMapId === 'iron_rail' && graphicsQuality !== 'low' && typeof tryLoadShowcaseModel === 'function') {
-      tryLoadShowcaseModel('/models/atv/scene.gltf', (modelScene) => {
+      const procChildren = this.chassisPivot.children.slice();
+      const procRider = this.riderPivot;
+      const castShadow = graphicsQuality === 'high';
+      const playerColor = new THREE.Color(this.hexColor);
+
+      tryLoadShowcaseModel('/models/raptor-atv.glb', (modelScene) => {
         if (!this.chassisPivot || !this.group.parent) return;
-        const normalized = normalizeShowcaseModel(modelScene, 2.75, {
-          tintHex: this.hexColor,
-          tintStrength: 0.45,
-          yOffset: 0.02,
-          castShadow: graphicsQuality === 'high'
+        const raptor = modelScene.clone(true);
+        const foundWheels = [];
+        raptor.traverse((child) => {
+          if (child.isMesh) {
+            child.castShadow = castShadow;
+            child.receiveShadow = true;
+            if (child.material) {
+              const mats = Array.isArray(child.material) ? child.material : [child.material];
+              const clonedMats = mats.map((m) => {
+                const cm = m.clone();
+                if (cm.name === 'Paint_Body' && cm.color) {
+                  cm.color.copy(playerColor);
+                }
+                return cm;
+              });
+              child.material = Array.isArray(child.material) ? clonedMats : clonedMats[0];
+            }
+          }
+          if (/^Wheel_(FL|FR|RL|RR)$/.test(child.name)) {
+            foundWheels.push(child);
+          }
         });
-        // Hide procedural ATV body meshes while seating rider cleanly on top of the Raptor saddle
-        for (let i = 0; i < this.chassisPivot.children.length; i++) {
-          const ch = this.chassisPivot.children[i];
-          if (ch !== this.riderPivot) ch.visible = false;
+
+        // Wrap separated wheel nodes in steer/spin pivots centered on their axles
+        if (foundWheels.length === 4) {
+          const newWheels = [];
+          for (let i = 0; i < foundWheels.length; i++) {
+            const wObj = foundWheels[i];
+            const isFront = wObj.name === 'Wheel_FL' || wObj.name === 'Wheel_FR';
+            const pivot = new THREE.Group();
+            pivot.name = wObj.name + '_Pivot';
+            pivot.position.copy(wObj.position);
+            wObj.position.set(0, 0, 0);
+            if (wObj.parent) {
+              wObj.parent.add(pivot);
+              pivot.add(wObj);
+            }
+            newWheels.push({ pivot, mesh: wObj, isFront, radius: isFront ? 0.445 : 0.454 });
+          }
+          this.wheels = newWheels;
         }
-        if (this.riderPivot) {
-          this.riderPivot.scale.setScalar(0.95);
-          this.riderPivot.position.set(0, 1.38, -0.05);
+
+        // Hide procedural ATV chassis/wheels while keeping rider visibility independent
+        for (let i = 0; i < procChildren.length; i++) {
+          if (procChildren[i] !== procRider) procChildren[i].visible = false;
         }
-        this.chassisPivot.add(normalized);
+        if (procRider && !this.hasGlbRider) {
+          procRider.scale.setScalar(0.95);
+          procRider.position.set(0, 1.38, -0.05);
+        }
+        this.chassisPivot.add(raptor);
+      });
+
+      tryLoadShowcaseModel('/models/mx-rider.glb', (riderScene) => {
+        if (!this.chassisPivot || !this.group.parent) return;
+        const riderWrap = riderScene.clone(true);
+        riderWrap.traverse((child) => {
+          if (child.isMesh) {
+            child.castShadow = castShadow;
+            child.receiveShadow = true;
+            if (child.material) {
+              const mats = Array.isArray(child.material) ? child.material : [child.material];
+              const clonedMats = mats.map((m) => {
+                const cm = m.clone();
+                if (cm.name === 'Rider_Jersey' && cm.color) {
+                  cm.color.copy(playerColor);
+                }
+                return cm;
+              });
+              child.material = Array.isArray(child.material) ? clonedMats : clonedMats[0];
+            }
+          }
+        });
+        if (procRider) procRider.visible = false;
+        this.hasGlbRider = true;
+        this.chassisPivot.add(riderWrap);
+        const riderRoot = riderWrap.getObjectByName('Rider_Root') || riderWrap;
+        this.riderPivot = riderRoot;
       });
     }
   }
@@ -486,7 +553,7 @@ class ATV {
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i];
       if (w.isFront) w.pivot.rotation.y = this.steerAngle;
-      w.mesh.rotation.x += (this.speed / 0.52) * dt;
+      w.mesh.rotation.x += (this.speed / (w.radius || 0.52)) * dt;
     }
 
     // Dynamic rider lean & pitch
