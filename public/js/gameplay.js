@@ -398,6 +398,19 @@ class ATV {
     });
     const tag = createNameSprite(this.name, this.color); tag.position.set(0, 2.85, 0); this.group.add(tag);
     scene.add(this.group);
+
+    if (currentMapId === 'iron_rail' && graphicsQuality !== 'low' && typeof tryLoadShowcaseModel === 'function') {
+      tryLoadShowcaseModel('/models/atv.glb', (modelScene) => {
+        if (!this.chassisPivot || !this.group.parent) return;
+        const normalized = normalizeShowcaseModel(modelScene, 2.65, { tintHex: this.hexColor, tintStrength: 0.48, yOffset: 0.04 });
+        // Hide procedural ATV body meshes while keeping rider & physics intact
+        for (let i = 0; i < this.chassisPivot.children.length; i++) {
+          const ch = this.chassisPivot.children[i];
+          if (ch !== this.riderPivot) ch.visible = false;
+        }
+        this.chassisPivot.add(normalized);
+      });
+    }
   }
   triggerTipOver(side) {
     if (this.tipped) return;

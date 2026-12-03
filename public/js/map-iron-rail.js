@@ -32,14 +32,94 @@ function buildIronRailSky() {
   worldGroup.add(new THREE.Mesh(skyGeo, skyMat));
 }
 
+const showcaseModelCache = {};
+
+function normalizeShowcaseModel(root, targetLength, opts = {}) {
+  const wrap = new THREE.Group();
+  const clone = root.clone(true);
+  clone.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (opts.tintHex !== undefined && child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        const clonedMats = mats.map((m) => {
+          const cm = m.clone();
+          if (cm.color) {
+            const lum = cm.color.r * 0.299 + cm.color.g * 0.587 + cm.color.b * 0.114;
+            // Tint bright/painted body panels while leaving dark tires/frames untouched
+            if (lum > 0.22) cm.color.lerp(new THREE.Color(opts.tintHex), opts.tintStrength || 0.55);
+          }
+          return cm;
+        });
+        child.material = Array.isArray(child.material) ? clonedMats : clonedMats[0];
+      }
+    }
+  });
+
+  const box = new THREE.Box3().setFromObject(clone);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+
+  // Align longest horizontal axis with +Z (forward)
+  if (size.x > size.z * 1.15) {
+    clone.rotation.y = Math.PI * 0.5;
+    box.setFromObject(clone);
+    box.getSize(size);
+    box.getCenter(center);
+  }
+  if (opts.rotateY) {
+    clone.rotation.y += opts.rotateY;
+    box.setFromObject(clone);
+    box.getSize(size);
+    box.getCenter(center);
+  }
+
+  const maxLen = Math.max(0.001, size.z);
+  const scale = targetLength / maxLen;
+  clone.scale.multiplyScalar(scale);
+
+  box.setFromObject(clone);
+  box.getCenter(center);
+  clone.position.x -= center.x;
+  clone.position.z -= center.z;
+  clone.position.y -= box.min.y - (opts.yOffset || 0);
+
+  wrap.add(clone);
+  return wrap;
+}
+
 function tryLoadShowcaseModel(url, onLoad) {
   if (typeof THREE.GLTFLoader !== 'function') return;
+  const entry = showcaseModelCache[url];
+  if (entry) {
+    if (entry.scene) onLoad(entry.scene);
+    else if (!entry.failed) entry.callbacks.push(onLoad);
+    return;
+  }
+  const state = { scene: null, failed: false, callbacks: [onLoad] };
+  showcaseModelCache[url] = state;
   try {
     const loader = new THREE.GLTFLoader();
-    loader.load(url, (gltf) => {
-      if (gltf && gltf.scene && typeof onLoad === 'function') onLoad(gltf.scene);
-    }, undefined, () => {});
-  } catch (e) {}
+    loader.load(
+      url,
+      (gltf) => {
+        if (gltf && gltf.scene) {
+          state.scene = gltf.scene;
+          state.callbacks.forEach((cb) => cb(gltf.scene));
+          state.callbacks.length = 0;
+        } else {
+          state.failed = true;
+        }
+      },
+      undefined,
+      () => { state.failed = true; state.callbacks.length = 0; }
+    );
+  } catch (e) {
+    state.failed = true;
+  }
 }
 
 function buildIronRailTrack() {
@@ -298,14 +378,23 @@ function buildIronRailTrain() {
     });
   });
 
-  // Optional showcase GLB drop-in hook: if public/models/locomotive.glb exists later, swap locomotive mesh automatically
-  tryLoadShowcaseModel('/models/locomotive.glb', (modelScene) => {
-    if (!ironRailTrain || !ironRailTrain.cars[0]) return;
-    modelScene.scale.setScalar(2.4);
-    const locoGroup = ironRailTrain.cars[0].mesh;
-    while (locoGroup.children.length > 0) locoGroup.remove(locoGroup.children[0]);
-    locoGroup.add(modelScene);
-  });
+  // Optional showcase GLB drop-in hooks: automatically swap locomotive & wagons if present in public/models/
+  if (graphicsQuality !== 'low') {
+    tryLoadShowcaseModel('/models/train-locomotive.glb', (modelScene) => {
+      if (!ironRailTrain || !ironRailTrain.cars[0]) return;
+      const locoGroup = ironRailTrain.cars[0].mesh;
+      while (locoGroup.children.length > 0) locoGroup.remove(locoGroup.children[0]);
+      locoGroup.add(normalizeShowcaseModel(modelScene, 13.6, { yOffset: 0.12 }));
+    });
+    tryLoadShowcaseModel('/models/train-wagon.glb', (modelScene) => {
+      if (!ironRailTrain) return;
+      for (let i = 1; i < ironRailTrain.cars.length; i++) {
+        const carGroup = ironRailTrain.cars[i].mesh;
+        while (carGroup.children.length > 0) carGroup.remove(carGroup.children[0]);
+        carGroup.add(normalizeShowcaseModel(modelScene, 12.0, { yOffset: 0.12 }));
+      }
+    });
+  }
 
   // Pooled locomotive steam puffs
   const puffGeo = new THREE.SphereGeometry(0.85, 8, 8);
