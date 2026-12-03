@@ -640,6 +640,25 @@ function setupUI() {
     document.getElementById('hud-layer').classList.add('hidden');
     document.getElementById('setup-overlay').classList.remove('hidden');
   });
+  const applyMinimapVisibility = () => {
+    const box = document.getElementById('minimap-container');
+    const btn = document.getElementById('toggle-minimap-btn');
+    if (box) box.classList.toggle('hidden', minimapHidden);
+    if (btn) {
+      btn.textContent = minimapHidden ? '🗺️ Show Map' : '🗺️ Hide Map';
+      btn.classList.toggle('text-emerald-300', !minimapHidden);
+      btn.classList.toggle('text-slate-400', minimapHidden);
+    }
+  };
+  applyMinimapVisibility();
+  const toggleMinimap = () => {
+    minimapHidden = !minimapHidden;
+    try { localStorage.setItem('atv_tag_minimap_hidden', minimapHidden ? '1' : '0'); } catch (e) {}
+    applyMinimapVisibility();
+  };
+  const mmBtn = document.getElementById('toggle-minimap-btn');
+  if (mmBtn) mmBtn.addEventListener('click', toggleMinimap);
+
   document.getElementById('reset-atv-btn').addEventListener('click', () => {
     if (matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); }
   });
@@ -651,20 +670,53 @@ function setupUI() {
   window.addEventListener('keydown', (e) => {
     keys[e.code] = true;
     if (e.code === 'KeyR' && matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); }
+    if (e.code === 'KeyM' && matchActive) toggleMinimap();
     if (e.code === 'Space' && matchActive) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
+  if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+    document.body.classList.add('is-touch');
+  }
+
   const bindT = (id, k) => {
     const el = document.getElementById(id); if (!el) return;
-    el.addEventListener('touchstart', (e) => { e.preventDefault(); touchInput[k] = true; });
-    el.addEventListener('touchend', (e) => { e.preventDefault(); touchInput[k] = false; });
-    el.addEventListener('mousedown', () => { touchInput[k] = true; });
-    el.addEventListener('mouseup', () => { touchInput[k] = false; });
+    const activePointers = new Set();
+    const setPressed = (on) => {
+      touchInput[k] = on;
+      el.classList.toggle('pressed', on);
+    };
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      activePointers.add(e.pointerId);
+      try { el.setPointerCapture(e.pointerId); } catch (err) {}
+      setPressed(true);
+    });
+    const release = (e) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size === 0) setPressed(false);
+    };
+    el.addEventListener('pointerup', release);
+    el.addEventListener('pointercancel', release);
+    el.addEventListener('lostpointercapture', release);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
   };
-  bindT('touch-left', 'left'); bindT('touch-right', 'right'); bindT('touch-gas', 'gas');
+  bindT('touch-left', 'left');
+  bindT('touch-right', 'right');
+  bindT('touch-gas', 'gas');
+  bindT('touch-brake', 'brake');
+  bindT('touch-drift', 'drift');
   const flp = document.getElementById('touch-recover');
-  if (flp) flp.addEventListener('click', () => { if (matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); } });
+  if (flp) {
+    flp.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      flp.classList.add('pressed');
+      if (matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); }
+    });
+    const clearFlip = () => flp.classList.remove('pressed');
+    flp.addEventListener('pointerup', clearFlip);
+    flp.addEventListener('pointercancel', clearFlip);
+  }
 }
 
 window.onload = function () { initScene(); setupUI(); animate(); };

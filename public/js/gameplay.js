@@ -533,10 +533,10 @@ class ATV {
     let throttle = 0, steer = 0, drift = false;
     if (this.isPlayer) {
       if (keys['KeyW'] || keys['ArrowUp'] || touchInput.gas) throttle += 1;
-      if (keys['KeyS'] || keys['ArrowDown']) throttle -= 0.75;
+      if (keys['KeyS'] || keys['ArrowDown'] || touchInput.brake) throttle -= 0.75;
       if (keys['KeyA'] || keys['ArrowLeft'] || touchInput.left) steer += 1;
       if (keys['KeyD'] || keys['ArrowRight'] || touchInput.right) steer -= 1;
-      drift = !!keys['Space'];
+      drift = !!keys['Space'] || !!touchInput.drift;
     } else {
       const ai = this.getBotInputs(dt); throttle = ai.throttle; steer = ai.steer; drift = ai.drift;
     }
@@ -842,6 +842,7 @@ function bakeMinimapTerrain() {
 }
 
 function renderMinimap() {
+  if (minimapHidden) return;
   const c = document.getElementById('minimap-canvas'); if (!c) return;
   const ctx = c.getContext('2d'), half = c.width / 2;
   ctx.clearRect(0, 0, c.width, c.height);

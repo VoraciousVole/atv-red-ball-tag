@@ -146,8 +146,10 @@ const boxObstacles = [];
 const ramps = [];
 const bridges = [];
 const keys = {};
-const touchInput = { left: false, right: false, gas: false };
+const touchInput = { left: false, right: false, gas: false, brake: false, drift: false };
 let minimapBgCanvas = null;
+let minimapHidden = false;
+try { minimapHidden = localStorage.getItem('atv_tag_minimap_hidden') === '1'; } catch (e) {}
 
 class SoundEngine {
   constructor() { this.ctx = null; this.muted = false; this.engineOsc = null; this.engineGain = null; }
