@@ -1,0 +1,204 @@
+'use strict';
+
+const { describe, it, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { createServer } = require('../server');
+
+describe('ATV Red Ball Tag smoke tests', () => {
+  let server;
+  let baseUrl;
+
+  before(async () => {
+    server = createServer();
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address();
+    baseUrl = `http://127.0.0.1:${port}`;
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  async function postJson(path, body) {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    return { status: res.status, data };
+  }
+
+  it('serves healthy status at /healthz', async () => {
+    const res = await fetch(`${baseUrl}/healthz`);
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.equal(data.ok, true);
+    assert.equal(data.status, 'ok');
+    assert.equal(typeof data.rooms, 'number');
+  });
+
+  it('serves the 3D game HTML at / with local API config and all 4 arena maps', async () => {
+    const res = await fetch(`${baseUrl}/`);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') || '', /text\/html/);
+    const html = await res.text();
+    assert.match(html, /<title>ATV Red Ball Tag 3D<\/title>/);
+    assert.match(html, /"restUrl":"\/api\/atv-tag\/v1"/);
+    assert.doesNotMatch(html, /stafstromhome\.com/);
+    for (const mapId of ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin']) {
+      assert.ok(html.includes(mapId), `expected map ${mapId} in HTML`);
+    }
+  });
+
+  it('runs a complete multiplayer room, WebRTC signaling, match sync, and host migration lifecycle', async () => {
+    const hostId = 'p_host01';
+    const guestId = 'p_guest1';
+
+    // 1. Create room
+    const created = await postJson('/api/atv-tag/v1/room/create', {
+      playerId: hostId,
+      name: 'HostRider',
+      duration: 5,
+      botCount: 2,
+      difficulty: 'hard',
+      map: 'desert_dunes'
+    });
+    assert.equal(created.status, 200);
+    assert.equal(created.data.ok, true);
+    assert.match(created.data.roomCode, /^[A-Z0-9]{4}$/);
+    assert.equal(created.data.hostId, hostId);
+    assert.equal(created.data.settings.map, 'desert_dunes');
+    assert.equal(created.data.players.length, 1);
+
+    const { roomCode } = created.data;
+
+    // 2. Invalid room code fails cleanly
+    const badJoin = await postJson('/api/atv-tag/v1/room/join', {
+      roomCode: 'ZZZZ',
+      playerId: guestId,
+      name: 'GuestRider'
+    });
+    assert.equal(badJoin.status, 404);
+    assert.equal(badJoin.data.ok, false);
+
+    // 3. Guest joins room
+    const joined = await postJson('/api/atv-tag/v1/room/join', {
+      roomCode,
+      playerId: guestId,
+      name: 'GuestRider'
+    });
+    assert.equal(joined.status, 200);
+    assert.equal(joined.data.ok, true);
+    assert.equal(joined.data.players.length, 2);
+    assert.notEqual(joined.data.players[0].color, joined.data.players[1].color);
+
+    // 4. WebRTC signaling relay (guest -> host)
+    const guestOffer = await postJson('/api/atv-tag/v1/room/sync', {
+      roomCode,
+      playerId: guestId,
+      name: 'GuestRider',
+      rtcOut: [{ to: hostId, type: 'offer', data: { type: 'offer', sdp: 'v=0-mock' } }]
+    });
+    assert.equal(guestOffer.status, 200);
+    assert.equal(guestOffer.data.ok, true);
+
+    const hostPoll = await postJson('/api/atv-tag/v1/room/sync', {
+      roomCode,
+      playerId: hostId,
+      name: 'HostRider'
+    });
+    assert.equal(hostPoll.status, 200);
+    assert.equal(hostPoll.data.rtcIn.length, 1);
+    assert.equal(hostPoll.data.rtcIn[0].from, guestId);
+    assert.equal(hostPoll.data.rtcIn[0].type, 'offer');
+
+    // 5. Non-host cannot start match
+    const guestStart = await postJson('/api/atv-tag/v1/room/start', {
+      roomCode,
+      playerId: guestId
+    });
+    assert.equal(guestStart.status, 403);
+    assert.equal(guestStart.data.ok, false);
+
+    // 6. Host starts match
+    const hostStart = await postJson('/api/atv-tag/v1/room/start', {
+      roomCode,
+      playerId: hostId,
+      settings: { duration: 1, botCount: 1, difficulty: 'medium', map: 'frozen_basin' }
+    });
+    assert.equal(hostStart.status, 200);
+    assert.equal(hostStart.data.ok, true);
+    assert.equal(hostStart.data.status, 'playing');
+    assert.equal(hostStart.data.settings.map, 'frozen_basin');
+
+    // 7. Guest sends position + pickup claim; host receives claim and publishes state
+    const guestClaim = await postJson('/api/atv-tag/v1/room/sync', {
+      roomCode,
+      playerId: guestId,
+      name: 'GuestRider',
+      self: { x: 10, y: 2, z: -5, vx: 1, vy: 0, vz: 0, heading: 0.5, speed: 12, tipped: false },
+      claim: { kind: 'pickup', ts: Date.now() }
+    });
+    assert.equal(guestClaim.status, 200);
+    assert.equal(guestClaim.data.status, 'playing');
+
+    const hostSync = await postJson('/api/atv-tag/v1/room/sync', {
+      roomCode,
+      playerId: hostId,
+      name: 'HostRider',
+      hostState: {
+        ball: { x: 10, y: 4, z: -5, vx: 0, vy: 0, vz: 0 },
+        carrierId: guestId,
+        immunity: 1.5,
+        timeRemaining: 55,
+        bots: [],
+        players: {},
+        holdTimes: { [hostId]: 0, [guestId]: 5 }
+      }
+    });
+    assert.equal(hostSync.status, 200);
+    assert.equal(hostSync.data.claimsIn.length, 1);
+    assert.equal(hostSync.data.claimsIn[0].from, guestId);
+    assert.equal(hostSync.data.claimsIn[0].kind, 'pickup');
+
+    // 8. Guest receives host state
+    const guestStateSync = await postJson('/api/atv-tag/v1/room/sync', {
+      roomCode,
+      playerId: guestId,
+      name: 'GuestRider'
+    });
+    assert.equal(guestStateSync.status, 200);
+    assert.equal(guestStateSync.data.state.carrierId, guestId);
+    assert.equal(guestStateSync.data.state.timeRemaining, 55);
+
+    // 9. Host ends match -> room returns to lobby
+    const endSync = await postJson('/api/atv-tag/v1/room/sync', {
+      roomCode,
+      playerId: hostId,
+      hostState: { timeRemaining: 0, matchEnded: true, holdTimes: { [guestId]: 60 } }
+    });
+    assert.equal(endSync.status, 200);
+    assert.equal(endSync.data.status, 'lobby');
+
+    // 10. Host leaves -> host migrates to guest; guest leaves -> room deleted
+    const hostLeave = await postJson('/api/atv-tag/v1/room/leave', { roomCode, playerId: hostId });
+    assert.equal(hostLeave.status, 200);
+
+    const guestAfterHostLeave = await postJson('/api/atv-tag/v1/room/sync', {
+      roomCode,
+      playerId: guestId,
+      name: 'GuestRider'
+    });
+    assert.equal(guestAfterHostLeave.status, 200);
+    assert.equal(guestAfterHostLeave.data.hostId, guestId);
+
+    await postJson('/api/atv-tag/v1/room/leave', { roomCode, playerId: guestId });
+    const afterEmpty = await postJson('/api/atv-tag/v1/room/join', {
+      roomCode,
+      playerId: hostId,
+      name: 'HostRider'
+    });
+    assert.equal(afterEmpty.status, 404);
+  });
+});

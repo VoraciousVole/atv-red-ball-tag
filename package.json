@@ -1,0 +1,21 @@
+{
+  "name": "atv-red-ball-tag",
+  "version": "1.4.8",
+  "description": "ATV Red Ball Tag 3D multiplayer web game with Node.js room/signaling server and Render Blueprint",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/smoke.test.js"
+  },
+  "keywords": [
+    "atv",
+    "threejs",
+    "multiplayer",
+    "webrtc",
+    "render"
+  ],
+  "license": "MIT"
+}
