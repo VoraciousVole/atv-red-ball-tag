@@ -188,60 +188,127 @@ function buildIronRailTrack() {
   });
 }
 
-function buildIronRailRamps() {
-  const rampTex = createRampTexture();
-  const deckMat = new THREE.MeshStandardMaterial({ map: rampTex, roughness: 0.78, metalness: 0.1 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.42, metalness: 0.72 });
-  const stripeMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.25 });
+function normalizeWedgeRampModel(root, width, length, height) {
+  const wrap = new THREE.Group();
+  const clone = root.clone(true);
+  clone.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+    }
+  });
+  clone.updateMatrixWorld(true);
 
-  // 4 big stunt jump ramps positioned inside and outside the rail loop so players can launch OVER the moving train
+  const box = new THREE.Box3().setFromObject(clone);
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+
+  // Align longest horizontal dimension with Z (launch axis)
+  if (size.x > size.z * 1.15) {
+    clone.rotation.y = Math.PI * 0.5;
+    clone.updateMatrixWorld(true);
+    box.setFromObject(clone);
+    box.getSize(size);
+    box.getCenter(center);
+  }
+
+  // Detect whether the tall launch lip is at +Z or -Z by sampling high-Y vertices
+  let highZSum = 0, highCount = 0;
+  const thresholdY = box.max.y - size.y * 0.2;
+  const vTmp = new THREE.Vector3();
+  clone.traverse((child) => {
+    if (child.isMesh && child.geometry && child.geometry.attributes && child.geometry.attributes.position) {
+      const pos = child.geometry.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        vTmp.fromBufferAttribute(pos, i).applyMatrix4(child.matrixWorld);
+        if (vTmp.y >= thresholdY) { highZSum += vTmp.z; highCount++; }
+      }
+    }
+  });
+  if (highCount > 0 && (highZSum / highCount) < center.z) {
+    clone.rotation.y += Math.PI;
+    clone.updateMatrixWorld(true);
+    box.setFromObject(clone);
+    box.getSize(size);
+    box.getCenter(center);
+  }
+
+  // Exact-fit scale to match physics wedge (width x height x length)
+  clone.scale.set(
+    clone.scale.x * (width / Math.max(0.001, size.x)),
+    clone.scale.y * (height / Math.max(0.001, size.y)),
+    clone.scale.z * (length / Math.max(0.001, size.z))
+  );
+  clone.updateMatrixWorld(true);
+  box.setFromObject(clone);
+  box.getCenter(center);
+  clone.position.x -= center.x;
+  clone.position.z -= center.z;
+  clone.position.y -= box.min.y;
+
+  wrap.add(clone);
+  return wrap;
+}
+
+function createProceduralWedgeMesh(width, length, height) {
+  const g = new THREE.Group();
+  const shape = new THREE.Shape();
+  shape.moveTo(-length * 0.5, 0);
+  shape.lineTo(length * 0.5, 0);
+  shape.lineTo(length * 0.5, height);
+  shape.closePath();
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
+  geo.translate(0, 0, -width * 0.5);
+  geo.rotateY(-Math.PI * 0.5);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.72, metalness: 0.25 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  g.add(mesh);
+  return g;
+}
+
+function buildIronRailRamps() {
   const r = IRON_RAIL_RADIUS;
+  // Clean 1-way wedge ramps:
+  // 1) Center MEGA double-wide two-way jump: 2 side-by-side ramps facing +Z, and 2 side-by-side ramps facing -Z
+  // 2) 4 over-track stunt kickers aimed straight across the circular railroad tracks
   const specs = [
-    { x: r - 17,  z: 0,       yaw: Math.PI * 0.5,  width: 15, length: 22, height: 5.8, topRatio: 0.26 },
-    { x: -(r - 17), z: 0,     yaw: Math.PI * 0.5,  width: 15, length: 22, height: 5.8, topRatio: 0.26 },
-    { x: 0,       z: r - 17,  yaw: 0,              width: 15, length: 22, height: 5.8, topRatio: 0.26 },
-    { x: 0,       z: -(r - 17), yaw: 0,            width: 15, length: 22, height: 5.8, topRatio: 0.26 },
-    // Center twin stunt pyramid
-    { x: 0,       z: 0,       yaw: Math.PI * 0.25, width: 22, length: 22, height: 5.2, topRatio: 0.24 }
+    // Center two-way double-wide launch set (northbound +Z)
+    { x: -5.4, z: -12, yaw: 0,       width: 10.6, length: 18, height: 5.0, kind: 'wedge' },
+    { x:  5.4, z: -12, yaw: 0,       width: 10.6, length: 18, height: 5.0, kind: 'wedge' },
+    // Center two-way double-wide launch set (southbound -Z, facing the first pair)
+    { x: -5.4, z:  12, yaw: Math.PI, width: 10.6, length: 18, height: 5.0, kind: 'wedge' },
+    { x:  5.4, z:  12, yaw: Math.PI, width: 10.6, length: 18, height: 5.0, kind: 'wedge' },
+
+    // 4 Over-track kickers aimed outward across the moving freight train
+    { x:  r - 17, z: 0,       yaw: -Math.PI * 0.5, width: 12, length: 18, height: 5.6, kind: 'wedge' },
+    { x: -(r - 17), z: 0,     yaw:  Math.PI * 0.5, width: 12, length: 18, height: 5.6, kind: 'wedge' },
+    { x: 0,       z:  r - 17, yaw: 0,              width: 12, length: 18, height: 5.6, kind: 'wedge' },
+    { x: 0,       z: -(r - 17), yaw: Math.PI,      width: 12, length: 18, height: 5.6, kind: 'wedge' }
   ];
 
+  const rampGroups = [];
   specs.forEach((s) => {
-    const baseY = getBaseTerrainHeight(s.x, s.z) - 0.35;
+    const baseY = getBaseTerrainHeight(s.x, s.z) - 0.25;
     ramps.push({ ...s, baseY });
     const g = new THREE.Group();
     g.position.set(s.x, baseY, s.z);
     g.rotation.y = s.yaw;
-
-    const bR = (Math.max(s.width, s.length) * 0.5) * Math.SQRT2;
-    const tR = (Math.max(s.width, s.length) * 0.5 * s.topRatio) * Math.SQRT2;
-    const pyr = new THREE.Mesh(new THREE.CylinderGeometry(tR, bR, s.height, 4, 1, true), deckMat);
-    pyr.scale.set(s.width / Math.max(s.width, s.length), 1, s.length / Math.max(s.width, s.length));
-    pyr.position.y = s.height * 0.5;
-    pyr.rotation.y = Math.PI / 4;
-    pyr.castShadow = true;
-    pyr.receiveShadow = true;
-    g.add(pyr);
-
-    const padW = s.width * s.topRatio;
-    const padL = s.length * s.topRatio;
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(padW, 0.22, padL), steelMat);
-    pad.position.y = s.height;
-    pad.receiveShadow = true;
-    g.add(pad);
-
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(padW + 0.5, 0.14, padL + 0.5), stripeMat);
-    trim.position.y = s.height - 0.08;
-    g.add(trim);
-
-    // Steel side guardrails for a heavy industrial look
-    [-s.width * 0.46, s.width * 0.46].forEach((sx) => {
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.65, s.length * 0.65), steelMat);
-      beam.position.set(sx, s.height * 0.38, 0);
-      beam.castShadow = true;
-      g.add(beam);
-    });
-
+    g.add(createProceduralWedgeMesh(s.width, s.length, s.height));
     worldGroup.add(g);
+    rampGroups.push({ group: g, spec: s });
+  });
+
+  // Swap in the real low-poly 3D ramp model (/models/ramp/scene.gltf) on all ramps
+  tryLoadShowcaseModel('/models/ramp/scene.gltf', (modelScene) => {
+    rampGroups.forEach(({ group, spec }) => {
+      if (!group.parent) return;
+      while (group.children.length > 0) group.remove(group.children[0]);
+      group.add(normalizeWedgeRampModel(modelScene, spec.width, spec.length, spec.height));
+    });
   });
 }
 

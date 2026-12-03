@@ -1,0 +1,8 @@
+Model Information:
+* title:	Small Ramp LowPoly
+* source:	https://sketchfab.com/3d-models/small-ramp-lowpoly-dfcd24dfacd2448c8730d7e04218b066
+* author:	Sam (https://sketchfab.com/mdsam23rj)
+
+Model License:
+* license type:	SKETCHFAB Standard (https://sketchfab.com/licenses)
+* requirements:	Under basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works

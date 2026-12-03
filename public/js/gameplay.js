@@ -59,8 +59,8 @@ function buildWorld() {
   let tMat;
   if (getGfx().pbrTerrain) {
     tMatOpts.bumpMap = getTerrainBumpTexture();
-    tMatOpts.bumpScale = currentMapId === 'desert_dunes' || currentMapId === 'iron_rail' ? 0.55 : (currentMapId === 'frozen_basin' ? 0.32 : 0.45);
-    tMatOpts.roughness = currentMapId === 'frozen_basin' ? 0.64 : (currentMapId === 'desert_dunes' || currentMapId === 'iron_rail' ? 0.86 : 0.92);
+    tMatOpts.bumpScale = currentMapId === 'desert_dunes' || currentMapId === 'iron_rail' ? 0.16 : (currentMapId === 'frozen_basin' ? 0.14 : 0.22);
+    tMatOpts.roughness = currentMapId === 'frozen_basin' ? 0.64 : (currentMapId === 'desert_dunes' || currentMapId === 'iron_rail' ? 0.88 : 0.92);
     tMatOpts.metalness = currentMapId === 'frozen_basin' ? 0.06 : 0.02;
     tMat = new THREE.MeshStandardMaterial(tMatOpts);
   } else {
@@ -402,11 +402,15 @@ class ATV {
     if (currentMapId === 'iron_rail' && graphicsQuality !== 'low' && typeof tryLoadShowcaseModel === 'function') {
       tryLoadShowcaseModel('/models/atv/scene.gltf', (modelScene) => {
         if (!this.chassisPivot || !this.group.parent) return;
-        const normalized = normalizeShowcaseModel(modelScene, 2.75, { tintHex: this.hexColor, tintStrength: 0.42, yOffset: 0.04 });
-        // Hide procedural ATV body meshes while keeping rider & physics intact
+        const normalized = normalizeShowcaseModel(modelScene, 3.45, { tintHex: this.hexColor, tintStrength: 0.42, yOffset: 0.02 });
+        // Hide procedural ATV body meshes while seating rider naturally in the quad saddle
         for (let i = 0; i < this.chassisPivot.children.length; i++) {
           const ch = this.chassisPivot.children[i];
           if (ch !== this.riderPivot) ch.visible = false;
+        }
+        if (this.riderPivot) {
+          this.riderPivot.scale.setScalar(0.80);
+          this.riderPivot.position.set(0, 1.02, 0.14);
         }
         this.chassisPivot.add(normalized);
       });

@@ -341,6 +341,14 @@ function getTerrainHeight(x, z) {
     const r = ramps[i], dx = x - r.x, dz = z - r.z;
     const cos = Math.cos(r.yaw), sin = Math.sin(r.yaw);
     const lx = dx * cos - dz * sin, lz = dx * sin + dz * cos;
+    if (r.kind === 'wedge') {
+      if (Math.abs(lx) <= r.width * 0.5 && Math.abs(lz) <= r.length * 0.5) {
+        const t = Math.max(0, Math.min(1, (lz + r.length * 0.5) / r.length));
+        const ry = r.baseY + Math.pow(t, 1.15) * r.height;
+        if (ry > h) h = ry;
+      }
+      continue;
+    }
     const edgeDist = Math.max(Math.abs(lx) / (r.width * 0.5), Math.abs(lz) / (r.length * 0.5));
     if (edgeDist <= 1.0) {
       const tr = r.topRatio || 0.24;
@@ -491,8 +499,8 @@ function buildInstancedGroundDetails(rand) {
   if (!gfx.grassCount) return;
 
   const isFrozen = currentMapId === 'frozen_basin';
-  const isDesert = currentMapId === 'desert_dunes';
-  const count = isDesert ? Math.round(gfx.grassCount * 0.55) : (isFrozen ? Math.round(gfx.grassCount * 0.45) : gfx.grassCount);
+  const isDesert = currentMapId === 'desert_dunes' || currentMapId === 'iron_rail';
+  const count = isDesert ? Math.round(gfx.grassCount * 0.45) : (isFrozen ? Math.round(gfx.grassCount * 0.45) : gfx.grassCount);
 
   let geo, mat;
   if (isDesert) {
