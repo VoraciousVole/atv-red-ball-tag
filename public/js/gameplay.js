@@ -402,7 +402,12 @@ class ATV {
     if (currentMapId === 'iron_rail' && graphicsQuality !== 'low' && typeof tryLoadShowcaseModel === 'function') {
       tryLoadShowcaseModel('/models/atv/scene.gltf', (modelScene) => {
         if (!this.chassisPivot || !this.group.parent) return;
-        const normalized = normalizeShowcaseModel(modelScene, 3.45, { tintHex: this.hexColor, tintStrength: 0.42, yOffset: 0.02 });
+        const normalized = normalizeShowcaseModel(modelScene, 3.45, {
+          tintHex: this.hexColor,
+          tintStrength: 0.45,
+          yOffset: 0.02,
+          castShadow: graphicsQuality === 'high'
+        });
         // Hide procedural ATV body meshes while seating rider naturally in the quad saddle
         for (let i = 0; i < this.chassisPivot.children.length; i++) {
           const ch = this.chassisPivot.children[i];

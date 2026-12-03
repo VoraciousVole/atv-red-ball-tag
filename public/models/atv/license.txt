@@ -1,8 +1,11 @@
 Model Information:
-* title:	Quad Bike By Synty Studios
-* source:	https://sketchfab.com/3d-models/quad-bike-by-synty-studios-6dc9975242ad4952b1841ab68e48f991
-* author:	gobrisa251 (https://sketchfab.com/gobrisa251)
+* title:	Yamaha raptor ATV
+* source:	https://sketchfab.com/3d-models/yamaha-raptor-atv-b026fcf1e33244ab9a76d799d115cb00
+* author:	moto man 135 (https://sketchfab.com/csharp122705)
 
 Model License:
-* license type:	SKETCHFAB Standard (https://sketchfab.com/licenses)
-* requirements:	Under basic restrictions, use worldwide, on all types of media, commercially or not, and in all types of derivative works
+* license type:	CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+* requirements:	Author must be credited. Commercial use is allowed.
+
+If you use this 3D model in your project be sure to copy paste this credit wherever you share it:
+This work is based on "Yamaha raptor ATV" (https://sketchfab.com/3d-models/yamaha-raptor-atv-b026fcf1e33244ab9a76d799d115cb00) by moto man 135 (https://sketchfab.com/csharp122705) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

@@ -39,7 +39,7 @@ function normalizeShowcaseModel(root, targetLength, opts = {}) {
   const clone = root.clone(true);
   clone.traverse((child) => {
     if (child.isMesh) {
-      child.castShadow = true;
+      child.castShadow = opts.castShadow !== undefined ? opts.castShadow : true;
       child.receiveShadow = true;
       if (opts.tintHex !== undefined && child.material) {
         const mats = Array.isArray(child.material) ? child.material : [child.material];
