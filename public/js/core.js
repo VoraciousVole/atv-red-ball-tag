@@ -152,6 +152,8 @@ let stealImmunityTimer = 0;
 let menuOrbitAngle = 0;
 let matchEndDelayTimer = 0;
 let mouseFireDown = false;
+let cameraMode = 'chase'; // 'chase' | 'topdown'
+let hitIndicatorTimer = 0;
 
 const atvs = [];
 let playerATV = null;
@@ -275,15 +277,18 @@ class SoundEngine {
     const g = this.ctx.createGain(); g.gain.setValueAtTime(big ? 0.30 : 0.18, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     n.connect(f); f.connect(g); g.connect(this.ctx.destination); n.start(now);
   }
-  playHit(isFatal) {
+  playHit(isFatal, hitZone) {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
-    o.type = isFatal ? 'sawtooth' : 'square';
-    o.frequency.setValueAtTime(isFatal ? 520 : 760, now);
-    o.frequency.exponentialRampToValueAtTime(isFatal ? 140 : 420, now + (isFatal ? 0.22 : 0.08));
-    g.gain.setValueAtTime(isFatal ? 0.16 : 0.09, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + (isFatal ? 0.24 : 0.09));
-    o.connect(g); g.connect(this.ctx.destination); o.start(now); o.stop(now + (isFatal ? 0.25 : 0.10));
+    o.type = isFatal ? 'sawtooth' : (hitZone === 'front' ? 'triangle' : 'square');
+    const startFreq = isFatal ? 520 : (hitZone === 'rear' ? 1040 : (hitZone === 'front' ? 460 : 760));
+    const endFreq = isFatal ? 140 : (hitZone === 'rear' ? 680 : (hitZone === 'front' ? 280 : 420));
+    const dur = isFatal ? 0.22 : (hitZone === 'rear' ? 0.12 : 0.08);
+    o.frequency.setValueAtTime(startFreq, now);
+    o.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+    g.gain.setValueAtTime(isFatal ? 0.16 : (hitZone === 'rear' ? 0.12 : 0.09), now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur + 0.02);
+    o.connect(g); g.connect(this.ctx.destination); o.start(now); o.stop(now + dur + 0.03);
   }
   playPowerup() {
     if (!this.ctx || this.muted) return;

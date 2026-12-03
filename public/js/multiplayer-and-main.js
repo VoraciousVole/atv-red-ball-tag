@@ -456,22 +456,41 @@ function initScene() {
   document.addEventListener('webkitfullscreenchange', () => { setTimeout(onResize, 60); updateFsLabels(); });
 }
 
+const _camLookTarget = new THREE.Vector3();
+let _camLookInit = false;
+
 function updateCamera(dt) {
   const activeTarget = (playerATV && playerATV.alive && playerATV.respawnTimer <= 0)
     ? playerATV
     : (matchActive ? atvs.find((a) => a.alive && a.respawnTimer <= 0) : null);
 
   if (!matchActive || !activeTarget) {
+    _camLookInit = false;
     menuOrbitAngle += dt * 0.16;
     camera.position.set(Math.cos(menuOrbitAngle) * 115, 46, Math.sin(menuOrbitAngle) * 115);
     camera.lookAt(0, 6, 0);
     return;
   }
-  const back = 11.4, hOff = 5.2;
-  const dx = activeTarget.pos.x - Math.sin(activeTarget.heading) * back, dz = activeTarget.pos.z - Math.cos(activeTarget.heading) * back;
-  const dy = Math.max(getTerrainHeight(dx, dz) + 2.5, activeTarget.pos.y + hOff);
-  camera.position.lerp(new THREE.Vector3(dx, dy, dz), Math.min(1, dt * 8.5));
-  camera.lookAt(activeTarget.pos.x + Math.sin(activeTarget.heading) * 10.5, activeTarget.pos.y + 2.2, activeTarget.pos.z + Math.cos(activeTarget.heading) * 10.5);
+  const isTopDown = (cameraMode === 'topdown');
+  const back = isTopDown ? 18.0 : 11.4;
+  const hOff = isTopDown ? 50.0 : 5.2;
+  const lookAhead = isTopDown ? 14.0 : 10.5;
+  const lookY = isTopDown ? 1.5 : 2.2;
+
+  const sinH = Math.sin(activeTarget.heading), cosH = Math.cos(activeTarget.heading);
+  const dx = activeTarget.pos.x - sinH * back, dz = activeTarget.pos.z - cosH * back;
+  const dy = Math.max(getTerrainHeight(dx, dz) + (isTopDown ? 14 : 2.5), activeTarget.pos.y + hOff);
+  const desiredPos = new THREE.Vector3(dx, dy, dz);
+  const desiredLook = new THREE.Vector3(activeTarget.pos.x + sinH * lookAhead, activeTarget.pos.y + lookY, activeTarget.pos.z + cosH * lookAhead);
+
+  camera.position.lerp(desiredPos, Math.min(1, dt * (isTopDown ? 6.5 : 8.5)));
+  if (!_camLookInit) {
+    _camLookTarget.copy(desiredLook);
+    _camLookInit = true;
+  } else {
+    _camLookTarget.lerp(desiredLook, Math.min(1, dt * 10));
+  }
+  camera.lookAt(_camLookTarget);
 }
 
 function animate() {
@@ -730,6 +749,27 @@ function setupUI() {
   const mmBtn = document.getElementById('toggle-minimap-btn');
   if (mmBtn) mmBtn.addEventListener('click', toggleMinimap);
 
+  const applyCameraModeUI = () => {
+    const isTop = cameraMode === 'topdown';
+    const camBtn = document.getElementById('toggle-cam-btn');
+    if (camBtn) {
+      camBtn.textContent = isTop ? '🛰️ Top-Down' : '📷 Chase Cam';
+      camBtn.classList.toggle('text-amber-300', isTop);
+      camBtn.classList.toggle('text-sky-300', !isTop);
+    }
+    const ret = document.getElementById('aim-reticle');
+    if (ret) ret.classList.toggle('hidden', isTop);
+    const tCam = document.getElementById('touch-cam');
+    if (tCam) tCam.classList.toggle('pressed', isTop);
+  };
+  const toggleCameraMode = () => {
+    cameraMode = (cameraMode === 'chase') ? 'topdown' : 'chase';
+    applyCameraModeUI();
+  };
+  applyCameraModeUI();
+  const camBtnEl = document.getElementById('toggle-cam-btn');
+  if (camBtnEl) camBtnEl.addEventListener('click', toggleCameraMode);
+
   document.getElementById('reset-atv-btn').addEventListener('click', () => {
     if (matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); }
   });
@@ -743,6 +783,7 @@ function setupUI() {
     if (e.code === 'KeyR' && matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); }
     if (e.code === 'KeyM' && matchActive) toggleMinimap();
     if (e.code === 'KeyH' && matchActive) toggleHud();
+    if ((e.code === 'KeyC' || e.code === 'KeyV') && matchActive && !e.repeat) toggleCameraMode();
     if (e.code === 'Space' && matchActive) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -786,6 +827,13 @@ function setupUI() {
   bindT('touch-brake', 'brake');
   bindT('touch-drift', 'drift');
   bindT('touch-fire', 'fire');
+  const tCamBtn = document.getElementById('touch-cam');
+  if (tCamBtn) {
+    tCamBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (matchActive) toggleCameraMode();
+    });
+  }
   const flp = document.getElementById('touch-recover');
   if (flp) {
     flp.addEventListener('pointerdown', (e) => {

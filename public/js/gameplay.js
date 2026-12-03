@@ -323,6 +323,7 @@ class ATV {
     // Thunder Tanks combat state
     this.maxHp = MAX_HP;
     this.hp = MAX_HP;
+    this.armor = { front: 0.78, side: 1.0, rear: 1.32 }; // Demo tank: armored front, neutral sides, weaker rear
     this.lives = config.lives || 3;
     this.kills = 0;
     this.deaths = 0;

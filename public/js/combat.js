@@ -362,7 +362,29 @@ function checkLastTankStanding() {
   }
 }
 
-function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce) {
+function getDirectHitZone(target, hitX, hitZ) {
+  const dx = hitX - target.pos.x;
+  const dz = hitZ - target.pos.z;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.001) return 'side';
+  const fwdX = Math.sin(target.heading);
+  const fwdZ = Math.cos(target.heading);
+  const dot = (dx * fwdX + dz * fwdZ) / len;
+  if (dot > 0.52) return 'front';
+  if (dot < -0.52) return 'rear';
+  return 'side';
+}
+
+function showHitIndicator(label, cssClass) {
+  const el = document.getElementById('hit-indicator');
+  if (!el) return;
+  el.textContent = label;
+  el.className = `font-arcade text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-lg border shadow-lg ${cssClass}`;
+  el.classList.remove('hidden');
+  hitIndicatorTimer = 0.85;
+}
+
+function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce, hitZone) {
   if (!target || !target.alive || target.respawnTimer > 0) return;
   const isAuth = (!mp.active || mp.isHost);
   if (!isAuth) return;
@@ -370,10 +392,28 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
   // Invulnerable during spawn shield
   if (target.spawnShieldTimer > 0) return;
 
+  // Directional armor multiplier applies on direct hits (front resistant, side neutral, rear weaker)
+  let armorMult = 1.0;
+  if (hitZone && target.armor && typeof target.armor[hitZone] === 'number') {
+    armorMult = target.armor[hitZone];
+  }
+
   // 50% damage reduction during Shield Boost
-  const dmg = Math.max(1, Math.round(amount * (target.shieldBoostTimer > 0 ? 0.5 : 1.0)));
+  const shieldMult = target.shieldBoostTimer > 0 ? 0.5 : 1.0;
+  const dmg = Math.max(1, Math.round(amount * armorMult * shieldMult));
   target.hp = Math.max(0, target.hp - dmg);
   updateHealthBarSprite(target);
+
+  // Directional spark feedback on direct hits
+  if (hitZone === 'front') {
+    for (let i = 0; i < 4; i++) {
+      spawnParticle(target.pos.x, target.pos.y + 1.3, target.pos.z, (Math.random() - 0.5) * 9, 5 + Math.random() * 4, (Math.random() - 0.5) * 9, 0x93c5fd, 0.45);
+    }
+  } else if (hitZone === 'rear') {
+    for (let i = 0; i < 6; i++) {
+      spawnParticle(target.pos.x, target.pos.y + 1.3, target.pos.z, (Math.random() - 0.5) * 11, 6 + Math.random() * 5, (Math.random() - 0.5) * 11, 0xfef08a, 0.65);
+    }
+  }
 
   // Physics knockback impulse
   if (knockForce > 0) {
@@ -389,9 +429,14 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
 
   const isFatal = target.hp <= 0;
   if (attacker && attacker.isPlayer && attacker !== target) {
-    sound.playHit(isFatal);
+    sound.playHit(isFatal, hitZone);
+    if (hitZone === 'rear') showHitIndicator(`REAR CRIT! -${dmg}`, 'bg-amber-500/35 border-amber-300 text-amber-100');
+    else if (hitZone === 'front') showHitIndicator(`FRONT ARMOR -${dmg}`, 'bg-sky-500/30 border-sky-300 text-sky-100');
+    else if (hitZone === 'side') showHitIndicator(`DIRECT HIT -${dmg}`, 'bg-white/20 border-white/50 text-white');
   } else if (target.isPlayer) {
-    sound.playHit(isFatal);
+    sound.playHit(isFatal, hitZone);
+    if (hitZone === 'rear') showHitIndicator(`REAR HIT! -${dmg}`, 'bg-red-600/50 border-red-300 text-red-100');
+    else if (hitZone === 'front') showHitIndicator(`ARMOR BLOCK -${dmg}`, 'bg-sky-500/30 border-sky-300 text-sky-100');
   }
 
   if (isFatal) {
@@ -425,7 +470,7 @@ function detonateAt(x, y, z, def, attacker, directTarget) {
   const isAuth = (!mp.active || mp.isHost);
   if (!isAuth) return;
 
-  // Splash damage to all alive vehicles
+  // Splash & direct-hit damage to all alive vehicles
   for (let i = 0; i < atvs.length; i++) {
     const a = atvs[i];
     if (!a.alive || a.respawnTimer > 0) continue;
@@ -435,13 +480,14 @@ function detonateAt(x, y, z, def, attacker, directTarget) {
     const d = Math.hypot(dx, dy, dz);
     if (a === directTarget) {
       const hLen = Math.max(0.01, Math.hypot(dx, dz));
-      applyVehicleDamage(a, def.damage, attacker, dx / hLen, dz / hLen, def.knockback);
+      const hitZone = getDirectHitZone(a, x, z);
+      applyVehicleDamage(a, def.damage, attacker, dx / hLen, dz / hLen, def.knockback, hitZone);
     } else if (d < def.splashRadius) {
       // Self splash reduced to 35% so firing up-close feels fair
       const selfMult = (a === attacker) ? 0.35 : 1.0;
       const falloff = 1 - (d / def.splashRadius) * 0.72;
       const hLen = Math.max(0.01, Math.hypot(dx, dz));
-      applyVehicleDamage(a, def.damage * falloff * selfMult, attacker, dx / hLen, dz / hLen, def.knockback * falloff);
+      applyVehicleDamage(a, def.damage * falloff * selfMult, attacker, dx / hLen, dz / hLen, def.knockback * falloff, null);
     }
   }
 
@@ -746,6 +792,14 @@ function updateCombatSystem(dt) {
     matchEndDelayTimer -= dt;
     if (matchEndDelayTimer <= 0 && matchActive) {
       endMatch();
+    }
+  }
+
+  if (hitIndicatorTimer > 0) {
+    hitIndicatorTimer -= dt;
+    if (hitIndicatorTimer <= 0) {
+      const el = document.getElementById('hit-indicator');
+      if (el) el.classList.add('hidden');
     }
   }
 

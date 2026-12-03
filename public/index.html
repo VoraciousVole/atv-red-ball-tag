@@ -15,11 +15,14 @@
 
   <!-- IN-GAME HUD -->
   <div id="hud-layer" class="fixed inset-0 pointer-events-none z-10 hidden">
-    <!-- Subtle Forward Cannon Aiming Reticle -->
-    <div class="fixed left-1/2 top-[43%] -translate-x-1/2 -translate-y-1/2 pointer-events-none opacity-65">
+    <!-- Subtle Forward Cannon Aiming Reticle & Directional Hit Feedback -->
+    <div id="aim-reticle" class="fixed left-1/2 top-[43%] -translate-x-1/2 -translate-y-1/2 pointer-events-none opacity-65">
       <div class="w-8 h-8 rounded-full border-2 border-amber-300/80 flex items-center justify-center shadow-[0_0_8px_rgba(251,191,36,0.45)]">
         <div class="w-1.5 h-1.5 rounded-full bg-red-400"></div>
       </div>
+    </div>
+    <div class="fixed left-1/2 top-[50%] -translate-x-1/2 pointer-events-none">
+      <div id="hit-indicator" class="hidden"></div>
     </div>
 
     <!-- Top-Left Leaderboard (minimizable via HUD toggle) -->
@@ -63,6 +66,7 @@
     <div class="fixed top-2.5 right-2.5 flex flex-col items-end gap-1.5 pointer-events-auto z-30">
       <button id="toggle-hud-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-sky-300 cursor-pointer">☰ HUD</button>
       <div id="hud-menu-drawer" class="flex flex-col items-end gap-1.5">
+        <button id="toggle-cam-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-sky-300 cursor-pointer">📷 Chase Cam</button>
         <button id="toggle-minimap-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-emerald-300 cursor-pointer">🗺️ Hide Map</button>
         <button id="reset-atv-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-amber-300 cursor-pointer">[R] Reset</button>
         <button id="hud-fs-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-sky-300 cursor-pointer">⛶ Fullscreen</button>
@@ -109,7 +113,7 @@
         </div>
       </div>
       <div class="hidden sm:block mt-1 text-[10px] text-slate-400 font-semibold">
-        WASD Drive • <span class="text-amber-300">SPACE / Click</span> Fire • SHIFT Drift • R Flip
+        WASD Drive • <span class="text-amber-300">SPACE/Click</span> Fire • <span class="text-sky-300">C</span> Top-Down • SHIFT Drift
       </div>
     </div>
 
@@ -120,17 +124,18 @@
       <div id="radar-size-label" class="mt-1 font-arcade text-[10px] uppercase tracking-widest text-slate-400">500m Radar</div>
     </div>
 
-    <!-- DUAL-THUMB MOBILE CONTROLS (Left: Steer, Right: FIRE / Gas / Rev / Drift / Flip) -->
+    <!-- DUAL-THUMB MOBILE CONTROLS (Left: Steer, Right: FIRE / CAM / Gas / Rev / Drift / Flip) -->
     <div id="touch-controls-left" class="touch-controls fixed bottom-3 left-3 items-center gap-2.5 pointer-events-auto z-20">
       <button id="touch-left" type="button" class="touch-btn glass-panel w-[72px] h-[68px] rounded-2xl border-2 border-white/20 font-arcade font-bold text-2xl text-white flex items-center justify-center">◀</button>
       <button id="touch-right" type="button" class="touch-btn glass-panel w-[72px] h-[68px] rounded-2xl border-2 border-white/20 font-arcade font-bold text-2xl text-white flex items-center justify-center">▶</button>
     </div>
 
     <div id="touch-controls-right" class="touch-controls fixed bottom-3 right-3 flex-col items-end gap-2 pointer-events-auto z-20">
-      <div class="flex items-center gap-2">
-        <button id="touch-recover" type="button" class="touch-btn rounded-xl px-3 h-10 bg-amber-600/80 border border-amber-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">FLIP</button>
-        <button id="touch-drift" type="button" class="touch-btn rounded-xl px-3.5 h-10 bg-orange-600/80 border border-orange-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">DRIFT</button>
-        <button id="touch-fire" type="button" class="touch-btn rounded-xl px-5 h-12 bg-red-600/90 border-2 border-amber-300/80 font-arcade font-bold text-sm uppercase text-white shadow-lg">🔥 FIRE</button>
+      <div class="flex items-center gap-1.5">
+        <button id="touch-cam" type="button" class="touch-btn rounded-xl px-2.5 h-10 bg-sky-700/80 border border-sky-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">CAM</button>
+        <button id="touch-recover" type="button" class="touch-btn rounded-xl px-2.5 h-10 bg-amber-600/80 border border-amber-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">FLIP</button>
+        <button id="touch-drift" type="button" class="touch-btn rounded-xl px-3 h-10 bg-orange-600/80 border border-orange-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">DRIFT</button>
+        <button id="touch-fire" type="button" class="touch-btn rounded-xl px-4 h-12 bg-red-600/90 border-2 border-amber-300/80 font-arcade font-bold text-sm uppercase text-white shadow-lg">🔥 FIRE</button>
       </div>
       <div class="flex items-center gap-2">
         <button id="touch-brake" type="button" class="touch-btn w-[68px] h-[68px] rounded-2xl bg-rose-700/80 border-2 border-rose-300/60 font-arcade font-bold text-sm uppercase text-white shadow-lg flex items-center justify-center">REV</button>
