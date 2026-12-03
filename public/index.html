@@ -218,6 +218,18 @@
         </div>
       </div>
 
+      <div class="mt-3">
+        <div class="flex justify-between font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">
+          <span>Graphics Quality</span>
+          <span id="graphics-readout" class="text-sky-300 font-bold">HIGH</span>
+        </div>
+        <div id="graphics-group" class="grid grid-cols-3 gap-1.5">
+          <button type="button" data-gfx="low" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">LOW <span class="font-sans font-normal opacity-70 text-[10px]">Classic</span></button>
+          <button type="button" data-gfx="medium" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">MED <span class="font-sans font-normal opacity-70 text-[10px]">Mobile</span></button>
+          <button type="button" data-gfx="high" class="select-pill active rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">HIGH <span class="font-sans font-normal opacity-70 text-[10px]">Ultra</span></button>
+        </div>
+      </div>
+
       <button id="start-match-btn" type="button" class="arcade-btn mt-4 w-full rounded-2xl py-3 font-arcade text-xl font-bold uppercase tracking-wider text-white">
         START SOLO MATCH
       </button>
@@ -287,6 +299,63 @@
         hard:   { label: 'HARD', speedMult: 0.94, turnMult: 1.15, predictSec: 0.85, crestBrake: true,  tipToleranceMult: 1.22, evadeRadius: 82 }
       };
 
+      const GRAPHICS_PRESETS = {
+        low: {
+          label: 'LOW',
+          pixelRatioCap: 1.0,
+          shadows: false,
+          shadowMapSize: 1024,
+          toneMapping: false,
+          exposure: 1.0,
+          pbrTerrain: false,
+          grassCount: 0,
+          weatherCount: 0,
+          tireTrackCount: 0,
+          ballLight: false,
+          waterShader: false
+        },
+        medium: {
+          label: 'MED',
+          pixelRatioCap: 1.5,
+          shadows: true,
+          shadowMapSize: 1024,
+          toneMapping: true,
+          exposure: 1.06,
+          pbrTerrain: true,
+          grassCount: 650,
+          weatherCount: 220,
+          tireTrackCount: 160,
+          ballLight: true,
+          waterShader: true
+        },
+        high: {
+          label: 'HIGH',
+          pixelRatioCap: 2.0,
+          shadows: true,
+          shadowMapSize: 2048,
+          toneMapping: true,
+          exposure: 1.12,
+          pbrTerrain: true,
+          grassCount: 1600,
+          weatherCount: 480,
+          tireTrackCount: 320,
+          ballLight: true,
+          waterShader: true
+        }
+      };
+
+      function detectInitialGraphicsQuality() {
+        try {
+          const saved = localStorage.getItem('atv_tag_graphics_quality');
+          if (saved && GRAPHICS_PRESETS[saved]) return saved;
+        } catch (e) {}
+        const isSmallOrTouch = (window.innerWidth < 768) || ('ontouchstart' in window && navigator.maxTouchPoints > 0);
+        return isSmallOrTouch ? 'medium' : 'high';
+      }
+
+      let graphicsQuality = detectInitialGraphicsQuality();
+      function getGfx() { return GRAPHICS_PRESETS[graphicsQuality] || GRAPHICS_PRESETS.medium; }
+
       const config = { mode: 'solo', playerName: 'Player 1', durationMinutes: 5, botCount: 3, difficulty: 'medium', map: 'pine_valley' };
 
       const mp = {
@@ -307,6 +376,12 @@
       };
 
       let scene, camera, renderer, clock;
+      let hemiLight = null, sunLight = null, ballLight = null;
+      let foliageMesh = null, weatherSystem = null, waterShaderMats = [];
+      let tireTrackMesh = null, tireTrackIndex = 0, tireTrackCapacity = 0;
+      const tireTrackDummy = new THREE.Object3D();
+      let cachedTerrainBumpTex = null;
+      let gfxElapsedTime = 0;
       let worldGroup = null;
       let currentMapId = 'pine_valley';
       let matchActive = false;
@@ -558,6 +633,274 @@
         worldGroup = new THREE.Group();
         scene.add(worldGroup);
         obstacles.length = 0; boxObstacles.length = 0; ramps.length = 0; bridges.length = 0; cabinSmokePuffs = [];
+        foliageMesh = null;
+        weatherSystem = null;
+        waterShaderMats = [];
+        tireTrackMesh = null;
+        tireTrackIndex = 0;
+        tireTrackCapacity = 0;
+      }
+
+      function getTerrainBumpTexture() {
+        if (cachedTerrainBumpTex) return cachedTerrainBumpTex;
+        const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+        const ctx = c.getContext('2d');
+        const img = ctx.createImageData(256, 256);
+        let s = 13379;
+        const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+        for (let i = 0; i < img.data.length; i += 4) {
+          const v = Math.floor(96 + rnd() * 118);
+          img.data[i] = v; img.data[i + 1] = v; img.data[i + 2] = v; img.data[i + 3] = 255;
+        }
+        ctx.putImageData(img, 0, 0);
+        // Add subtle organic grain blotches so slopes catch directional light
+        for (let k = 0; k < 220; k++) {
+          const x = rnd() * 256, y = rnd() * 256, r = 4 + rnd() * 14;
+          const bright = rnd() > 0.5;
+          ctx.fillStyle = bright ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)';
+          ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(34, 34);
+        cachedTerrainBumpTex = tex;
+        return tex;
+      }
+
+      function createAnimatedWaterMaterial(baseHex, deepHex, opacity) {
+        const mat = new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          uniforms: {
+            uTime: { value: 0 },
+            uBaseColor: { value: new THREE.Color(baseHex) },
+            uDeepColor: { value: new THREE.Color(deepHex) },
+            uSkyColor: { value: new THREE.Color(0xe0f2fe) },
+            uSunDir: { value: new THREE.Vector3(0.55, 0.72, 0.42).normalize() },
+            uOpacity: { value: opacity }
+          },
+          vertexShader: [
+            'varying vec3 vWorldPos;',
+            'void main() {',
+            '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+            '  vWorldPos = wp.xyz;',
+            '  gl_Position = projectionMatrix * viewMatrix * wp;',
+            '}'
+          ].join('\n'),
+          fragmentShader: [
+            'uniform float uTime;',
+            'uniform vec3 uBaseColor;',
+            'uniform vec3 uDeepColor;',
+            'uniform vec3 uSkyColor;',
+            'uniform vec3 uSunDir;',
+            'uniform float uOpacity;',
+            'varying vec3 vWorldPos;',
+            'void main() {',
+            '  vec2 p = vWorldPos.xz * 0.14;',
+            '  float w1 = sin(p.x * 2.1 + uTime * 1.9 + cos(p.y * 1.4 - uTime * 1.1));',
+            '  float w2 = cos(p.y * 2.7 - uTime * 1.6 + sin(p.x * 1.8 + uTime * 0.9));',
+            '  float w3 = sin((p.x + p.y) * 3.8 + uTime * 2.4) * 0.5;',
+            '  float wave = (w1 + w2 + w3) * 0.22;',
+            '  vec3 n = normalize(vec3(wave * 0.28, 1.0, (w2 - w1) * 0.18));',
+            '  vec3 viewDir = normalize(cameraPosition - vWorldPos);',
+            '  float fresnel = pow(1.0 - max(dot(viewDir, n), 0.0), 3.0);',
+            '  vec3 halfVec = normalize(uSunDir + viewDir);',
+            '  float spec = pow(max(dot(n, halfVec), 0.0), 48.0) * 0.75;',
+            '  float foam = smoothstep(0.36, 0.55, wave) * 0.16;',
+            '  vec3 col = mix(uDeepColor, uBaseColor, 0.55 + wave * 0.35);',
+            '  col = mix(col, uSkyColor, clamp(fresnel * 0.55, 0.0, 0.55));',
+            '  col += vec3(1.0, 0.98, 0.92) * (spec + foam);',
+            '  gl_FragColor = vec4(col, uOpacity);',
+            '}'
+          ].join('\n')
+        });
+        waterShaderMats.push(mat);
+        return mat;
+      }
+
+      function buildInstancedGroundDetails(rand) {
+        const gfx = getGfx();
+        if (!gfx.grassCount) return;
+
+        const isFrozen = currentMapId === 'frozen_basin';
+        const isDesert = currentMapId === 'desert_dunes';
+        const count = isDesert ? Math.round(gfx.grassCount * 0.55) : (isFrozen ? Math.round(gfx.grassCount * 0.45) : gfx.grassCount);
+
+        let geo, mat;
+        if (isDesert) {
+          geo = new THREE.ConeGeometry(0.32, 0.75, 4);
+          geo.translate(0, 0.35, 0);
+          mat = new THREE.MeshStandardMaterial({ color: 0x8a7d4b, roughness: 0.92, metalness: 0.0, flatShading: true });
+        } else if (isFrozen) {
+          geo = new THREE.OctahedronGeometry(0.24, 0);
+          geo.scale(1.0, 1.4, 1.0);
+          geo.translate(0, 0.22, 0);
+          mat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x1e3a5f, emissiveIntensity: 0.12, roughness: 0.25, metalness: 0.15, flatShading: true });
+        } else {
+          // Crossed grass tuft built from a tapered 3-sided blade cluster
+          geo = new THREE.ConeGeometry(0.28, 1.15, 3);
+          geo.translate(0, 0.52, 0);
+          mat = new THREE.MeshStandardMaterial({ color: currentMapId === 'timber_creek' ? 0x2f6e2c : 0x3b8432, roughness: 0.88, metalness: 0.0, flatShading: true });
+        }
+
+        const imesh = new THREE.InstancedMesh(geo, mat, count);
+        const dummy = new THREE.Object3D();
+        const color = new THREE.Color();
+        let placed = 0, attempts = 0;
+        const maxAttempts = count * 5;
+        while (placed < count && attempts < maxAttempts) {
+          attempts++;
+          const a = rand() * Math.PI * 2;
+          const r = 14 + Math.sqrt(rand()) * (BOWL_START_RADIUS - 12);
+          const x = Math.cos(a) * r, z = Math.sin(a) * r;
+          if (getTrailFactor(x, z) > 0.22) continue;
+          const y = getBaseTerrainHeight(x, z);
+          if (currentMapId === 'timber_creek' && y < CREEK_WATER_Y + 0.5) continue;
+          if (currentMapId === 'frozen_basin' && getIceLakeFactor(x, z) > 0.25) continue;
+          if (currentMapId === 'desert_dunes' && (getDesertDuneBoost(x, z) > 1.4 || isInOasisWater(x, z, y))) continue;
+          if (ramps.some((rp) => Math.hypot(x - rp.x, z - rp.z) < 12)) continue;
+          if (bridges.some((b) => Math.hypot(x - b.x, z - b.z) < 28)) continue;
+
+          const sc = 0.65 + rand() * 0.85;
+          dummy.position.set(x, y - 0.06, z);
+          dummy.rotation.set((rand() - 0.5) * 0.22, rand() * Math.PI * 2, (rand() - 0.5) * 0.22);
+          dummy.scale.set(sc, sc * (0.8 + rand() * 0.5), sc);
+          dummy.updateMatrix();
+          imesh.setMatrixAt(placed, dummy.matrix);
+
+          if (isDesert) color.setHSL(0.11 + rand() * 0.05, 0.34, 0.34 + rand() * 0.14);
+          else if (isFrozen) color.setHSL(0.55 + rand() * 0.04, 0.45, 0.80 + rand() * 0.15);
+          else color.setHSL(0.28 + rand() * 0.06, 0.46 + rand() * 0.14, 0.26 + rand() * 0.14);
+          imesh.setColorAt(placed, color);
+          placed++;
+        }
+
+        imesh.count = placed;
+        imesh.instanceMatrix.needsUpdate = true;
+        if (imesh.instanceColor) imesh.instanceColor.needsUpdate = true;
+        imesh.receiveShadow = true;
+        worldGroup.add(imesh);
+        foliageMesh = imesh;
+      }
+
+      function buildWeatherSystem() {
+        const gfx = getGfx();
+        if (!gfx.weatherCount) return;
+
+        const count = gfx.weatherCount;
+        const positions = new Float32Array(count * 3);
+        const speeds = new Float32Array(count);
+        const span = Math.min(260, ARENA_HALF * 0.9);
+        for (let i = 0; i < count; i++) {
+          positions[i * 3] = (Math.random() - 0.5) * span * 2;
+          positions[i * 3 + 1] = 2 + Math.random() * 55;
+          positions[i * 3 + 2] = (Math.random() - 0.5) * span * 2;
+          speeds[i] = 0.65 + Math.random() * 0.9;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+        const isSnow = currentMapId === 'frozen_basin';
+        const isDust = currentMapId === 'desert_dunes';
+        const mat = new THREE.PointsMaterial({
+          color: isSnow ? 0xffffff : (isDust ? 0xf6d29b : 0xfef9c3),
+          size: isSnow ? 0.65 : (isDust ? 0.48 : 0.36),
+          transparent: true,
+          opacity: isSnow ? 0.78 : (isDust ? 0.42 : 0.35),
+          depthWrite: false
+        });
+        const pts = new THREE.Points(geo, mat);
+        worldGroup.add(pts);
+        weatherSystem = { points: pts, positions, speeds, span, isSnow, isDust };
+      }
+
+      function initTireTracks() {
+        const gfx = getGfx();
+        if (!gfx.tireTrackCount) return;
+        tireTrackCapacity = gfx.tireTrackCount;
+        tireTrackIndex = 0;
+        const geo = new THREE.PlaneGeometry(0.62, 1.35);
+        geo.rotateX(-Math.PI / 2);
+        const trackColor = currentMapId === 'frozen_basin' ? 0x8aa8c4 : (currentMapId === 'desert_dunes' ? 0x8d5f2e : 0x261d14);
+        const mat = new THREE.MeshBasicMaterial({
+          color: trackColor,
+          transparent: true,
+          opacity: currentMapId === 'frozen_basin' ? 0.34 : 0.28,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1
+        });
+        const mesh = new THREE.InstancedMesh(geo, mat, tireTrackCapacity);
+        tireTrackDummy.position.set(0, -500, 0);
+        tireTrackDummy.scale.set(0.001, 0.001, 0.001);
+        tireTrackDummy.updateMatrix();
+        for (let i = 0; i < tireTrackCapacity; i++) mesh.setMatrixAt(i, tireTrackDummy.matrix);
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.frustumCulled = false;
+        worldGroup.add(mesh);
+        tireTrackMesh = mesh;
+      }
+
+      function spawnTireTrack(x, y, z, heading, normal) {
+        if (!tireTrackMesh || tireTrackCapacity <= 0) return;
+        tireTrackDummy.position.set(x, y + 0.06, z);
+        tireTrackDummy.rotation.set(0, heading, 0);
+        if (normal) {
+          const pitch = Math.atan2(normal.z * Math.cos(heading) + normal.x * Math.sin(heading), Math.max(0.2, normal.y));
+          const roll = -Math.atan2(normal.x * Math.cos(heading) - normal.z * Math.sin(heading), Math.max(0.2, normal.y));
+          tireTrackDummy.rotation.x = pitch;
+          tireTrackDummy.rotation.z = roll;
+        }
+        tireTrackDummy.scale.set(1, 1, 1);
+        tireTrackDummy.updateMatrix();
+        tireTrackMesh.setMatrixAt(tireTrackIndex, tireTrackDummy.matrix);
+        tireTrackMesh.instanceMatrix.needsUpdate = true;
+        tireTrackIndex = (tireTrackIndex + 1) % tireTrackCapacity;
+      }
+
+      function buildGraphicsLabDetails(rand) {
+        buildInstancedGroundDetails(rand);
+        buildWeatherSystem();
+        initTireTracks();
+      }
+
+      function syncGraphicsPills(level) {
+        document.querySelectorAll('#graphics-group .select-pill').forEach((b) => b.classList.toggle('active', b.dataset.gfx === level));
+        const rd = document.getElementById('graphics-readout');
+        if (rd) rd.textContent = (GRAPHICS_PRESETS[level] || GRAPHICS_PRESETS.medium).label;
+      }
+
+      function applyGraphicsQuality(level, reloadWorld) {
+        if (!GRAPHICS_PRESETS[level]) level = 'medium';
+        graphicsQuality = level;
+        try { localStorage.setItem('atv_tag_graphics_quality', level); } catch (e) {}
+        const gfx = getGfx();
+        syncGraphicsPills(level);
+
+        if (renderer) {
+          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, gfx.pixelRatioCap));
+          renderer.shadowMap.enabled = gfx.shadows;
+          renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+          renderer.toneMapping = gfx.toneMapping ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+          renderer.toneMappingExposure = gfx.exposure;
+          if (typeof THREE.sRGBEncoding !== 'undefined') {
+            renderer.outputEncoding = gfx.toneMapping ? THREE.sRGBEncoding : THREE.LinearEncoding;
+          }
+        }
+        if (sunLight) {
+          sunLight.castShadow = gfx.shadows;
+          if (sunLight.shadow.mapSize.width !== gfx.shadowMapSize) {
+            sunLight.shadow.mapSize.width = gfx.shadowMapSize;
+            sunLight.shadow.mapSize.height = gfx.shadowMapSize;
+            if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+          }
+        }
+        if (ballLight) {
+          ballLight.intensity = gfx.ballLight ? 1.85 : 0;
+        }
+        if (reloadWorld && scene) {
+          loadMap(currentMapId);
+        }
       }
 
       function createRampTexture() {
@@ -1521,16 +1864,18 @@
       function buildTimberCreekFeatures() {
         cabinSmokePuffs = [];
         const wGeo = new THREE.PlaneGeometry(ARENA_SIZE, ARENA_SIZE, 1, 1); wGeo.rotateX(-Math.PI / 2);
-        const wMat = new THREE.MeshStandardMaterial({
-          map: getCreekWaterTexture(),
-          color: 0x38bdf8,
-          emissive: 0x06354d,
-          emissiveIntensity: 0.45,
-          roughness: 0.14,
-          metalness: 0.18,
-          transparent: true,
-          opacity: 0.74
-        });
+        const wMat = getGfx().waterShader
+          ? createAnimatedWaterMaterial(0x38bdf8, 0x0c4a6e, 0.78)
+          : new THREE.MeshStandardMaterial({
+              map: getCreekWaterTexture(),
+              color: 0x38bdf8,
+              emissive: 0x06354d,
+              emissiveIntensity: 0.45,
+              roughness: 0.14,
+              metalness: 0.18,
+              transparent: true,
+              opacity: 0.74
+            });
         const wMesh = new THREE.Mesh(wGeo, wMat); wMesh.position.y = CREEK_WATER_Y; worldGroup.add(wMesh);
 
         const logMat = new THREE.MeshLambertMaterial({ map: getBridgePlankTexture(), color: 0xd8b896 });
@@ -1917,16 +2262,18 @@
         const ox = DESERT_OASIS.x, oz = DESERT_OASIS.z, wy = DESERT_OASIS.waterY;
         const waterGeo = new THREE.CircleGeometry(1, 36);
         waterGeo.rotateX(-Math.PI / 2);
-        const waterMat = new THREE.MeshStandardMaterial({
-          map: getCreekWaterTexture(),
-          color: 0x2dd4bf,
-          emissive: 0x0b4a54,
-          emissiveIntensity: 0.42,
-          roughness: 0.12,
-          metalness: 0.22,
-          transparent: true,
-          opacity: 0.82
-        });
+        const waterMat = getGfx().waterShader
+          ? createAnimatedWaterMaterial(0x2dd4bf, 0x0f766e, 0.84)
+          : new THREE.MeshStandardMaterial({
+              map: getCreekWaterTexture(),
+              color: 0x2dd4bf,
+              emissive: 0x0b4a54,
+              emissiveIntensity: 0.42,
+              roughness: 0.12,
+              metalness: 0.22,
+              transparent: true,
+              opacity: 0.82
+            });
         const pool = new THREE.Mesh(waterGeo, waterMat);
         pool.position.set(ox, wy, oz);
         pool.scale.set(DESERT_OASIS.rx * 1.06, 1, DESERT_OASIS.rz * 1.06);
@@ -2956,7 +3303,17 @@
         if (currentMapId === 'pine_valley' || currentMapId === 'timber_creek') tMatOpts.map = getPineValleyGroundTexture();
         else if (currentMapId === 'desert_dunes') tMatOpts.map = getDesertSandTexture();
         else if (currentMapId === 'frozen_basin') tMatOpts.map = getSnowGroundTexture();
-        const tMesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial(tMatOpts)); tMesh.receiveShadow = true; worldGroup.add(tMesh);
+        let tMat;
+        if (getGfx().pbrTerrain) {
+          tMatOpts.bumpMap = getTerrainBumpTexture();
+          tMatOpts.bumpScale = currentMapId === 'desert_dunes' ? 0.55 : (currentMapId === 'frozen_basin' ? 0.32 : 0.45);
+          tMatOpts.roughness = currentMapId === 'frozen_basin' ? 0.64 : (currentMapId === 'desert_dunes' ? 0.86 : 0.92);
+          tMatOpts.metalness = currentMapId === 'frozen_basin' ? 0.06 : 0.02;
+          tMat = new THREE.MeshStandardMaterial(tMatOpts);
+        } else {
+          tMat = new THREE.MeshLambertMaterial(tMatOpts);
+        }
+        const tMesh = new THREE.Mesh(geo, tMat); tMesh.receiveShadow = true; worldGroup.add(tMesh);
 
         if (currentMapId === 'timber_creek') { buildPineValleySky(); buildTimberCreekFeatures(); }
         else if (currentMapId === 'desert_dunes') { buildDesertDunesSky(); buildDesertDunesFeatures(); }
@@ -2968,18 +3325,22 @@
 
         if (currentMapId === 'pine_valley') {
           buildPineValleyDetails(rand);
+          buildGraphicsLabDetails(rand);
           return;
         }
         if (currentMapId === 'timber_creek') {
           buildTimberCreekDetails(rand);
+          buildGraphicsLabDetails(rand);
           return;
         }
         if (currentMapId === 'desert_dunes') {
           buildDesertDunesDetails(rand);
+          buildGraphicsLabDetails(rand);
           return;
         }
         if (currentMapId === 'frozen_basin') {
           buildFrozenBasinDetails(rand);
+          buildGraphicsLabDetails(rand);
           return;
         }
 
@@ -3060,10 +3421,23 @@
         const rl = document.getElementById('radar-size-label');
         if (rl) rl.textContent = `${ARENA_SIZE}m Radar`;
         clearWorldGroup();
-        if (currentMapId === 'timber_creek') { scene.background = new THREE.Color(0x69a9d6); scene.fog = new THREE.FogExp2(0x88bdd9, 0.00185); }
-        else if (currentMapId === 'desert_dunes') { scene.background = new THREE.Color(0xf0b878); scene.fog = new THREE.FogExp2(0xeab882, 0.00135); }
-        else if (currentMapId === 'frozen_basin') { scene.background = new THREE.Color(0xb7daf5); scene.fog = new THREE.FogExp2(0xd6ebfa, 0.00175); }
-        else { scene.background = new THREE.Color(0x7cc4f8); scene.fog = new THREE.FogExp2(0x9fd3f6, 0.00175); }
+        if (currentMapId === 'timber_creek') {
+          scene.background = new THREE.Color(0x69a9d6); scene.fog = new THREE.FogExp2(0x88bdd9, 0.00185);
+          if (hemiLight) { hemiLight.color.setHex(0xdbeafe); hemiLight.groundColor.setHex(0x2f4f20); hemiLight.intensity = 0.75; }
+          if (sunLight) { sunLight.color.setHex(0xfff7ed); sunLight.intensity = 1.05; sunLight.position.set(110, 160, 85); }
+        } else if (currentMapId === 'desert_dunes') {
+          scene.background = new THREE.Color(0xf0b878); scene.fog = new THREE.FogExp2(0xeab882, 0.00135);
+          if (hemiLight) { hemiLight.color.setHex(0xffedd5); hemiLight.groundColor.setHex(0x7c4a1e); hemiLight.intensity = 0.82; }
+          if (sunLight) { sunLight.color.setHex(0xffe4b5); sunLight.intensity = 1.2; sunLight.position.set(145, 130, 75); }
+        } else if (currentMapId === 'frozen_basin') {
+          scene.background = new THREE.Color(0xb7daf5); scene.fog = new THREE.FogExp2(0xd6ebfa, 0.00175);
+          if (hemiLight) { hemiLight.color.setHex(0xe0f2fe); hemiLight.groundColor.setHex(0x64748b); hemiLight.intensity = 0.85; }
+          if (sunLight) { sunLight.color.setHex(0xf0f9ff); sunLight.intensity = 1.0; sunLight.position.set(95, 150, 105); }
+        } else {
+          scene.background = new THREE.Color(0x7cc4f8); scene.fog = new THREE.FogExp2(0x9fd3f6, 0.00175);
+          if (hemiLight) { hemiLight.color.setHex(0xdbeafe); hemiLight.groundColor.setHex(0x3f6212); hemiLight.intensity = 0.78; }
+          if (sunLight) { sunLight.color.setHex(0xfffbeb); sunLight.intensity = 1.05; sunLight.position.set(110, 165, 85); }
+        }
         buildWorld();
         bakeMinimapTerrain();
         if (redBall && !matchActive) { redBall.pos.set(0, getTerrainHeight(0, 0) + 12, 0); redBall.vel.set(0, 0, 0); redBall.group.position.copy(redBall.pos); }
@@ -3071,9 +3445,11 @@
 
       function createRedBall() {
         const group = new THREE.Group();
-        const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 26, 26), new THREE.MeshStandardMaterial({ color: 0xef233c, emissive: 0x550008, roughness: 0.25, metalness: 0.1, transparent: true, opacity: 1.0 }));
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(BALL_RADIUS, 26, 26), new THREE.MeshStandardMaterial({ color: 0xef233c, emissive: 0x550008, roughness: 0.2, metalness: 0.14, transparent: true, opacity: 1.0 }));
         mesh.castShadow = true; group.add(mesh);
         mesh.add(new THREE.Mesh(new THREE.TorusGeometry(BALL_RADIUS * 1.005, 0.14, 10, 30), new THREE.MeshBasicMaterial({ color: 0xffffff })));
+        ballLight = new THREE.PointLight(0xff2a3c, getGfx().ballLight ? 1.85 : 0, 26, 1.8);
+        group.add(ballLight);
         const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 2.5, 110, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0xff3344, transparent: true, opacity: 0.26, side: THREE.DoubleSide, depthWrite: false }));
         beacon.position.y = 55; group.add(beacon);
         const sGeo = new THREE.CircleGeometry(BALL_RADIUS * 1.15, 18); sGeo.rotateX(-Math.PI / 2);
@@ -3368,6 +3744,13 @@
                 pColor,
                 inW ? 0.95 : 0.72
               );
+              if (tireTrackMesh && !inW && !isOnRamp(this.pos.x, this.pos.z)) {
+                const tn = getTerrainNormal(px, pz, new THREE.Vector3());
+                const ty = getTerrainHeight(px, pz);
+                if (Math.abs(ty - this.pos.y) < 1.2) {
+                  spawnTireTrack(px, ty, pz, this.heading, tn);
+                }
+              }
             }
           }
         }
@@ -4176,20 +4559,20 @@
       function initScene() {
         const canvas = document.getElementById('game-canvas');
         renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         scene = new THREE.Scene();
         camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.5, 1350);
         camera.position.set(0, 42, 85);
-        scene.add(new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.78));
-        const dl = new THREE.DirectionalLight(0xfffbeb, 0.95);
-        dl.position.set(110, 165, 85); dl.castShadow = true;
-        dl.shadow.mapSize.width = 2048; dl.shadow.mapSize.height = 2048;
-        dl.shadow.camera.near = 10; dl.shadow.camera.far = 650;
-        const d = 260; dl.shadow.camera.left = -d; dl.shadow.camera.right = d; dl.shadow.camera.top = d; dl.shadow.camera.bottom = -d;
-        scene.add(dl);
+        hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.78);
+        scene.add(hemiLight);
+        sunLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+        sunLight.position.set(110, 165, 85); sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048; sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 650;
+        const d = 260; sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d; sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
+        scene.add(sunLight);
 
+        applyGraphicsQuality(graphicsQuality, false);
         initParticlePool();
         redBall = createRedBall();
         loadMap('pine_valley');
@@ -4223,6 +4606,7 @@
       function animate() {
         requestAnimationFrame(animate);
         const dt = Math.min(0.05, clock.getDelta());
+        gfxElapsedTime += dt;
         if (matchActive) {
           if (!mp.active || mp.isHost) timeRemaining -= dt;
           if (timeRemaining <= 0) { timeRemaining = 0; updateHUD(); endMatch(); }
@@ -4236,6 +4620,32 @@
           }
         } else {
           updateBallAndCollisions(dt);
+        }
+        if (waterShaderMats.length > 0) {
+          for (let i = 0; i < waterShaderMats.length; i++) waterShaderMats[i].uniforms.uTime.value = gfxElapsedTime;
+        }
+        if (weatherSystem) {
+          const pos = weatherSystem.positions, spd = weatherSystem.speeds, span = weatherSystem.span;
+          const count = spd.length;
+          for (let i = 0; i < count; i++) {
+            const idx = i * 3;
+            if (weatherSystem.isSnow) {
+              pos[idx] += Math.sin(gfxElapsedTime * 0.8 + i) * dt * 1.4;
+              pos[idx + 1] -= dt * 4.2 * spd[i];
+              pos[idx + 2] += Math.cos(gfxElapsedTime * 0.6 + i) * dt * 1.0;
+              if (pos[idx + 1] < 1) pos[idx + 1] = 56;
+            } else if (weatherSystem.isDust) {
+              pos[idx] += dt * 7.5 * spd[i];
+              pos[idx + 1] += Math.sin(gfxElapsedTime * 1.1 + i) * dt * 0.6;
+              if (pos[idx] > span) pos[idx] = -span;
+              if (pos[idx + 1] < 1) pos[idx + 1] = 35;
+            } else {
+              pos[idx] += Math.sin(gfxElapsedTime * 0.5 + i) * dt * 0.8;
+              pos[idx + 1] += Math.cos(gfxElapsedTime * 0.7 + i * 0.5) * dt * 0.45;
+              if (pos[idx + 1] < 2) pos[idx + 1] = 32;
+            }
+          }
+          weatherSystem.points.geometry.attributes.position.needsUpdate = true;
         }
         if (currentMapId === 'desert_dunes' && cachedCreekWaterTex) {
           cachedCreekWaterTex.offset.x = (cachedCreekWaterTex.offset.x + dt * 0.025) % 1;
@@ -4283,6 +4693,13 @@
       function setupUI() {
         document.getElementById('lobby-fs-btn').addEventListener('click', toggleFullscreen);
         document.getElementById('hud-fs-btn').addEventListener('click', toggleFullscreen);
+
+        syncGraphicsPills(graphicsQuality);
+        document.querySelectorAll('#graphics-group .select-pill').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            applyGraphicsQuality(btn.dataset.gfx, true);
+          });
+        });
 
         document.getElementById('tab-solo').addEventListener('click', () => {
           config.mode = 'solo';
