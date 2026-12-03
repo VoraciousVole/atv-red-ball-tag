@@ -1,11 +1,13 @@
 'use strict';
 
-// Thunder Tanks v1 Combat Engine: forward cannon, shells, explosions, HP/lives/respawns,
-// floating health bars, arena pickups, explosive barrels, and kill feed.
+// Thunder Tanks Combat Engine: per-tank & modded weapons (Twin Hydra, Rail Laser bounce,
+// Flamethrower armor-pierce, Homing Rockets), active utilities (Overdrive, Proximity Mines,
+// Stealth Cloak), destructible shortcut walls, directional armor, pickups, barrels, & kill feed.
 
 let combatGroup = null;
 const _shellGeoCache = {};
 const _expGeo = new THREE.SphereGeometry(1, 12, 10);
+const WDL_TAUNTS = ['OBLITERATED', 'SCRAPPED', 'VAPORIZED', 'WRECKED', 'BLASTED', 'CRUSHED'];
 
 function ensureCombatGroup() {
   if (!combatGroup && scene) {
@@ -26,8 +28,17 @@ function clearCombatEntities() {
   explosions.length = 0;
   pickups.length = 0;
   barrels.length = 0;
+  mines.length = 0;
   killFeed.length = 0;
   matchEndDelayTimer = 0;
+  // Reset any destructible walls back to intact for the new match
+  for (let i = 0; i < destructibles.length; i++) {
+    const d = destructibles[i];
+    d.intact = true;
+    d.hp = d.maxHp;
+    if (d.mesh) d.mesh.visible = true;
+    if (d.bodyMat) d.bodyMat.color.setHex(0x64748b);
+  }
   renderKillFeed();
 }
 
@@ -80,38 +91,45 @@ function updateHealthBarSprite(atv) {
   spr.userData.tex.needsUpdate = true;
 }
 
-// ---- Forward Cannon Barrel, Muzzle Flash & Energy Shield Visuals ----
+// ---- Forward Cannon Barrel(s), Muzzle Flash & Energy Shield Visuals ----
 function attachTankWeaponVisuals(atv) {
+  const loadout = atv.loadout || resolveTankLoadout('abrams', null);
+  const w = loadout.weapon;
   const gunGroup = new THREE.Group();
   gunGroup.name = 'TankCannonMount';
-  gunGroup.position.set(0, 1.18, 0.55);
+  const yMount = loadout.classId === 'goliath' ? 1.52 : (loadout.classId === 'hovertank' ? 1.24 : 1.32);
+  gunGroup.position.set(0, yMount, 0.55);
 
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35, metalness: 0.82 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.65 });
+  const isTwin = (w.count === 2 && w.parallel);
+  const isHeavy = (loadout.classId === 'goliath' || loadout.mods.gun === 'siege' || loadout.mods.gun === 'mortar');
+  const isRail = (loadout.classId === 'rhino' || loadout.mods.gun === 'rail');
+  const barrelLen = isRail ? 2.05 : (isHeavy ? 1.80 : 1.45);
+  const barrelR = isHeavy ? 0.125 : (isTwin ? 0.065 : 0.085);
 
-  // Breech block
-  const breech = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.46), darkMat);
+  const breech = new THREE.Mesh(new THREE.BoxGeometry(isTwin ? 0.65 : 0.36, 0.26, 0.48), darkMat);
   breech.position.set(0, 0, 0.15);
   gunGroup.add(breech);
 
-  // Main forward barrel pointing along +Z
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 1.45, 10), steelMat);
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.02, 0.96);
-  barrel.castShadow = true;
-  gunGroup.add(barrel);
+  const xOffsets = isTwin ? [-0.26, 0.26] : [0];
+  xOffsets.forEach((bx) => {
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(barrelR * 0.88, barrelR, barrelLen, 10), steelMat);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(bx, 0.02, 0.35 + barrelLen * 0.5);
+    barrel.castShadow = true;
+    gunGroup.add(barrel);
 
-  // Muzzle brake at tip
-  const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.105, 0.22, 10), darkMat);
-  brake.rotation.x = Math.PI / 2;
-  brake.position.set(0, 0.02, 1.72);
-  gunGroup.add(brake);
+    const brake = new THREE.Mesh(new THREE.CylinderGeometry(barrelR * 1.32, barrelR * 1.18, 0.24, 10), isRail ? new THREE.MeshBasicMaterial({ color: 0x38bdf8 }) : darkMat);
+    brake.rotation.x = Math.PI / 2;
+    brake.position.set(bx, 0.02, 0.35 + barrelLen + 0.06);
+    gunGroup.add(brake);
+  });
 
-  // Muzzle flash star
-  const flashMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0, transparent: true, opacity: 0.92 });
-  const flash = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), flashMat);
-  flash.position.set(0, 0.02, 1.98);
-  flash.scale.set(0.85, 0.85, 1.8);
+  const flashMat = new THREE.MeshBasicMaterial({ color: w.color || 0xfff3b0, transparent: true, opacity: 0.92 });
+  const flash = new THREE.Mesh(new THREE.OctahedronGeometry(isHeavy ? 0.56 : 0.40, 0), flashMat);
+  flash.position.set(0, 0.02, 0.35 + barrelLen + 0.30);
+  flash.scale.set(0.9, 0.9, 1.9);
   flash.visible = false;
   gunGroup.add(flash);
 
@@ -119,19 +137,19 @@ function attachTankWeaponVisuals(atv) {
   atv.gunGroup = gunGroup;
   atv.muzzleFlash = flash;
 
-  // Energy shield bubble (spawn invulnerability / shield powerup)
+  // Energy shield bubble
   const shieldMat = new THREE.MeshBasicMaterial({
-    color: 0x38bdf8, transparent: true, opacity: 0.22, wireframe: false, depthWrite: false
+    color: 0x38bdf8, transparent: true, opacity: 0.22, depthWrite: false
   });
-  const shield = new THREE.Mesh(new THREE.SphereGeometry(2.15, 14, 12), shieldMat);
-  shield.position.set(0, 1.15, 0);
+  const shield = new THREE.Mesh(new THREE.SphereGeometry(loadout.classId === 'goliath' ? 2.65 : 2.18, 14, 12), shieldMat);
+  shield.position.set(0, 1.18, 0);
   shield.visible = false;
   atv.chassisPivot.add(shield);
   atv.shieldMesh = shield;
 
   // Floating HP bar right below nametag
   atv.hpSprite = createHealthBarSprite();
-  atv.hpSprite.position.set(0, 2.38, 0);
+  atv.hpSprite.position.set(0, 2.42, 0);
   atv.group.add(atv.hpSprite);
   updateHealthBarSprite(atv);
 }
@@ -173,18 +191,17 @@ function spawnExplosion(x, y, z, radius, colorHex, isBig) {
   explosions.push({
     mesh, mat,
     life: 0,
-    maxLife: isBig ? 0.48 : 0.30,
-    maxScale: Math.max(2.2, radius * 0.72)
+    maxLife: isBig ? 0.48 : 0.28,
+    maxScale: Math.max(2.0, radius * 0.70)
   });
 
-  // Fire & smoke burst using existing pooled particle system
-  const count = isBig ? 14 : 7;
+  const count = isBig ? 14 : 6;
   for (let i = 0; i < count; i++) {
     const ang = Math.random() * Math.PI * 2;
     const spd = (isBig ? 14 : 8) * (0.4 + Math.random() * 0.8);
     const vy = (isBig ? 12 : 7) * (0.4 + Math.random() * 0.9);
     const col = (i % 3 === 0) ? 0x1e293b : (i % 2 === 0 ? (colorHex || 0xf97316) : 0xfef08a);
-    spawnParticle(x, y + 0.4, z, Math.cos(ang) * spd, vy, Math.sin(ang) * spd, col, isBig ? 1.05 : 0.65, isBig ? 0.7 : 0.45);
+    spawnParticle(x, y + 0.4, z, Math.cos(ang) * spd, vy, Math.sin(ang) * spd, col, isBig ? 1.05 : 0.62);
   }
   sound.playExplosion(!!isBig);
 }
@@ -206,11 +223,137 @@ function updateExplosions(dt) {
   }
 }
 
+// ---- Active Utility Abilities ([E] / UTIL Button) ----
+function activateVehicleUtility(atv, fromNet) {
+  if (!atv || !atv.alive || atv.respawnTimer > 0 || atv.tipped) return false;
+  if (!fromNet && atv.utilityCooldown > 0) return false;
+
+  const uType = (atv.loadout && atv.loadout.utilityType) || 'stock';
+  if (uType === 'armor') return false; // Passive mod
+
+  if (uType === 'mines') {
+    atv.utilityCooldown = 7.0;
+    const sinH = Math.sin(atv.heading), cosH = Math.cos(atv.heading);
+    const mx = atv.pos.x - sinH * 3.0;
+    const mz = atv.pos.z - cosH * 3.0;
+    const my = getTerrainHeight(mx, mz);
+    spawnProximityMine(mx, my, mz, atv);
+    if (atv.isPlayer) {
+      sound.playMine();
+      pushKillFeed('PROXIMITY MINE ARMED!', '#f43f5e');
+    }
+  } else if (uType === 'cloak') {
+    atv.utilityCooldown = 14.0;
+    atv.cloakTimer = 4.5;
+    if (atv.isPlayer) {
+      sound.playTeleport();
+      pushKillFeed('STEALTH CLOAK ENGAGED!', '#a855f7');
+    }
+  } else {
+    // Default 'stock': Overdrive Nitro & Ram Surge
+    atv.utilityCooldown = 10.5;
+    atv.overdriveTimer = 3.2;
+    atv.speed = Math.max(atv.speed, (atv.loadout ? atv.loadout.maxSpeed : 44) * 1.25);
+    if (atv.isPlayer) {
+      sound.playRespawn();
+      pushKillFeed('OVERDRIVE TURBO ENGAGED!', '#38bdf8');
+    }
+  }
+
+  if (!fromNet && mp.active && atv.isPlayer && typeof sendUtilityEvent === 'function') {
+    sendUtilityEvent(uType);
+  }
+  return true;
+}
+
+// ---- Proximity Landmines (HoverTanks glide safely over them!) ----
+function spawnProximityMine(x, y, z, owner) {
+  const grp = ensureCombatGroup();
+  if (!grp) return;
+  const g = new THREE.Group();
+  g.position.set(x, y + 0.14, z);
+
+  const disc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.65, 0.78, 0.24, 12),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.7 })
+  );
+  g.add(disc);
+  const ledMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), ledMat);
+  led.position.y = 0.18;
+  g.add(led);
+  grp.add(g);
+
+  mines.push({
+    x, y, z,
+    owner,
+    mesh: g,
+    ledMat,
+    armTimer: 0.85,
+    life: 28.0
+  });
+}
+
+const MINE_DEF = { id: 'mine', damage: 44, splashRadius: 9.5, knockback: 26, color: 0xef4444 };
+
+function updateMines(dt) {
+  const t = gfxElapsedTime || 0;
+  for (let i = mines.length - 1; i >= 0; i--) {
+    const m = mines[i];
+    m.life -= dt;
+    if (m.armTimer > 0) m.armTimer -= dt;
+    m.ledMat.color.setHex(Math.sin(t * 14 + i) > 0 ? 0xff2222 : 0x7f1d1d);
+
+    let triggered = (m.life <= 0);
+    if (!triggered && m.armTimer <= 0) {
+      for (let j = 0; j < atvs.length; j++) {
+        const a = atvs[j];
+        if (!a.alive || a.respawnTimer > 0 || a === m.owner) continue;
+        // Classic WDL/BattleTanx rule: HoverTanks glide right over ground mines!
+        if (a.loadout && a.loadout.hover) continue;
+        const dx = a.pos.x - m.x, dz = a.pos.z - m.z;
+        if (dx * dx + dz * dz < 8.5 && Math.abs(a.pos.y - m.y) < 2.2) {
+          triggered = true;
+          break;
+        }
+      }
+    }
+
+    if (triggered) {
+      if (m.life > 0) detonateAt(m.x, m.y + 0.8, m.z, MINE_DEF, m.owner, null);
+      if (m.mesh.parent) m.mesh.parent.remove(m.mesh);
+      mines.splice(i, 1);
+    }
+  }
+}
+
+// ---- Destructible Foundry Shortcut Walls ----
+function damageDestructible(wall, amount, attacker) {
+  if (!wall || !wall.intact) return;
+  wall.hp -= amount;
+  if (wall.hp <= 0) {
+    wall.intact = false;
+    if (wall.mesh) wall.mesh.visible = false;
+    spawnExplosion(wall.x, wall.y + wall.hh * 0.5, wall.z, 9.5, 0xf59e0b, true);
+    if (attacker && attacker.isPlayer) {
+      pushKillFeed('SHORTCUT BLASTED OPEN!', '#f59e0b');
+    }
+  } else if (wall.bodyMat) {
+    const dmgFrac = 1 - wall.hp / wall.maxHp;
+    wall.bodyMat.color.setRGB(0.39 - dmgFrac * 0.22, 0.45 - dmgFrac * 0.28, 0.54 - dmgFrac * 0.34);
+  }
+}
+
 // ---- Firing & Projectiles ----
-function computeAutoPitch(shooter, muzzlePos, fwdX, fwdZ, projSpeed) {
-  // Subtle vertical elevation assist so fixed forward shots connect over rolling hills
-  let bestPitch = 0.04;
-  let bestDist = 125;
+function getActiveWeaponDef(atv, overrideWeapon) {
+  const wId = overrideWeapon || atv.weaponType || 'standard';
+  if (wId !== 'standard' && WEAPON_DEFS[wId]) return WEAPON_DEFS[wId];
+  return (atv.loadout && atv.loadout.weapon) ? atv.loadout.weapon : WEAPON_DEFS.standard;
+}
+
+function computeAutoPitch(shooter, muzzlePos, fwdX, fwdZ, projSpeed, projGrav) {
+  let bestPitch = projGrav > 15 ? 0.14 : 0.035;
+  let bestDist = 135;
   for (let i = 0; i < atvs.length; i++) {
     const t = atvs[i];
     if (t === shooter || !t.alive || t.respawnTimer > 0) continue;
@@ -219,11 +362,11 @@ function computeAutoPitch(shooter, muzzlePos, fwdX, fwdZ, projSpeed) {
     const hd = Math.hypot(dx, dz);
     if (hd < 4 || hd > bestDist) continue;
     const dot = (dx * fwdX + dz * fwdZ) / hd;
-    if (dot < 0.96) continue; // within ~16 deg forward cone
+    if (dot < 0.96) continue;
     const dy = (t.pos.y + 1.25) - muzzlePos.y;
     const flightT = hd / Math.max(30, projSpeed);
-    const gravComp = 0.5 * 11 * flightT * flightT;
-    bestPitch = Math.max(-0.22, Math.min(0.32, Math.atan2(dy + gravComp, hd)));
+    const gravComp = 0.5 * Math.max(0, projGrav) * flightT * flightT;
+    bestPitch = Math.max(-0.22, Math.min(0.38, Math.atan2(dy + gravComp, hd)));
     bestDist = hd;
   }
   return bestPitch;
@@ -234,7 +377,10 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
   if (!fromNet && atv.fireCooldown > 0) return false;
 
   const wId = overrideWeapon || atv.weaponType || 'standard';
-  const def = WEAPON_DEFS[wId] || WEAPON_DEFS.standard;
+  const def = getActiveWeaponDef(atv, overrideWeapon);
+
+  // Firing breaks stealth cloak
+  if (atv.cloakTimer > 0) atv.cloakTimer = 0;
 
   const diff = DIFFICULTY_CONFIG[config.difficulty] || DIFFICULTY_CONFIG.medium;
   const cdMult = (!atv.isPlayer && !atv.isRemote) ? (diff.fireRateMult || 1.0) : 1.0;
@@ -242,38 +388,56 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
   atv.muzzleFlashTimer = 0.075;
   if (atv.muzzleFlash) atv.muzzleFlash.visible = true;
 
-  // Recoil kick into suspension & pitch
-  atv.suspensionVel = Math.max(-6, (atv.suspensionVel || 0) - (wId === 'nuke' ? 3.2 : (wId === 'rapid' ? 0.65 : 1.5)));
-  atv.visualPitch = (atv.visualPitch || 0) - (wId === 'nuke' ? 0.14 : (wId === 'rapid' ? 0.025 : 0.065));
+  // Recoil kick scaled by weapon weight and tank mass
+  const massFactor = 1 / Math.max(0.65, (atv.loadout ? atv.loadout.mass : 1.0));
+  const recoil = (def.damage >= 40 ? 2.6 : (def.cooldown < 0.25 ? 0.45 : 1.35)) * massFactor;
+  atv.suspensionVel = Math.max(-6, (atv.suspensionVel || 0) - recoil);
+  atv.visualPitch = (atv.visualPitch || 0) - recoil * 0.04;
 
   const sinH = Math.sin(atv.heading);
   const cosH = Math.cos(atv.heading);
+  const rightX = cosH, rightZ = -sinH;
   const muzzlePos = new THREE.Vector3(
-    atv.pos.x + sinH * 2.55,
-    atv.pos.y + 1.32 + (atv.suspensionBounce || 0),
-    atv.pos.z + cosH * 2.55
+    atv.pos.x + sinH * 2.65,
+    atv.pos.y + 1.36 + (atv.suspensionBounce || 0),
+    atv.pos.z + cosH * 2.65
   );
-  const pitch = computeAutoPitch(atv, muzzlePos, sinH, cosH, def.speed);
+  const pitch = computeAutoPitch(atv, muzzlePos, sinH, cosH, def.speed, def.gravity);
   const grp = ensureCombatGroup();
 
-  if (!_shellGeoCache[wId]) {
-    _shellGeoCache[wId] = new THREE.SphereGeometry(def.radius, 8, 8);
+  const geoKey = `${def.radius.toFixed(2)}`;
+  if (!_shellGeoCache[geoKey]) {
+    _shellGeoCache[geoKey] = new THREE.SphereGeometry(def.radius, 8, 8);
   }
 
   for (let s = 0; s < def.count; s++) {
-    const yawOff = def.count > 1
-      ? (s - (def.count - 1) / 2) * def.spread
-      : (def.spread ? (Math.random() - 0.5) * def.spread : 0);
+    let yawOff = 0;
+    let latOff = 0;
+    if (def.count > 1 && def.parallel) {
+      latOff = (s - (def.count - 1) / 2) * def.parallel;
+      yawOff = def.spread ? (Math.random() - 0.5) * def.spread : 0;
+    } else if (def.count > 1) {
+      yawOff = (s - (def.count - 1) / 2) * (def.spread || 0.13);
+    } else if (def.spread) {
+      yawOff = (Math.random() - 0.5) * def.spread;
+    }
+
     const yaw = atv.heading + yawOff;
     const cosP = Math.cos(pitch);
     const vx = Math.sin(yaw) * cosP * def.speed + atv.vel.x * 0.25;
     const vy = Math.sin(pitch) * def.speed;
     const vz = Math.cos(yaw) * cosP * def.speed + atv.vel.z * 0.25;
 
+    const spawnPos = new THREE.Vector3(
+      muzzlePos.x + rightX * latOff,
+      muzzlePos.y,
+      muzzlePos.z + rightZ * latOff
+    );
+
     const mat = new THREE.MeshBasicMaterial({ color: def.color });
-    const mesh = new THREE.Mesh(_shellGeoCache[wId], mat);
-    mesh.position.copy(muzzlePos);
-    mesh.scale.set(1, 1, 2.2);
+    const mesh = new THREE.Mesh(_shellGeoCache[geoKey], mat);
+    mesh.position.copy(spawnPos);
+    mesh.scale.set(1, 1, def.bounces ? 4.2 : (def.ignoreFrontArmor ? 1.5 : 2.3));
     mesh.rotation.y = yaw;
     grp.add(mesh);
 
@@ -282,20 +446,21 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
       owner: atv,
       weaponId: wId,
       def,
-      pos: muzzlePos.clone(),
+      pos: spawnPos,
       vel: new THREE.Vector3(vx, vy, vz),
       mesh, mat,
       life: 0,
-      maxLife: 2.8
+      maxLife: def.maxLife || 2.8,
+      bouncesLeft: def.bounces || 0
     });
   }
 
-  // Play cannon SFX (louder for player, softer for nearby bots)
   if (atv.isPlayer || !playerATV || atv.pos.distanceTo(playerATV.pos) < 95) {
-    sound.playCannon(wId);
+    if (def.ignoreFrontArmor) sound.playFlame();
+    else if (def.bounces) sound.playLaser();
+    else sound.playCannon(wId === 'standard' && def.cooldown < 0.3 ? 'rapid' : wId);
   }
 
-  // Consume special ammo
   if (!fromNet && wId !== 'standard') {
     atv.weaponAmmo -= 1;
     if (atv.weaponAmmo <= 0) {
@@ -304,7 +469,6 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
     }
   }
 
-  // Notify multiplayer peers
   if (!fromNet && mp.active && atv.isPlayer && typeof sendFireEvent === 'function') {
     sendFireEvent(wId);
   }
@@ -314,11 +478,12 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
 function getSafeRespawnPoint() {
   let best = { x: 0, z: 0 };
   let bestMinDist = -1;
-  for (let attempt = 0; attempt < 14; attempt++) {
+  for (let attempt = 0; attempt < 16; attempt++) {
     const ang = Math.random() * Math.PI * 2;
-    const rad = 38 + Math.random() * Math.min(115, BOWL_START_RADIUS - 45);
+    const rad = 36 + Math.random() * Math.min(115, BOWL_START_RADIUS - 45);
     const x = Math.cos(ang) * rad;
     const z = Math.sin(ang) * rad;
+    if (typeof isInLavaZone === 'function' && isInLavaZone(x, z, 0)) continue;
     let minD = Infinity;
     for (let i = 0; i < atvs.length; i++) {
       const a = atvs[i];
@@ -346,6 +511,8 @@ function respawnVehicle(atv) {
   atv.stabilityRisk = 0;
   atv.respawnTimer = 0;
   atv.spawnShieldTimer = SPAWN_SHIELD_DURATION;
+  atv.cloakTimer = 0;
+  atv.overdriveTimer = 0;
   atv.weaponType = 'standard';
   atv.weaponAmmo = 0;
   atv.group.visible = true;
@@ -384,28 +551,27 @@ function showHitIndicator(label, cssClass) {
   hitIndicatorTimer = 0.85;
 }
 
-function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce, hitZone) {
+function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce, hitZone, ignoreFrontArmor) {
   if (!target || !target.alive || target.respawnTimer > 0) return;
   const isAuth = (!mp.active || mp.isHost);
   if (!isAuth) return;
 
-  // Invulnerable during spawn shield
   if (target.spawnShieldTimer > 0) return;
 
-  // Directional armor multiplier applies on direct hits (front resistant, side neutral, rear weaker)
+  // Directional armor multiplier applies on direct hits (Inferno flamethrower ignores front armor!)
   let armorMult = 1.0;
   if (hitZone && target.armor && typeof target.armor[hitZone] === 'number') {
-    armorMult = target.armor[hitZone];
+    if (!(ignoreFrontArmor && hitZone === 'front')) {
+      armorMult = target.armor[hitZone];
+    }
   }
 
-  // 50% damage reduction during Shield Boost
   const shieldMult = target.shieldBoostTimer > 0 ? 0.5 : 1.0;
   const dmg = Math.max(1, Math.round(amount * armorMult * shieldMult));
   target.hp = Math.max(0, target.hp - dmg);
   updateHealthBarSprite(target);
 
-  // Directional spark feedback on direct hits
-  if (hitZone === 'front') {
+  if (hitZone === 'front' && !ignoreFrontArmor) {
     for (let i = 0; i < 4; i++) {
       spawnParticle(target.pos.x, target.pos.y + 1.3, target.pos.z, (Math.random() - 0.5) * 9, 5 + Math.random() * 4, (Math.random() - 0.5) * 9, 0x93c5fd, 0.45);
     }
@@ -415,14 +581,15 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
     }
   }
 
-  // Physics knockback impulse
   if (knockForce > 0) {
-    target.vel.x += knockX * knockForce;
-    target.vel.z += knockZ * knockForce;
-    target.vel.y = Math.max(target.vel.y, Math.min(13, knockForce * 0.34));
+    const massDiv = Math.max(0.75, target.loadout ? target.loadout.mass : 1.0);
+    const effKnock = knockForce / massDiv;
+    target.vel.x += knockX * effKnock;
+    target.vel.z += knockZ * effKnock;
+    target.vel.y = Math.max(target.vel.y, Math.min(13, effKnock * 0.34));
     target.grounded = false;
-    target.suspensionVel = (target.suspensionVel || 0) - Math.min(5, knockForce * 0.16);
-    if (knockForce >= 26 && !target.tipped) {
+    target.suspensionVel = (target.suspensionVel || 0) - Math.min(5, effKnock * 0.16);
+    if (effKnock >= 26 && !target.tipped && !(target.loadout && target.loadout.hover)) {
       target.triggerTipOver(Math.random() < 0.5 ? 1 : -1);
     }
   }
@@ -430,13 +597,14 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
   const isFatal = target.hp <= 0;
   if (attacker && attacker.isPlayer && attacker !== target) {
     sound.playHit(isFatal, hitZone);
-    if (hitZone === 'rear') showHitIndicator(`REAR CRIT! -${dmg}`, 'bg-amber-500/35 border-amber-300 text-amber-100');
+    if (ignoreFrontArmor && hitZone === 'front') showHitIndicator(`ARMOR MELT -${dmg}`, 'bg-orange-500/40 border-orange-300 text-orange-100');
+    else if (hitZone === 'rear') showHitIndicator(`REAR CRIT! -${dmg}`, 'bg-amber-500/35 border-amber-300 text-amber-100');
     else if (hitZone === 'front') showHitIndicator(`FRONT ARMOR -${dmg}`, 'bg-sky-500/30 border-sky-300 text-sky-100');
     else if (hitZone === 'side') showHitIndicator(`DIRECT HIT -${dmg}`, 'bg-white/20 border-white/50 text-white');
   } else if (target.isPlayer) {
     sound.playHit(isFatal, hitZone);
     if (hitZone === 'rear') showHitIndicator(`REAR HIT! -${dmg}`, 'bg-red-600/50 border-red-300 text-red-100');
-    else if (hitZone === 'front') showHitIndicator(`ARMOR BLOCK -${dmg}`, 'bg-sky-500/30 border-sky-300 text-sky-100');
+    else if (hitZone === 'front' && !ignoreFrontArmor) showHitIndicator(`ARMOR BLOCK -${dmg}`, 'bg-sky-500/30 border-sky-300 text-sky-100');
   }
 
   if (isFatal) {
@@ -445,7 +613,8 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
     target.lives = Math.max(0, target.lives - 1);
     if (attacker && attacker !== target) {
       attacker.kills += 1;
-      pushKillFeed(`${attacker.name} BLASTED ${target.name}!`, attacker.color);
+      const taunt = WDL_TAUNTS[Math.floor(Math.random() * WDL_TAUNTS.length)];
+      pushKillFeed(`${attacker.name} ${taunt} ${target.name}!`, attacker.color);
     } else {
       pushKillFeed(`${target.name} WAS DESTROYED!`, target.color);
     }
@@ -464,13 +633,17 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
 }
 
 function detonateAt(x, y, z, def, attacker, directTarget) {
+  const isFlame = !!def.ignoreFrontArmor;
   const isBig = (def.id === 'nuke' || def.splashRadius >= 10);
-  spawnExplosion(x, y, z, def.splashRadius, def.color, isBig);
+  if (!isFlame) {
+    spawnExplosion(x, y, z, def.splashRadius, def.color, isBig);
+  } else {
+    spawnParticle(x, y, z, (Math.random() - 0.5) * 4, 3.5, (Math.random() - 0.5) * 4, 0xff6b00, 0.72);
+  }
 
   const isAuth = (!mp.active || mp.isHost);
   if (!isAuth) return;
 
-  // Splash & direct-hit damage to all alive vehicles
   for (let i = 0; i < atvs.length; i++) {
     const a = atvs[i];
     if (!a.alive || a.respawnTimer > 0) continue;
@@ -481,17 +654,15 @@ function detonateAt(x, y, z, def, attacker, directTarget) {
     if (a === directTarget) {
       const hLen = Math.max(0.01, Math.hypot(dx, dz));
       const hitZone = getDirectHitZone(a, x, z);
-      applyVehicleDamage(a, def.damage, attacker, dx / hLen, dz / hLen, def.knockback, hitZone);
+      applyVehicleDamage(a, def.damage, attacker, dx / hLen, dz / hLen, def.knockback, hitZone, isFlame);
     } else if (d < def.splashRadius) {
-      // Self splash reduced to 35% so firing up-close feels fair
-      const selfMult = (a === attacker) ? 0.35 : 1.0;
+      const selfMult = (a === attacker) ? 0.30 : 1.0;
       const falloff = 1 - (d / def.splashRadius) * 0.72;
       const hLen = Math.max(0.01, Math.hypot(dx, dz));
-      applyVehicleDamage(a, def.damage * falloff * selfMult, attacker, dx / hLen, dz / hLen, def.knockback * falloff, null);
+      applyVehicleDamage(a, def.damage * falloff * selfMult, attacker, dx / hLen, dz / hLen, def.knockback * falloff, null, isFlame);
     }
   }
 
-  // Chain-detonate nearby explosive barrels
   for (let i = 0; i < barrels.length; i++) {
     const b = barrels[i];
     if (!b.intact || b.fuseTimer > 0) continue;
@@ -499,6 +670,16 @@ function detonateAt(x, y, z, def, attacker, directTarget) {
     if (d < def.splashRadius + 1.8) {
       b.fuseTimer = 0.08 + Math.random() * 0.08;
       b.fuseAttacker = attacker;
+    }
+  }
+
+  // Damage nearby destructible shortcut walls
+  for (let i = 0; i < destructibles.length; i++) {
+    const w = destructibles[i];
+    if (!w.intact) continue;
+    const d = Math.hypot(w.x - x, w.z - z);
+    if (d < def.splashRadius + Math.max(w.hw, w.hd)) {
+      damageDestructible(w, def.damage * 0.85, attacker);
     }
   }
 }
@@ -514,12 +695,32 @@ function updateProjectiles(dt) {
       continue;
     }
 
+    // Homing micro-rocket guidance (Hornet)
+    if (p.def.homing > 0) {
+      let best = null, bestD = 95;
+      for (let j = 0; j < atvs.length; j++) {
+        const a = atvs[j];
+        if (a === p.owner || !a.alive || a.respawnTimer > 0 || a.cloakTimer > 0) continue;
+        const d = p.pos.distanceTo(a.pos);
+        if (d < bestD) { bestD = d; best = a; }
+      }
+      if (best) {
+        const curSpd = p.vel.length();
+        const desired = new THREE.Vector3(best.pos.x - p.pos.x, (best.pos.y + 1.2) - p.pos.y, best.pos.z - p.pos.z).normalize();
+        const curDir = p.vel.clone().normalize();
+        curDir.lerp(desired, Math.min(1, dt * p.def.homing)).normalize();
+        p.vel.copy(curDir.multiplyScalar(curSpd));
+        p.mesh.rotation.y = Math.atan2(p.vel.x, p.vel.z);
+      }
+    }
+
     p.vel.y -= p.def.gravity * dt;
     p.pos.addScaledVector(p.vel, dt);
     p.mesh.position.copy(p.pos);
 
     let hit = false;
     let directTarget = null;
+    let bounced = false;
 
     // 1. Direct hit against vehicles
     for (let j = 0; j < atvs.length; j++) {
@@ -528,20 +729,43 @@ function updateProjectiles(dt) {
       const dx = p.pos.x - a.pos.x;
       const dy = p.pos.y - (a.pos.y + 1.25);
       const dz = p.pos.z - a.pos.z;
-      if (dx * dx + dz * dz < 6.25 && Math.abs(dy) < 2.2) {
+      const hitRadSq = (a.loadout && a.loadout.classId === 'goliath') ? 8.2 : 6.25;
+      if (dx * dx + dz * dz < hitRadSq && Math.abs(dy) < 2.3) {
         hit = true;
         directTarget = a;
         break;
       }
     }
 
-    // 2. Direct hit against intact explosive barrels
+    // 2. Destructible foundry walls (bounce rail lasers or blow open cover!)
     if (!hit) {
+      for (let j = 0; j < destructibles.length; j++) {
+        const w = destructibles[j];
+        if (!w.intact) continue;
+        const dx = p.pos.x - w.x, dz = p.pos.z - w.z;
+        if (Math.abs(dx) < w.hw + 0.5 && Math.abs(dz) < w.hd + 0.5 && p.pos.y < w.y + w.hh) {
+          damageDestructible(w, p.def.damage, p.owner);
+          if (p.bouncesLeft > 0) {
+            p.bouncesLeft -= 1;
+            if (Math.abs(dx) / w.hw > Math.abs(dz) / w.hd) p.vel.x *= -1;
+            else p.vel.z *= -1;
+            p.mesh.rotation.y = Math.atan2(p.vel.x, p.vel.z);
+            spawnParticle(p.pos.x, p.pos.y, p.pos.z, 0, 5, 0, p.def.color, 0.55);
+            bounced = true;
+          } else {
+            hit = true;
+          }
+          break;
+        }
+      }
+    }
+
+    // 3. Explosive barrels
+    if (!hit && !bounced) {
       for (let j = 0; j < barrels.length; j++) {
         const b = barrels[j];
         if (!b.intact) continue;
-        const dx = p.pos.x - b.x;
-        const dz = p.pos.z - b.z;
+        const dx = p.pos.x - b.x, dz = p.pos.z - b.z;
         if (dx * dx + dz * dz < 2.6 && Math.abs(p.pos.y - (b.y + 1.0)) < 2.0) {
           hit = true;
           detonateBarrel(b, p.owner);
@@ -550,8 +774,8 @@ function updateProjectiles(dt) {
       }
     }
 
-    // 3. Terrain impact
-    if (!hit) {
+    // 4. Terrain impact
+    if (!hit && !bounced) {
       const gy = getTerrainHeight(p.pos.x, p.pos.z);
       if (p.pos.y <= gy + 0.15) {
         p.pos.y = gy + 0.15;
@@ -559,15 +783,29 @@ function updateProjectiles(dt) {
       }
     }
 
-    // 4. Obstacle / train / arena wall impact
-    if (!hit) {
+    // 5. Obstacles / train / arena rim (bounce rail/plasma bolts once!)
+    if (!hit && !bounced) {
       for (let j = 0; j < obstacles.length; j++) {
         const o = obstacles[j];
         const dx = p.pos.x - o.x, dz = p.pos.z - o.z;
-        if (dx * dx + dz * dz < (o.radius + 0.5) * (o.radius + 0.5)) { hit = true; break; }
+        const r = o.radius + 0.5;
+        if (dx * dx + dz * dz < r * r) {
+          if (p.bouncesLeft > 0) {
+            p.bouncesLeft -= 1;
+            const d = Math.max(0.01, Math.hypot(dx, dz));
+            const nx = dx / d, nz = dz / d;
+            const vn = p.vel.x * nx + p.vel.z * nz;
+            p.vel.x -= 2 * vn * nx; p.vel.z -= 2 * vn * nz;
+            p.mesh.rotation.y = Math.atan2(p.vel.x, p.vel.z);
+            bounced = true;
+          } else {
+            hit = true;
+          }
+          break;
+        }
       }
     }
-    if (!hit && currentMapId === 'iron_rail' && ironRailTrain) {
+    if (!hit && !bounced && currentMapId === 'iron_rail' && ironRailTrain) {
       for (let j = 0; j < ironRailTrain.cars.length; j++) {
         const car = ironRailTrain.cars[j];
         if (Math.hypot(p.pos.x - car.x, p.pos.z - car.z) < 4.2 && p.pos.y < IRON_RAIL_Y + 5.6) {
@@ -575,7 +813,7 @@ function updateProjectiles(dt) {
         }
       }
     }
-    if (!hit && Math.hypot(p.pos.x, p.pos.z) > BOWL_EDGE_RADIUS) {
+    if (!hit && !bounced && Math.hypot(p.pos.x, p.pos.z) > BOWL_EDGE_RADIUS) {
       hit = true;
     }
 
@@ -588,16 +826,16 @@ function updateProjectiles(dt) {
   }
 }
 
-// ---- Arena Powerup Pickups ----
+// ---- Arena Powerup Pickups (includes WDL Teleporter Warp!) ----
 const PICKUP_SPECS = [
-  { type: 'health', label: 'REPAIR +40',    color: 0x22c55e, hex: '#22c55e' },
-  { type: 'spread', label: 'TRIPLE SHOT',   color: 0xf97316, hex: '#f97316' },
-  { type: 'rapid',  label: 'AUTOCANNON',    color: 0xfacc15, hex: '#facc15' },
-  { type: 'shield', label: 'ARMOR SHIELD',  color: 0x38bdf8, hex: '#38bdf8' },
-  { type: 'health', label: 'REPAIR +40',    color: 0x22c55e, hex: '#22c55e' },
-  { type: 'nuke',   label: 'MEGA MORTAR',   color: 0xc084fc, hex: '#c084fc' },
-  { type: 'spread', label: 'TRIPLE SHOT',   color: 0xf97316, hex: '#f97316' },
-  { type: 'rapid',  label: 'AUTOCANNON',    color: 0xfacc15, hex: '#facc15' }
+  { type: 'health',   label: 'REPAIR +40',    color: 0x22c55e, hex: '#22c55e' },
+  { type: 'spread',   label: 'TRIPLE SHOT',   color: 0xf97316, hex: '#f97316' },
+  { type: 'rapid',    label: 'AUTOCANNON',    color: 0xfacc15, hex: '#facc15' },
+  { type: 'shield',   label: 'ARMOR SHIELD',  color: 0x38bdf8, hex: '#38bdf8' },
+  { type: 'health',   label: 'REPAIR +40',    color: 0x22c55e, hex: '#22c55e' },
+  { type: 'nuke',     label: 'MEGA MORTAR',   color: 0xc084fc, hex: '#c084fc' },
+  { type: 'teleport', label: 'WARP TELEPORT', color: 0xe879f9, hex: '#e879f9' },
+  { type: 'rapid',    label: 'AUTOCANNON',    color: 0xfacc15, hex: '#facc15' }
 ];
 
 function spawnArenaPickups() {
@@ -609,30 +847,31 @@ function spawnArenaPickups() {
     const spec = PICKUP_SPECS[i];
     const ang = (i / PICKUP_SPECS.length) * Math.PI * 2 + 0.35;
     const r = (i === 5) ? 0 : (i % 2 === 0 ? ringR * 0.65 : ringR);
-    const x = Math.cos(ang) * r;
-    const z = Math.sin(ang) * r;
+    let x = Math.cos(ang) * r;
+    let z = Math.sin(ang) * r;
+    if (typeof isInLavaZone === 'function' && isInLavaZone(x, z, 0)) {
+      x *= 0.45; z *= 0.45;
+    }
     const y = getTerrainHeight(x, z);
 
     const g = new THREE.Group();
     g.position.set(x, y, z);
 
-    // Glowing base pad ring
     const ringMat = new THREE.MeshBasicMaterial({ color: spec.color, transparent: true, opacity: 0.55, side: THREE.DoubleSide });
     const ring = new THREE.Mesh(new THREE.RingGeometry(1.3, 1.85, 20), ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.12;
     g.add(ring);
 
-    // Floating icon mesh
     const iconMat = new THREE.MeshStandardMaterial({
-      color: spec.color, emissive: spec.color, emissiveIntensity: 0.45, roughness: 0.25, metalness: 0.35
+      color: spec.color, emissive: spec.color, emissiveIntensity: 0.48, roughness: 0.25, metalness: 0.35
     });
     let icon;
     if (spec.type === 'health') {
       icon = new THREE.Group();
       icon.add(new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.45, 0.45), iconMat));
       icon.add(new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.4, 0.45), iconMat));
-    } else if (spec.type === 'shield') {
+    } else if (spec.type === 'shield' || spec.type === 'teleport') {
       icon = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 0), iconMat);
     } else {
       icon = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.0, 1.25), iconMat);
@@ -642,16 +881,8 @@ function spawnArenaPickups() {
 
     grp.add(g);
     pickups.push({
-      id: i,
-      type: spec.type,
-      label: spec.label,
-      color: spec.color,
-      hex: spec.hex,
-      x, y, z,
-      group: g,
-      icon,
-      active: true,
-      respawnTimer: 0
+      id: i, type: spec.type, label: spec.label, color: spec.color, hex: spec.hex,
+      x, y, z, group: g, icon, active: true, respawnTimer: 0
     });
   }
 }
@@ -663,6 +894,13 @@ function applyPickupToVehicle(atv, pk) {
   } else if (pk.type === 'shield') {
     atv.shieldBoostTimer = 6.5;
     updateHealthBarSprite(atv);
+  } else if (pk.type === 'teleport') {
+    const pt = getSafeRespawnPoint();
+    spawnExplosion(atv.pos.x, atv.pos.y + 1.2, atv.pos.z, 4.0, 0xe879f9, false);
+    atv.pos.set(pt.x, getTerrainHeight(pt.x, pt.z) + 0.6, pt.z);
+    atv.vel.set(0, 0, 0);
+    atv.spawnShieldTimer = Math.max(atv.spawnShieldTimer, 1.2);
+    if (atv.isPlayer) sound.playTeleport();
   } else if (WEAPON_DEFS[pk.type]) {
     atv.weaponType = pk.type;
     atv.weaponAmmo = WEAPON_DEFS[pk.type].ammo;
@@ -671,7 +909,7 @@ function applyPickupToVehicle(atv, pk) {
   pk.respawnTimer = 14.0;
   pk.icon.visible = false;
   if (atv.isPlayer) {
-    sound.playPowerup();
+    if (pk.type !== 'teleport') sound.playPowerup();
     pushKillFeed(`PICKED UP ${pk.label}!`, pk.hex);
   }
 }
@@ -724,6 +962,7 @@ function spawnArenaBarrels() {
     const dist = (c % 2 === 0 ? 0.38 : 0.78) * maxR;
     const cx = Math.cos(ang) * dist;
     const cz = Math.sin(ang) * dist;
+    if (typeof isInLavaZone === 'function' && isInLavaZone(cx, cz, 0)) continue;
     const countInCluster = (c % 3 === 0) ? 3 : 2;
 
     for (let k = 0; k < countInCluster; k++) {
@@ -741,13 +980,7 @@ function spawnArenaBarrels() {
       bg.add(band);
       grp.add(bg);
 
-      barrels.push({
-        x: bx, y: by, z: bz,
-        mesh: bg,
-        intact: true,
-        fuseTimer: 0,
-        fuseAttacker: null
-      });
+      barrels.push({ x: bx, y: by, z: bz, mesh: bg, intact: true, fuseTimer: 0, fuseAttacker: null });
     }
   }
 }
@@ -769,7 +1002,6 @@ function updateBarrels(dt) {
       if (b.fuseTimer <= 0) detonateBarrel(b, b.fuseAttacker);
       continue;
     }
-    // High-speed ramming into a barrel also detonates it!
     for (let j = 0; j < atvs.length; j++) {
       const a = atvs[j];
       if (!a.alive || a.respawnTimer > 0) continue;
@@ -782,11 +1014,55 @@ function updateBarrels(dt) {
   }
 }
 
+// ---- Vehicle-to-Vehicle Ramming Collisions (Heavy Goliath & Turbo Ram crush light tanks!) ----
+function updateVehicleRamming() {
+  if (mp.active && !mp.isHost) return;
+  for (let i = 0; i < atvs.length; i++) {
+    const a = atvs[i];
+    if (!a.alive || a.respawnTimer > 0) continue;
+    for (let j = i + 1; j < atvs.length; j++) {
+      const b = atvs[j];
+      if (!b.alive || b.respawnTimer > 0) continue;
+      const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 3.4 && d > 0.01 && Math.abs(a.pos.y - b.pos.y) < 2.4) {
+        const nx = dx / d, nz = dz / d;
+        const overlap = 3.4 - d;
+        const mA = a.loadout ? a.loadout.mass : 1.0;
+        const mB = b.loadout ? b.loadout.mass : 1.0;
+        const totM = mA + mB;
+        a.pos.x -= nx * overlap * (mB / totM);
+        a.pos.z -= nz * overlap * (mB / totM);
+        b.pos.x += nx * overlap * (mA / totM);
+        b.pos.z += nz * overlap * (mA / totM);
+
+        const relSpd = Math.hypot(a.vel.x - b.vel.x, a.vel.z - b.vel.z);
+        if (relSpd > 16) {
+          const ramA = (a.loadout ? a.loadout.ramBonus : 1.0) * (a.overdriveTimer > 0 ? 1.5 : 1.0);
+          const ramB = (b.loadout ? b.loadout.ramBonus : 1.0) * (b.overdriveTimer > 0 ? 1.5 : 1.0);
+          if (mA * ramA > mB * 1.15 && (a.ramCooldown || 0) <= 0) {
+            a.ramCooldown = 0.7;
+            const dmg = Math.min(34, Math.round((relSpd - 12) * 0.65 * (mA / mB) * ramA));
+            if (dmg >= 6) applyVehicleDamage(b, dmg, a, nx, nz, 18 * (mA / mB), null, false);
+          }
+          if (mB * ramB > mA * 1.15 && (b.ramCooldown || 0) <= 0) {
+            b.ramCooldown = 0.7;
+            const dmg = Math.min(34, Math.round((relSpd - 12) * 0.65 * (mB / mA) * ramB));
+            if (dmg >= 6) applyVehicleDamage(a, dmg, b, -nx, -nz, 18 * (mB / mA), null, false);
+          }
+        }
+      }
+    }
+  }
+}
+
 function updateCombatSystem(dt) {
   updateProjectiles(dt);
   updateExplosions(dt);
   updatePickups(dt);
   updateBarrels(dt);
+  updateMines(dt);
+  updateVehicleRamming();
 
   if (matchEndDelayTimer > 0) {
     matchEndDelayTimer -= dt;
@@ -803,7 +1079,6 @@ function updateCombatSystem(dt) {
     }
   }
 
-  // Periodic kill-feed fade cleanup
   if (killFeed.length > 0 && performance.now() - killFeed[killFeed.length - 1].ts > 5200) {
     renderKillFeed();
   }

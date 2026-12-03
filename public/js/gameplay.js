@@ -169,9 +169,10 @@ function buildWorld() {
 }
 
 function loadMap(mapId) {
-  const valid = ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail'];
-  currentMapId = valid.includes(mapId) ? mapId : 'pine_valley';
+  const valid = ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail', 'steel_mill'];
+  currentMapId = valid.includes(mapId) ? mapId : 'steel_mill';
   config.map = currentMapId;
+  destructibles.length = 0;
   if (currentMapId === 'desert_dunes') {
     ARENA_SIZE = 760; ARENA_HALF = 380; BOWL_START_RADIUS = 310; BOWL_EDGE_RADIUS = 374;
   } else {
@@ -180,6 +181,12 @@ function loadMap(mapId) {
   const rl = document.getElementById('radar-size-label');
   if (rl) rl.textContent = `${ARENA_SIZE}m Radar`;
   clearWorldGroup();
+  if (currentMapId === 'steel_mill') {
+    scene.background = new THREE.Color(0x1e1410);
+    if (typeof buildSteelMillWorld === 'function') buildSteelMillWorld();
+    bakeMinimapTerrain();
+    return;
+  }
   if (currentMapId === 'timber_creek') {
     scene.background = new THREE.Color(0x69a9d6); scene.fog = new THREE.FogExp2(0x88bdd9, 0.00185);
     if (hemiLight) { hemiLight.color.setHex(0xdbeafe); hemiLight.groundColor.setHex(0x2f4f20); hemiLight.intensity = 0.75; }
@@ -308,9 +315,14 @@ function updateParticles(dt) {
 }
 
 class ATV {
-  constructor({ id, name, color, hexColor, isPlayer, isRemote, startX, startZ }) {
+  constructor({ id, name, color, hexColor, isPlayer, isRemote, startX, startZ, tankClass, mods }) {
     this.id = id; this.name = name; this.color = color; this.hexColor = hexColor;
     this.isPlayer = !!isPlayer; this.isRemote = !!isRemote;
+    this.tankClass = tankClass || 'abrams';
+    this.mods = Object.assign({ gun: 'stock', engine: 'stock', utility: 'stock' }, mods || {});
+    this.loadout = (typeof resolveTankLoadout === 'function')
+      ? resolveTankLoadout(this.tankClass, this.mods)
+      : { classId: 'abrams', className: 'M1A1 THUNDER', maxHp: MAX_HP, armor: { front: 0.78, side: 1.0, rear: 1.32 }, maxSpeed: 42, accel: 34, turnRate: 2.35, mass: 1.15, tipResist: 1.25, hover: false, canStrafe: false, ramBonus: 1.0, utilityType: 'stock', weapon: WEAPON_DEFS.standard, mods: this.mods };
     this.pos = new THREE.Vector3(startX, getTerrainHeight(startX, startZ), startZ);
     this.vel = new THREE.Vector3(); this.heading = Math.atan2(-startX, -startZ);
     this.speed = 0; this.steerAngle = 0; this.grounded = true; this.prevSlopeRate = 0; this.holdTime = 0;
@@ -320,10 +332,10 @@ class ATV {
     this.bounceHistory = []; this.stuckTimer = 0; this.lastAnchorPos = new THREE.Vector3(startX, 0, startZ);
     this.aiTimer = 0; this.aiJitter = 0;
     this.netTarget = null; this.netLastTs = 0;
-    // Thunder Tanks combat state
-    this.maxHp = MAX_HP;
-    this.hp = MAX_HP;
-    this.armor = { front: 0.78, side: 1.0, rear: 1.32 }; // Demo tank: armored front, neutral sides, weaker rear
+    // Thunder Tanks combat & utility state
+    this.maxHp = this.loadout.maxHp;
+    this.hp = this.maxHp;
+    this.armor = this.loadout.armor;
     this.lives = config.lives || 3;
     this.kills = 0;
     this.deaths = 0;
@@ -336,11 +348,27 @@ class ATV {
     this.weaponAmmo = 0;
     this.muzzleFlashTimer = 0;
     this.damageSmokeTimer = 0;
+    this.utilityCooldown = 0;
+    this.cloakTimer = 0;
+    this.overdriveTimer = 0;
+    this.ramCooldown = 0;
     this.buildMesh();
   }
   buildMesh() {
     this.group = new THREE.Group(); this.group.position.copy(this.pos);
     this.chassisPivot = new THREE.Group(); this.group.add(this.chassisPivot);
+
+    // Tank phenotypes use dedicated 3D tank hulls; MotoTank keeps the agile quad / Yamaha Raptor hero model!
+    if (this.loadout && this.loadout.classId !== 'mototank' && typeof buildTankChassisMesh === 'function') {
+      buildTankChassisMesh(this, this.loadout);
+      const tag = createNameSprite(`${this.name} [${this.loadout.classId.toUpperCase()}]`, this.color);
+      tag.position.set(0, 2.95, 0);
+      this.group.add(tag);
+      scene.add(this.group);
+      if (typeof attachTankWeaponVisuals === 'function') attachTankWeaponVisuals(this);
+      return;
+    }
+
     const bMat = new THREE.MeshStandardMaterial({ color: this.hexColor, roughness: 0.32, metalness: 0.22 });
     const dMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.15 });
     const rackMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.55 });
@@ -554,11 +582,11 @@ class ATV {
       }
     }
 
-    // 2. Find closest alive enemy
+    // 2. Find closest alive uncloaked enemy
     let enemy = null, enemyDist = Infinity;
     for (let i = 0; i < atvs.length; i++) {
       const a = atvs[i];
-      if (a === this || !a.alive || a.respawnTimer > 0) continue;
+      if (a === this || !a.alive || a.respawnTimer > 0 || a.cloakTimer > 0) continue;
       const d = Math.hypot(a.pos.x - this.pos.x, a.pos.z - this.pos.z);
       if (d < enemyDist) { enemyDist = d; enemy = a; }
     }
@@ -569,8 +597,8 @@ class ATV {
       const lead = Math.min(0.75, enemyDist / 135) * (diff.predictSec || 0.35);
       targetX = enemy.pos.x + enemy.vel.x * lead;
       targetZ = enemy.pos.z + enemy.vel.z * lead;
-      // Circle-strafe slightly when very close so bots don't just nose-ram forever
-      if (enemyDist < 16) {
+      const closeDist = (this.loadout && this.loadout.classId === 'inferno') ? 10 : 18;
+      if (enemyDist < closeDist) {
         const perpAng = Math.atan2(enemy.pos.x - this.pos.x, enemy.pos.z - this.pos.z) + 1.1;
         targetX = this.pos.x + Math.sin(perpAng) * 24;
         targetZ = this.pos.z + Math.cos(perpAng) * 24;
@@ -583,12 +611,15 @@ class ATV {
     let ad = Math.atan2(targetX - this.pos.x, targetZ - this.pos.z) + this.aiJitter - this.heading;
     while (ad > Math.PI) ad -= Math.PI * 2; while (ad < -Math.PI) ad += Math.PI * 2;
 
-    // Check firing line against closest alive enemy
-    if (enemy && enemyDist < 118 && enemy.spawnShieldTimer <= 0) {
+    // Check firing line (Inferno flamethrower engages < 38m, cannons < 122m)
+    const maxFireRange = (this.loadout && this.loadout.weapon && this.loadout.weapon.ignoreFrontArmor && this.weaponType === 'standard') ? 38 : 122;
+    if (enemy && enemyDist < maxFireRange && enemy.spawnShieldTimer <= 0) {
       let aimErr = Math.atan2(enemy.pos.x - this.pos.x, enemy.pos.z - this.pos.z) - this.heading;
       while (aimErr > Math.PI) aimErr -= Math.PI * 2; while (aimErr < -Math.PI) aimErr += Math.PI * 2;
       if (Math.abs(aimErr) < (diff.aimCone || 0.18)) wantFire = true;
     }
+
+    const wantUtil = (this.utilityCooldown <= 0 && enemy && enemyDist < 42 && Math.random() < 0.04);
 
     let throttle = 1.0;
     if (diff.crestBrake && this.stabilityRisk > 0.72) throttle = 0.45;
@@ -597,7 +628,8 @@ class ATV {
       throttle,
       steer: Math.max(-1, Math.min(1, ad * 2.2 * diff.turnMult)),
       drift: Math.abs(ad) > 1.1 && this.speed > 22,
-      fire: wantFire
+      fire: wantFire,
+      util: wantUtil
     };
   }
   applyNetSnapshot(s) {
@@ -727,6 +759,10 @@ class ATV {
     if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
     if (this.spawnShieldTimer > 0) this.spawnShieldTimer = Math.max(0, this.spawnShieldTimer - dt);
     if (this.shieldBoostTimer > 0) this.shieldBoostTimer = Math.max(0, this.shieldBoostTimer - dt);
+    if (this.utilityCooldown > 0) this.utilityCooldown = Math.max(0, this.utilityCooldown - dt);
+    if (this.cloakTimer > 0) this.cloakTimer = Math.max(0, this.cloakTimer - dt);
+    if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
+    if (this.ramCooldown > 0) this.ramCooldown = Math.max(0, this.ramCooldown - dt);
 
     if (!this.alive) {
       this.group.visible = false;
@@ -744,7 +780,12 @@ class ATV {
       }
       return;
     }
-    this.group.visible = true;
+    // Stealth cloak visibility (translucent for self, nearly invisible for enemies)
+    const isCloaked = this.cloakTimer > 0;
+    this.group.visible = !isCloaked || this.isPlayer;
+    if (this.isPlayer && this.chassisPivot) {
+      this.chassisPivot.scale.setScalar(isCloaked ? 0.98 : 1.0);
+    }
 
     if (this.isRemote) {
       if (this.netTarget) {
@@ -762,6 +803,8 @@ class ATV {
     }
 
     const diff = DIFFICULTY_CONFIG[config.difficulty] || DIFFICULTY_CONFIG.medium;
+    const lo = this.loadout || { maxSpeed: 42, accel: 34, turnRate: 2.35, tipResist: 1.25, hover: false, canStrafe: false };
+
     if (this.tipped) {
       this.tipTimer -= dt;
       this.speed *= Math.pow(0.15, dt);
@@ -774,52 +817,72 @@ class ATV {
       return;
     }
 
-    let throttle = 0, steer = 0, drift = false, wantFire = false;
+    let throttle = 0, steer = 0, strafe = 0, drift = false, wantFire = false, wantUtil = false;
     if (this.isPlayer) {
       if (keys['KeyW'] || keys['ArrowUp'] || touchInput.gas) throttle += 1;
       if (keys['KeyS'] || keys['ArrowDown'] || touchInput.brake) throttle -= 0.75;
       if (keys['KeyA'] || keys['ArrowLeft'] || touchInput.left) steer += 1;
       if (keys['KeyD'] || keys['ArrowRight'] || touchInput.right) steer -= 1;
+      if (lo.canStrafe) {
+        if (keys['KeyQ']) strafe += 1;
+        if (keys['KeyE']) strafe -= 1;
+      }
       drift = !!keys['ShiftLeft'] || !!keys['ShiftRight'] || !!touchInput.drift;
       wantFire = !!keys['Space'] || !!keys['KeyF'] || !!mouseFireDown || !!touchInput.fire;
+      wantUtil = !!keys['KeyX'] || (!lo.canStrafe && !!keys['KeyE']) || !!touchInput.util;
     } else {
-      const ai = this.getBotInputs(dt); throttle = ai.throttle; steer = ai.steer; drift = ai.drift; wantFire = ai.fire;
+      const ai = this.getBotInputs(dt);
+      throttle = ai.throttle; steer = ai.steer; drift = ai.drift; wantFire = ai.fire; wantUtil = !!ai.util;
     }
     this.braking = drift || (throttle < -0.1);
 
     if (wantFire && matchActive && typeof fireVehicleWeapon === 'function') {
       fireVehicleWeapon(this, false);
     }
+    if (wantUtil && matchActive && typeof activateVehicleUtility === 'function') {
+      activateVehicleUtility(this, false);
+    }
 
-    const isCarrier = (ballCarrier === this);
-    const inWater = isInWater(this.pos.x, this.pos.z, this.pos.y);
-    const onIce = isOnIce(this.pos.x, this.pos.z, this.pos.y);
-    const baseMax = isCarrier ? 40.5 : 44.0;
-    const terrainMult = inWater ? 0.60 : (currentMapId === 'desert_dunes' ? 1.04 : 1.0);
-    const maxSpeed = (this.isPlayer ? baseMax : baseMax * diff.speedMult) * terrainMult;
-    const accel = inWater ? 32.0 : (onIce ? 30.0 : 46.0);
-    const drag = onIce ? 0.35 : ((drift ? 1.35 : 0.85) + (inWater ? 1.45 : 0));
+    const inWater = !lo.hover && isInWater(this.pos.x, this.pos.z, this.pos.y);
+    const onIce = !lo.hover && isOnIce(this.pos.x, this.pos.z, this.pos.y);
+    const overdriveMult = this.overdriveTimer > 0 ? 1.34 : 1.0;
+    const terrainMult = inWater ? 0.62 : (currentMapId === 'desert_dunes' ? 1.04 : 1.0);
+    const maxSpeed = (this.isPlayer ? lo.maxSpeed : lo.maxSpeed * diff.speedMult) * terrainMult * overdriveMult;
+    const accel = (inWater ? lo.accel * 0.72 : (onIce ? lo.accel * 0.68 : lo.accel * 1.15)) * overdriveMult;
+    const drag = lo.hover ? 0.52 : (onIce ? 0.35 : ((drift ? 1.35 : 0.85) + (inWater ? 1.45 : 0)));
 
     if (throttle !== 0) this.speed += throttle * accel * dt;
-    else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), (onIce ? 5 : 18) * dt);
+    else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), (onIce || lo.hover ? 6 : 18) * dt);
     this.speed *= Math.exp(-drag * dt);
-    this.speed = Math.max(-18, Math.min(maxSpeed, this.speed));
+    this.speed = Math.max(-maxSpeed * 0.45, Math.min(maxSpeed, this.speed));
 
-    const turnRate = (onIce ? 2.55 : (drift ? 2.65 : 2.05)) * (Math.abs(this.speed) > 1.5 ? 1 : 0.35);
+    // Tracked tanks pivot-turn in place smoothly; faster scouts turn sharply at speed
+    const pivotFloor = lo.hover ? 0.88 : (lo.classId === 'mototank' ? 0.38 : 0.72);
+    const turnRate = lo.turnRate * (drift ? 1.22 : 1.0) * (Math.abs(this.speed) > 1.5 ? 1 : pivotFloor);
     this.heading += steer * turnRate * (this.speed >= -0.2 ? 1 : -1) * dt;
     this.steerAngle += (steer * 0.42 - this.steerAngle) * Math.min(1, dt * 12);
 
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
-    const grip = this.grounded ? (onIce ? 1.35 : (drift ? 4.2 : 10.5)) : 1.2;
-    this.vel.x += (fx * this.speed - this.vel.x) * Math.min(1, grip * dt);
-    this.vel.z += (fz * this.speed - this.vel.z) * Math.min(1, grip * dt);
+    const rx = Math.cos(this.heading), rz = -Math.sin(this.heading);
+    const strafeSpd = strafe * maxSpeed * 0.62;
+    const desiredVx = fx * this.speed + rx * strafeSpd;
+    const desiredVz = fz * this.speed + rz * strafeSpd;
+    const grip = this.grounded ? (lo.hover ? 3.8 : (onIce ? 1.35 : (drift ? 4.2 : 10.5))) : 1.2;
+    this.vel.x += (desiredVx - this.vel.x) * Math.min(1, grip * dt);
+    this.vel.z += (desiredVz - this.vel.z) * Math.min(1, grip * dt);
+
+    // Overdrive turbo flames behind tank
+    if (this.overdriveTimer > 0 && Math.random() < 0.45) {
+      spawnTireParticle(this.pos.x - fx * 1.8, this.pos.y + 0.8, this.pos.z - fz * 1.8, -fx * 8, 2.5, -fz * 8, 0x38bdf8, 0.75);
+    }
 
     const prevGY = getTerrainHeight(this.pos.x, this.pos.z);
     const preVy = this.vel.y;
     this.vel.y -= GRAVITY * dt;
     this.pos.addScaledVector(this.vel, dt);
 
-    const newGY = getTerrainHeight(this.pos.x, this.pos.z);
+    const hoverClearance = lo.hover ? (0.45 + Math.sin(gfxElapsedTime * 5.2 + this.hexColor) * 0.14) : 0;
+    const newGY = getTerrainHeight(this.pos.x, this.pos.z) + hoverClearance;
     const slopeRise = (newGY - prevGY) / Math.max(0.001, dt);
 
     if (this.pos.y <= newGY + 0.08 && this.vel.y <= slopeRise + 3.5) {
@@ -840,7 +903,7 @@ class ATV {
           this.vel.y = Math.max(0, Math.min(16.8, slopeRise * 0.72));
           this.grounded = true;
           this.pos.x += fx * 0.85; this.pos.z += fz * 0.85; this.bounceHistory.length = 0;
-        } else if (imp > 11.5) {
+        } else if (imp > 11.5 && !lo.hover) {
           this.vel.y = Math.max(Math.min(16.8, slopeRise * 0.72), Math.min(9.5, imp * 0.28));
           this.grounded = false;
           if (this.isPlayer) sound.playBounce(imp * 0.5);
@@ -865,7 +928,7 @@ class ATV {
     }
 
     for (let i = 0; i < obstacles.length; i++) {
-      const o = obstacles[i], dx = this.pos.x - o.x, dz = this.pos.z - o.z, md = o.radius + 1.45, dSq = dx * dx + dz * dz;
+      const o = obstacles[i], dx = this.pos.x - o.x, dz = this.pos.z - o.z, md = o.radius + 1.55, dSq = dx * dx + dz * dz;
       if (dSq < md * md && dSq > 0.0001) {
         const d = Math.sqrt(dSq), nx = dx / d, nz = dz / d;
         this.pos.x = o.x + nx * md; this.pos.z = o.z + nz * md;
@@ -875,8 +938,20 @@ class ATV {
       }
     }
     for (let i = 0; i < boxObstacles.length; i++) {
-      const b = boxObstacles[i], pad = 1.45, dx = this.pos.x - b.x, dz = this.pos.z - b.z;
+      const b = boxObstacles[i], pad = 1.55, dx = this.pos.x - b.x, dz = this.pos.z - b.z;
       const ox = b.hw + pad - Math.abs(dx), oz = b.hd + pad - Math.abs(dz);
+      if (ox > 0 && oz > 0) {
+        if (ox < oz) { this.pos.x += (dx >= 0 ? ox : -ox); this.vel.x *= -0.2; }
+        else { this.pos.z += (dz >= 0 ? oz : -oz); this.vel.z *= -0.2; }
+        this.speed *= 0.72;
+      }
+    }
+    // Intact destructible walls block movement until blasted open!
+    for (let i = 0; i < destructibles.length; i++) {
+      const w = destructibles[i];
+      if (!w.intact) continue;
+      const pad = 1.55, dx = this.pos.x - w.x, dz = this.pos.z - w.z;
+      const ox = w.hw + pad - Math.abs(dx), oz = w.hd + pad - Math.abs(dz);
       if (ox > 0 && oz > 0) {
         if (ox < oz) { this.pos.x += (dx >= 0 ? ox : -ox); this.vel.x *= -0.2; }
         else { this.pos.z += (dz >= 0 ? oz : -oz); this.vel.z *= -0.2; }
@@ -904,10 +979,10 @@ class ATV {
     const crestRate = Math.max(0, this.prevSlopeRate - slopeRise);
     this.prevSlopeRate = slopeRise;
     const crestLoad = (this.speed > 30 && crestRate > 24 && Math.abs(steer) > 0.3) ? 0.52 : 0;
-    const tol = this.isPlayer ? 1.05 : diff.tipToleranceMult;
+    const tol = (this.isPlayer ? 1.05 : diff.tipToleranceMult) * (lo.tipResist || 1.0);
     const targetRisk = Math.min(1.2, (lateralLoad * 0.85 + crestLoad) / tol);
     this.stabilityRisk += (targetRisk - this.stabilityRisk) * Math.min(1, dt * 4.2);
-    if (this.stabilityRisk >= 1.0 && Math.abs(this.speed) > 22) this.triggerTipOver(steer >= 0 ? -1 : 1);
+    if (!lo.hover && this.stabilityRisk >= 1.0 && Math.abs(this.speed) > 22) this.triggerTipOver(steer >= 0 ? -1 : 1);
 
     this.updateVisuals(dt);
   }
@@ -1058,7 +1133,11 @@ function bakeMinimapTerrain() {
       const wx = ((px / 160) - 0.5) * ARENA_SIZE, wz = ((py / 160) - 0.5) * ARENA_SIZE;
       const h = getBaseTerrainHeight(wx, wz), dist = Math.hypot(wx, wz), trail = getTrailFactor(wx, wz);
       let r = 24 + h * 1.4, g = 62 + h * 2.1, b = 34 + h * 1.1;
-      if (currentMapId === 'desert_dunes') {
+      if (currentMapId === 'steel_mill') {
+        r = 52; g = 60; b = 74;
+        if (typeof getSteelMillLavaFactor === 'function' && getSteelMillLavaFactor(wx, wz) > 0.35) { r = 235; g = 88; b = 12; }
+        else if (Math.abs(wx) < 16 || Math.abs(wz) < 16) { r = 74; g = 84; b = 98; }
+      } else if (currentMapId === 'desert_dunes') {
         const db = getDesertDuneBoost(wx, wz);
         const od = Math.hypot((wx - DESERT_OASIS.x) / DESERT_OASIS.rx, (wz - DESERT_OASIS.z) / DESERT_OASIS.rz);
         r = 168 + h * 1.6 + db * 4.5; g = 118 + h * 1.3 + db * 4.0; b = 62 + h * 0.8 + db * 2.0;
@@ -1106,6 +1185,21 @@ function renderMinimap() {
       ctx.fill();
     }
   }
+  // Intact destructible walls (slate/amber bars)
+  for (let i = 0; i < destructibles.length; i++) {
+    const w = destructibles[i];
+    if (!w.intact) continue;
+    ctx.fillStyle = '#94a3b8';
+    const mw = Math.max(2, (w.hw * 2 / ARENA_HALF) * (half - 8));
+    const md = Math.max(2, (w.hd * 2 / ARENA_HALF) * (half - 8));
+    ctx.fillRect(toX(w.x) - mw * 0.5, toY(w.z) - md * 0.5, mw, md);
+  }
+  // Armed proximity mines
+  for (let i = 0; i < mines.length; i++) {
+    const m = mines[i];
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath(); ctx.arc(toX(m.x), toY(m.z), 2.1, 0, Math.PI * 2); ctx.fill();
+  }
   // Intact explosive barrels (tiny crimson dots)
   for (let i = 0; i < barrels.length; i++) {
     const b = barrels[i];
@@ -1126,13 +1220,14 @@ function renderMinimap() {
     ctx.fill();
     ctx.stroke();
   }
-  // Alive vehicles
+  // Alive uncloaked vehicles
   for (let i = 0; i < atvs.length; i++) {
     const a = atvs[i];
     if (!a.alive || a.respawnTimer > 0) continue;
+    if (a.cloakTimer > 0 && !a.isPlayer) continue;
     ctx.save(); ctx.translate(toX(a.pos.x), toY(a.pos.z)); ctx.rotate(-a.heading);
     if (a.isPlayer) {
-      ctx.fillStyle = '#38bdf8'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
+      ctx.fillStyle = a.cloakTimer > 0 ? '#c084fc' : '#38bdf8'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(-4.5, -5); ctx.lineTo(0, -2.5); ctx.lineTo(4.5, -5); ctx.closePath(); ctx.fill(); ctx.stroke();
     } else {
       ctx.fillStyle = a.color; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.2;
@@ -1161,15 +1256,16 @@ function updateHUD() {
     bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 whitespace-nowrap';
   }
 
-  // Spawn / Armor Shield bar
+  // Spawn / Armor Shield / Cloak bar
   const sw = document.getElementById('immunity-wrap');
-  if (playerATV && playerATV.alive && playerATV.respawnTimer <= 0 && (playerATV.spawnShieldTimer > 0 || playerATV.shieldBoostTimer > 0)) {
-    const isSpawn = playerATV.spawnShieldTimer > 0;
-    const rem = isSpawn ? playerATV.spawnShieldTimer : playerATV.shieldBoostTimer;
-    const maxT = isSpawn ? SPAWN_SHIELD_DURATION : 6.5;
+  if (playerATV && playerATV.alive && playerATV.respawnTimer <= 0 && (playerATV.spawnShieldTimer > 0 || playerATV.shieldBoostTimer > 0 || playerATV.cloakTimer > 0)) {
+    const isCloak = playerATV.cloakTimer > 0;
+    const isSpawn = !isCloak && playerATV.spawnShieldTimer > 0;
+    const rem = isCloak ? playerATV.cloakTimer : (isSpawn ? playerATV.spawnShieldTimer : playerATV.shieldBoostTimer);
+    const maxT = isCloak ? 4.5 : (isSpawn ? SPAWN_SHIELD_DURATION : 6.5);
     sw.classList.remove('hidden');
     const lbl = document.getElementById('immunity-label');
-    if (lbl) lbl.textContent = isSpawn ? 'Spawn Shield' : 'Armor Shield';
+    if (lbl) lbl.textContent = isCloak ? 'Stealth Cloak' : (isSpawn ? 'Spawn Shield' : 'Armor Shield');
     document.getElementById('immunity-bar').style.width = `${Math.min(100, (rem / maxT) * 100)}%`;
     document.getElementById('immunity-text').textContent = `${rem.toFixed(1)}s`;
   } else sw.classList.add('hidden');
@@ -1190,7 +1286,6 @@ function updateHUD() {
     document.getElementById('hud-water-badge').classList.toggle('hidden', !isInWater(playerATV.pos.x, playerATV.pos.z, playerATV.pos.y));
     document.getElementById('hud-ice-badge').classList.toggle('hidden', !isOnIce(playerATV.pos.x, playerATV.pos.z, playerATV.pos.y));
 
-    // HP Bar + Lives + Kills + Active Weapon / Reload
     const hpPct = Math.max(0, Math.min(100, Math.round((playerATV.hp / (playerATV.maxHp || MAX_HP)) * 100)));
     const hpBar = document.getElementById('hud-hp-bar');
     const hpVal = document.getElementById('hud-hp-text');
@@ -1208,7 +1303,7 @@ function updateHUD() {
     const killsEl = document.getElementById('hud-kills-text');
     if (killsEl) killsEl.textContent = `${playerATV.kills} KILLS`;
 
-    const wDef = WEAPON_DEFS[playerATV.weaponType] || WEAPON_DEFS.standard;
+    const wDef = (typeof getActiveWeaponDef === 'function') ? getActiveWeaponDef(playerATV) : WEAPON_DEFS.standard;
     const wEl = document.getElementById('hud-weapon-name');
     const aEl = document.getElementById('hud-weapon-ammo');
     const rBar = document.getElementById('hud-reload-bar');
@@ -1220,6 +1315,23 @@ function updateHUD() {
     if (rBar) {
       const ready = playerATV.fireCooldown <= 0 ? 100 : Math.max(5, Math.round((1 - playerATV.fireCooldown / wDef.cooldown) * 100));
       rBar.style.width = `${ready}%`;
+    }
+
+    // Utility Ability readiness
+    const uNameEl = document.getElementById('hud-util-name');
+    const uBarEl = document.getElementById('hud-util-bar');
+    if (uNameEl && uBarEl) {
+      const uType = (playerATV.loadout && playerATV.loadout.utilityType) || 'stock';
+      const uInfo = (TANK_MODS && TANK_MODS.utility[uType]) || { label: 'Overdrive' };
+      if (uType === 'armor') {
+        uNameEl.textContent = 'PASSIVE: REACTIVE ARMOR';
+        uBarEl.style.width = '100%';
+      } else {
+        const maxCd = uType === 'mines' ? 7.0 : (uType === 'cloak' ? 14.0 : 10.5);
+        const ready = playerATV.utilityCooldown <= 0;
+        uNameEl.textContent = ready ? `[X] ${uInfo.label.toUpperCase()} READY` : `${uInfo.label.toUpperCase()} (${playerATV.utilityCooldown.toFixed(1)}s)`;
+        uBarEl.style.width = ready ? '100%' : `${Math.max(4, Math.round((1 - playerATV.utilityCooldown / maxCd) * 100))}%`;
+      }
     }
   }
 

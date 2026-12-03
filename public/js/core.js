@@ -113,7 +113,17 @@ function detectInitialGraphicsQuality() {
 let graphicsQuality = detectInitialGraphicsQuality();
 function getGfx() { return GRAPHICS_PRESETS[graphicsQuality] || GRAPHICS_PRESETS.medium; }
 
-const config = { mode: 'solo', playerName: 'Player 1', durationMinutes: 5, lives: 3, botCount: 3, difficulty: 'medium', map: 'iron_rail' };
+const config = {
+  mode: 'solo',
+  playerName: 'Player 1',
+  durationMinutes: 5,
+  lives: 3,
+  botCount: 3,
+  difficulty: 'medium',
+  map: 'steel_mill',
+  tankClass: 'abrams',
+  mods: { gun: 'stock', engine: 'stock', utility: 'stock' }
+};
 
 const mp = {
   active: false,
@@ -144,7 +154,7 @@ const IRON_RAIL_Y = 2.5;
 let ironRailTrain = null;
 let ironRailSmokePuffs = [];
 let worldGroup = null;
-let currentMapId = 'iron_rail';
+let currentMapId = 'steel_mill';
 let matchActive = false;
 let timeRemaining = 300;
 let ballCarrier = null;
@@ -162,13 +172,15 @@ const projectiles = [];
 const explosions = [];
 const pickups = [];
 const barrels = [];
+const mines = [];
+const destructibles = [];
 const killFeed = [];
 const obstacles = [];
 const boxObstacles = [];
 const ramps = [];
 const bridges = [];
 const keys = {};
-const touchInput = { left: false, right: false, gas: false, brake: false, drift: false, fire: false };
+const touchInput = { left: false, right: false, gas: false, brake: false, drift: false, fire: false, util: false };
 let minimapBgCanvas = null;
 let minimapHidden = false;
 try { minimapHidden = localStorage.getItem('atv_tag_minimap_hidden') === '1'; } catch (e) {}
@@ -307,6 +319,37 @@ class SoundEngine {
     g.gain.setValueAtTime(0.10, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
     o.connect(g); g.connect(this.ctx.destination); o.start(now); o.stop(now + 0.29);
   }
+  playLaser() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(980, now); o.frequency.exponentialRampToValueAtTime(190, now + 0.16);
+    g.gain.setValueAtTime(0.13, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    o.connect(g); g.connect(this.ctx.destination); o.start(now); o.stop(now + 0.18);
+  }
+  playFlame() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime, len = Math.floor(this.ctx.sampleRate * 0.10);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    const n = this.ctx.createBufferSource(); n.buffer = buf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 620;
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.11, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
+    n.connect(f); f.connect(g); g.connect(this.ctx.destination); n.start(now);
+  }
+  playMine() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'square'; o.frequency.setValueAtTime(340, now); o.frequency.setValueAtTime(520, now + 0.06);
+    g.gain.setValueAtTime(0.09, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    o.connect(g); g.connect(this.ctx.destination); o.start(now); o.stop(now + 0.15);
+  }
+  playTeleport() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(220, now); o.frequency.exponentialRampToValueAtTime(1320, now + 0.24);
+    g.gain.setValueAtTime(0.13, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    o.connect(g); g.connect(this.ctx.destination); o.start(now); o.stop(now + 0.27);
+  }
 }
 const sound = new SoundEngine();
 
@@ -355,6 +398,15 @@ function getDesertDuneBoost(x, z) {
 
 function getBaseTerrainHeight(x, z) {
   const dist = Math.hypot(x, z);
+  if (currentMapId === 'steel_mill') {
+    let h = 0.25 + Math.sin(x * 0.015) * Math.cos(z * 0.015) * 0.55;
+    if (typeof getSteelMillLavaFactor === 'function') {
+      const lf = getSteelMillLavaFactor(x, z);
+      if (lf > 0) h -= lf * 1.45;
+    }
+    if (dist > BOWL_START_RADIUS) h += Math.pow((dist - BOWL_START_RADIUS) / (ARENA_HALF - BOWL_START_RADIUS), 2.0) * 58;
+    return h;
+  }
   if (currentMapId === 'iron_rail') {
     let h = 3.2 + Math.sin(x * 0.017) * Math.cos(z * 0.019) * 7.8 + Math.sin((x + z) * 0.028) * 3.1;
     // 1) Smooth flat pad at center mega two-way jump (0, 0) so both side-by-side ramp pairs sit 100% flush

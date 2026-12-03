@@ -93,11 +93,19 @@
 
       <!-- Weapon & Reload -->
       <div class="flex items-center justify-between mb-1">
-        <span id="hud-weapon-name" class="font-arcade text-xs font-bold uppercase text-amber-200">CANNON</span>
+        <span id="hud-weapon-name" class="font-arcade text-xs font-bold uppercase text-amber-200">120MM CANNON</span>
         <span id="hud-weapon-ammo" class="font-arcade text-xs font-bold text-white">∞</span>
       </div>
-      <div class="w-full h-1.5 bg-slate-900/90 rounded-full overflow-hidden border border-white/10 mb-2">
+      <div class="w-full h-1.5 bg-slate-900/90 rounded-full overflow-hidden border border-white/10 mb-1.5">
         <div id="hud-reload-bar" class="h-full bg-gradient-to-r from-amber-500 to-yellow-300" style="width:100%;"></div>
+      </div>
+
+      <!-- Active Utility Readiness -->
+      <div class="flex items-center justify-between mb-0.5">
+        <span id="hud-util-name" class="font-arcade text-[10px] font-bold uppercase text-sky-300">[X] OVERDRIVE READY</span>
+      </div>
+      <div class="w-full h-1.5 bg-slate-900/90 rounded-full overflow-hidden border border-white/10 mb-2">
+        <div id="hud-util-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-300" style="width:100%;"></div>
       </div>
 
       <!-- Speed & Terrain Badges -->
@@ -113,7 +121,7 @@
         </div>
       </div>
       <div class="hidden sm:block mt-1 text-[10px] text-slate-400 font-semibold">
-        WASD Drive • <span class="text-amber-300">SPACE/Click</span> Fire • <span class="text-sky-300">C</span> Top-Down • SHIFT Drift
+        WASD Drive • <span class="text-amber-300">SPACE/Click</span> Fire • <span class="text-sky-300">X</span> Util • <span class="text-sky-300">C</span> Top-Down • Q/E Strafe
       </div>
     </div>
 
@@ -124,7 +132,7 @@
       <div id="radar-size-label" class="mt-1 font-arcade text-[10px] uppercase tracking-widest text-slate-400">500m Radar</div>
     </div>
 
-    <!-- DUAL-THUMB MOBILE CONTROLS (Left: Steer, Right: FIRE / CAM / Gas / Rev / Drift / Flip) -->
+    <!-- DUAL-THUMB MOBILE CONTROLS (Left: Steer, Right: FIRE / UTIL / CAM / Gas / Rev / Drift / Flip) -->
     <div id="touch-controls-left" class="touch-controls fixed bottom-3 left-3 items-center gap-2.5 pointer-events-auto z-20">
       <button id="touch-left" type="button" class="touch-btn glass-panel w-[72px] h-[68px] rounded-2xl border-2 border-white/20 font-arcade font-bold text-2xl text-white flex items-center justify-center">◀</button>
       <button id="touch-right" type="button" class="touch-btn glass-panel w-[72px] h-[68px] rounded-2xl border-2 border-white/20 font-arcade font-bold text-2xl text-white flex items-center justify-center">▶</button>
@@ -133,8 +141,9 @@
     <div id="touch-controls-right" class="touch-controls fixed bottom-3 right-3 flex-col items-end gap-2 pointer-events-auto z-20">
       <div class="flex items-center gap-1.5">
         <button id="touch-cam" type="button" class="touch-btn rounded-xl px-2.5 h-10 bg-sky-700/80 border border-sky-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">CAM</button>
+        <button id="touch-util" type="button" class="touch-btn rounded-xl px-2.5 h-10 bg-purple-700/85 border border-purple-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">UTIL</button>
         <button id="touch-recover" type="button" class="touch-btn rounded-xl px-2.5 h-10 bg-amber-600/80 border border-amber-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">FLIP</button>
-        <button id="touch-drift" type="button" class="touch-btn rounded-xl px-3 h-10 bg-orange-600/80 border border-orange-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">DRIFT</button>
+        <button id="touch-drift" type="button" class="touch-btn rounded-xl px-2.5 h-10 bg-orange-600/80 border border-orange-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">DRIFT</button>
         <button id="touch-fire" type="button" class="touch-btn rounded-xl px-4 h-12 bg-red-600/90 border-2 border-amber-300/80 font-arcade font-bold text-sm uppercase text-white shadow-lg">🔥 FIRE</button>
       </div>
       <div class="flex items-center gap-2">
@@ -198,25 +207,87 @@
         <div id="mp-error" class="hidden mt-2 text-xs text-red-400 font-semibold"></div>
       </div>
 
+      <!-- TANK HANGAR & GARAGE MODS -->
+      <div class="mt-3 rounded-2xl bg-slate-900/75 border border-amber-400/25 p-3">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="font-arcade text-[11px] uppercase tracking-widest text-amber-300 font-bold">Tank Chassis &amp; Garage Mods</span>
+          <span id="garage-weapon-readout" class="font-arcade text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-200">120MM CANNON</span>
+        </div>
+        <div id="tank-class-group" class="grid grid-cols-4 sm:grid-cols-7 gap-1">
+          <button type="button" data-tank="abrams" class="select-pill active rounded-lg py-1.5 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[10px] leading-tight">ABRAMS</button>
+          <button type="button" data-tank="goliath" class="select-pill rounded-lg py-1.5 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[10px] leading-tight">GOLIATH</button>
+          <button type="button" data-tank="rhino" class="select-pill rounded-lg py-1.5 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[10px] leading-tight">RHINO</button>
+          <button type="button" data-tank="mototank" class="select-pill rounded-lg py-1.5 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[10px] leading-tight">MOTO</button>
+          <button type="button" data-tank="hovertank" class="select-pill rounded-lg py-1.5 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[10px] leading-tight">HOVER</button>
+          <button type="button" data-tank="inferno" class="select-pill rounded-lg py-1.5 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[10px] leading-tight">INFERNO</button>
+          <button type="button" data-tank="hornet" class="select-pill rounded-lg py-1.5 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[10px] leading-tight">HORNET</button>
+        </div>
+        <div id="tank-desc-readout" class="mt-1.5 text-[11px] text-slate-300 leading-snug">Balanced MBT: All-around armored battle tank.</div>
+
+        <!-- 3 Chassis Mod Slots -->
+        <div class="mt-2 grid grid-cols-3 gap-1.5">
+          <div>
+            <label class="block font-arcade text-[9px] uppercase text-slate-400 mb-0.5">Gun Mod</label>
+            <select id="mod-gun-select" class="w-full rounded-lg bg-slate-950 border border-white/15 px-1.5 py-1 text-[11px] font-semibold text-white">
+              <option value="stock">Stock Gun</option>
+              <option value="hydra">Twin Hydra (2×)</option>
+              <option value="rail">Rail Laser (Bounce)</option>
+              <option value="mortar">Arc Mortar (Splash)</option>
+              <option value="siege">Heavy Siege (+35%)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-arcade text-[9px] uppercase text-slate-400 mb-0.5">Engine Mod</label>
+            <select id="mod-engine-select" class="w-full rounded-lg bg-slate-950 border border-white/15 px-1.5 py-1 text-[11px] font-semibold text-white">
+              <option value="stock">Stock Drive</option>
+              <option value="turbo">Turbo Ram (+Speed)</option>
+              <option value="gyro">Gyro Stabilizer</option>
+              <option value="hover">Hover Kit (Strafe)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-arcade text-[9px] uppercase text-slate-400 mb-0.5">Utility [X]</label>
+            <select id="mod-utility-select" class="w-full rounded-lg bg-slate-950 border border-white/15 px-1.5 py-1 text-[11px] font-semibold text-white">
+              <option value="stock">Overdrive Nitro</option>
+              <option value="mines">Mine Layer</option>
+              <option value="cloak">Stealth Cloak</option>
+              <option value="armor">Reactive Front</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Live Stat Preview Bars -->
+        <div class="mt-2 grid grid-cols-3 gap-2 text-[9px] font-arcade uppercase text-slate-400">
+          <div>HP <div class="h-1.5 bg-slate-950 rounded-full overflow-hidden mt-0.5"><div id="stat-hp-bar" class="h-full bg-emerald-400" style="width:58%;"></div></div></div>
+          <div>SPEED <div class="h-1.5 bg-slate-950 rounded-full overflow-hidden mt-0.5"><div id="stat-spd-bar" class="h-full bg-sky-400" style="width:68%;"></div></div></div>
+          <div>POWER <div class="h-1.5 bg-slate-950 rounded-full overflow-hidden mt-0.5"><div id="stat-dmg-bar" class="h-full bg-amber-400" style="width:46%;"></div></div></div>
+        </div>
+        <div id="garage-armor-readout" class="mt-1 text-[10px] font-arcade text-sky-300/90 text-right">Front 22% Resist • Rear +32% Crit</div>
+      </div>
+
       <div id="match-settings-block">
         <div class="mt-3">
           <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Battle Arena</div>
-          <div id="map-group" class="grid grid-cols-2 gap-2">
-            <button type="button" data-map="pine_valley" class="select-pill rounded-xl py-1.5 px-2.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-slate-200">
-              PINE VALLEY <span class="block font-sans text-[10px] font-normal opacity-75">Rolling Hills &amp; 4-Way Ramps</span>
+          <div id="map-group" class="grid grid-cols-2 gap-1.5">
+            <button type="button" data-map="steel_mill" class="select-pill active col-span-2 rounded-xl py-1.5 px-2.5 border border-orange-400/50 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-orange-200">
+              STEEL MILL FOUNDRY <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-orange-500/25 text-orange-300 align-middle">NEW WDL • DESTRUCTIBLE WALLS</span>
+              <span class="block font-sans text-[10px] font-normal opacity-80 text-slate-300">Molten Slag Damage Zones, Breakable Shortcut Walls &amp; Foundry Ramps</span>
             </button>
-            <button type="button" data-map="timber_creek" class="select-pill rounded-xl py-1.5 px-2.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-slate-200">
-              TIMBER CREEK <span class="block font-sans text-[10px] font-normal opacity-75">Steep Hills, Creek &amp; Cabin</span>
+            <button type="button" data-map="iron_rail" class="select-pill col-span-2 rounded-xl py-1.5 px-2.5 border border-amber-400/35 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-amber-200">
+              IRON RAIL CANYON <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 align-middle">MOVING TRAIN</span>
+              <span class="block font-sans text-[10px] font-normal opacity-80 text-slate-300">Sunset Canyon, Live Freight Train &amp; Over-Track Stunt Ramps</span>
             </button>
-            <button type="button" data-map="desert_dunes" class="select-pill rounded-xl py-1.5 px-2.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-slate-200">
-              DESERT DUNES <span class="block font-sans text-[10px] font-normal opacity-75">760m Mega-Dune Jumps &amp; Mesas</span>
+            <button type="button" data-map="pine_valley" class="select-pill rounded-xl py-1.5 px-2 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs text-slate-200">
+              PINE VALLEY <span class="block font-sans text-[10px] font-normal opacity-75">Hills &amp; 4-Way Ramps</span>
             </button>
-            <button type="button" data-map="frozen_basin" class="select-pill rounded-xl py-1.5 px-2.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-slate-200">
-              FROZEN BASIN <span class="block font-sans text-[10px] font-normal opacity-75">Snowy Hills &amp; Slippery Ice</span>
+            <button type="button" data-map="timber_creek" class="select-pill rounded-xl py-1.5 px-2 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs text-slate-200">
+              TIMBER CREEK <span class="block font-sans text-[10px] font-normal opacity-75">Creek &amp; Cabin</span>
             </button>
-            <button type="button" data-map="iron_rail" class="select-pill active col-span-2 rounded-xl py-1.5 px-2.5 border border-amber-400/35 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-amber-200">
-              IRON RAIL CANYON <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 align-middle">HERO ARENA • MOVING TRAIN</span>
-              <span class="block font-sans text-[10px] font-normal opacity-80 text-slate-300">Sunset Canyon, Live Freight Train, Explosive Barrels &amp; Powerups</span>
+            <button type="button" data-map="desert_dunes" class="select-pill rounded-xl py-1.5 px-2 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs text-slate-200">
+              DESERT DUNES <span class="block font-sans text-[10px] font-normal opacity-75">760m Mega-Dunes</span>
+            </button>
+            <button type="button" data-map="frozen_basin" class="select-pill rounded-xl py-1.5 px-2 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs text-slate-200">
+              FROZEN BASIN <span class="block font-sans text-[10px] font-normal opacity-75">Snow &amp; Slippery Ice</span>
             </button>
           </div>
         </div>
@@ -295,14 +366,16 @@
   </div>
 
   <script>
-    window.ATV_TAG_WP_CONFIG = {"restUrl":"/api/atv-tag/v1","nonce":"","version":"2.0.0-wdl"};
+    window.ATV_TAG_WP_CONFIG = {"restUrl":"/api/atv-tag/v1","nonce":"","version":"2.1.0-wdl"};
   </script>
   <script src="/js/core.js"></script>
+  <script src="/js/tanks.js"></script>
   <script src="/js/map-pine-valley.js"></script>
   <script src="/js/map-timber-creek.js"></script>
   <script src="/js/map-desert-dunes.js"></script>
   <script src="/js/map-frozen-basin.js"></script>
   <script src="/js/map-iron-rail.js"></script>
+  <script src="/js/map-steel-mill.js"></script>
   <script src="/js/gameplay.js"></script>
   <script src="/js/combat.js"></script>
   <script src="/js/multiplayer-and-main.js"></script>

@@ -1,0 +1,387 @@
+'use strict';
+
+// World Destruction League: Thunder Tanks — Tank Phenotypes, Garage Mods, Loadout Resolver & 3D Hull Builders
+
+const TANK_CLASSES = {
+  abrams: {
+    id: 'abrams',
+    name: 'M1A1 THUNDER',
+    role: 'Balanced MBT',
+    desc: 'All-around armored battle tank. Reliable cannon, solid front plate.',
+    maxHp: 110,
+    armor: { front: 0.78, side: 1.0, rear: 1.32 },
+    maxSpeed: 42,
+    accel: 34,
+    turnRate: 2.35,
+    mass: 1.15,
+    tipResist: 1.25,
+    hover: false,
+    canStrafe: false,
+    weapon: { id: 'abrams_cannon', name: '120MM CANNON', cooldown: 0.76, speed: 130, damage: 29, splashRadius: 6.5, knockback: 18, gravity: 11, color: 0xffd166, radius: 0.34, count: 1, spread: 0 }
+  },
+  goliath: {
+    id: 'goliath',
+    name: 'GOLIATH',
+    role: 'Heavy Siege',
+    desc: 'Massive armor & devastating siege gun. Slow, heavy, crushes light tanks.',
+    maxHp: 165,
+    armor: { front: 0.62, side: 0.85, rear: 1.22 },
+    maxSpeed: 32,
+    accel: 22,
+    turnRate: 1.72,
+    mass: 2.1,
+    tipResist: 2.2,
+    hover: false,
+    canStrafe: false,
+    weapon: { id: 'goliath_siege', name: 'SIEGE HOWITZER', cooldown: 1.28, speed: 108, damage: 46, splashRadius: 10.5, knockback: 30, gravity: 16, color: 0xff6b00, radius: 0.50, count: 1, spread: 0 }
+  },
+  rhino: {
+    id: 'rhino',
+    name: 'RHINO',
+    role: 'Tank Hunter',
+    desc: 'Fortress bulldozer front (52% resist) & high-velocity rail gun. Weak rear!',
+    maxHp: 130,
+    armor: { front: 0.48, side: 1.12, rear: 1.58 },
+    maxSpeed: 37,
+    accel: 28,
+    turnRate: 1.92,
+    mass: 1.65,
+    tipResist: 1.75,
+    hover: false,
+    canStrafe: false,
+    weapon: { id: 'rhino_rail', name: 'HV RAIL CANNON', cooldown: 1.05, speed: 185, damage: 40, splashRadius: 4.5, knockback: 22, gravity: 2.5, color: 0x38bdf8, radius: 0.28, count: 1, spread: 0, bounces: 1 }
+  },
+  mototank: {
+    id: 'mototank',
+    name: 'MOTOTANK',
+    role: 'Fast Scout',
+    desc: 'Blistering speed & twin rapid cannons. Fragile — flank & never stop moving!',
+    maxHp: 78,
+    armor: { front: 0.94, side: 1.08, rear: 1.36 },
+    maxSpeed: 54,
+    accel: 48,
+    turnRate: 2.95,
+    mass: 0.65,
+    tipResist: 0.95,
+    hover: false,
+    canStrafe: false,
+    useRaptorGlb: true,
+    weapon: { id: 'moto_twin', name: 'TWIN AUTOGUNS', cooldown: 0.28, speed: 146, damage: 11, splashRadius: 3.2, knockback: 6, gravity: 6, color: 0xfacc15, radius: 0.22, count: 2, parallel: 0.55, spread: 0.02 }
+  },
+  hovertank: {
+    id: 'hovertank',
+    name: 'HOVERTANK',
+    role: 'Anti-Grav Strafe',
+    desc: 'Glides over water & landmines! Strafe sideways (Q/E) & fire bouncing plasma.',
+    maxHp: 92,
+    armor: { front: 0.85, side: 1.0, rear: 1.28 },
+    maxSpeed: 50,
+    accel: 40,
+    turnRate: 2.75,
+    mass: 0.85,
+    tipResist: 3.0,
+    hover: true,
+    canStrafe: true,
+    weapon: { id: 'hover_plasma', name: 'PLASMA BOLTER', cooldown: 0.52, speed: 155, damage: 22, splashRadius: 4.8, knockback: 13, gravity: 1.5, color: 0x22d3ee, radius: 0.30, count: 1, spread: 0, bounces: 1 }
+  },
+  inferno: {
+    id: 'inferno',
+    name: 'INFERNO',
+    role: 'Flame Brawler',
+    desc: 'Fast close-range flamethrower that MELTS right through heavy front armor!',
+    maxHp: 108,
+    armor: { front: 0.82, side: 1.0, rear: 1.38 },
+    maxSpeed: 47,
+    accel: 42,
+    turnRate: 2.65,
+    mass: 1.05,
+    tipResist: 1.3,
+    hover: false,
+    canStrafe: false,
+    weapon: { id: 'inferno_flame', name: 'FLAMETHROWER', cooldown: 0.14, speed: 78, damage: 11, splashRadius: 4.5, knockback: 4, gravity: -3.0, color: 0xff5500, radius: 0.52, count: 1, spread: 0.10, maxLife: 0.46, ignoreFrontArmor: true }
+  },
+  hornet: {
+    id: 'hornet',
+    name: 'HORNET',
+    role: 'Missile Striker',
+    desc: 'Nimble rocket platform firing dual homing micro-missiles that curve at foes.',
+    maxHp: 88,
+    armor: { front: 0.90, side: 1.05, rear: 1.35 },
+    maxSpeed: 48,
+    accel: 42,
+    turnRate: 2.68,
+    mass: 0.82,
+    tipResist: 1.15,
+    hover: false,
+    canStrafe: false,
+    weapon: { id: 'hornet_rockets', name: 'HOMING SALVO', cooldown: 0.92, speed: 96, damage: 18, splashRadius: 5.5, knockback: 14, gravity: 2.0, color: 0xf43f5e, radius: 0.28, count: 2, parallel: 0.72, spread: 0.05, homing: 2.8 }
+  }
+};
+
+const TANK_MODS = {
+  gun: {
+    stock:  { id: 'stock',  label: 'Stock Gun',     desc: 'Chassis signature weapon' },
+    hydra:  { id: 'hydra',  label: 'Twin Hydra',    desc: 'Dual parallel barrels (2× shots, faster RoF)' },
+    rail:   { id: 'rail',   label: 'Rail Laser',    desc: 'High-velocity bouncing plasma beam' },
+    mortar: { id: 'mortar', label: 'Arc Mortar',    desc: 'Lobbed shell with huge blast radius' },
+    siege:  { id: 'siege',  label: 'Heavy Siege',   desc: '+35% damage & knockback, slower reload' }
+  },
+  engine: {
+    stock:  { id: 'stock',  label: 'Stock Drive',   desc: 'Balanced chassis physics' },
+    turbo:  { id: 'turbo',  label: 'Turbo Ram',     desc: '+14% speed & ramming deals damage' },
+    gyro:   { id: 'gyro',   label: 'Gyro Stabilizer', desc: '+26% turn rate, ultra-stable' },
+    hover:  { id: 'hover',  label: 'Hover Kit',     desc: 'Anti-grav glide, Q/E strafe, mine-safe' }
+  },
+  utility: {
+    stock:  { id: 'stock',  label: 'Overdrive',     desc: '[E] 3s Nitro Speed & Ram Surge' },
+    mines:  { id: 'mines',  label: 'Mine Layer',    desc: '[E] Drop Proximity Landmine' },
+    cloak:  { id: 'cloak',  label: 'Stealth Cloak', desc: '[E] 4.5s Invisibility + Radar Hide' },
+    armor:  { id: 'armor',  label: 'Reactive Plate', desc: '+22 HP & -18% Front Damage (Passive)' }
+  }
+};
+
+function resolveTankLoadout(classId, mods) {
+  const base = TANK_CLASSES[classId] || TANK_CLASSES.abrams;
+  const m = Object.assign({ gun: 'stock', engine: 'stock', utility: 'stock' }, mods || {});
+
+  let maxHp = base.maxHp;
+  const armor = { front: base.armor.front, side: base.armor.side, rear: base.armor.rear };
+  let maxSpeed = base.maxSpeed;
+  let accel = base.accel;
+  let turnRate = base.turnRate;
+  let mass = base.mass;
+  let tipResist = base.tipResist;
+  let hover = !!base.hover;
+  let canStrafe = !!base.canStrafe;
+  let ramBonus = 1.0;
+
+  // Engine mods
+  if (m.engine === 'turbo') {
+    maxSpeed *= 1.14;
+    accel *= 1.18;
+    ramBonus = 1.65;
+  } else if (m.engine === 'gyro') {
+    turnRate *= 1.26;
+    tipResist *= 2.4;
+  } else if (m.engine === 'hover') {
+    hover = true;
+    canStrafe = true;
+    maxSpeed *= 1.06;
+    tipResist *= 2.6;
+  }
+
+  // Utility passive mod
+  if (m.utility === 'armor') {
+    maxHp += 22;
+    armor.front = Math.max(0.35, +(armor.front * 0.82).toFixed(2));
+    maxSpeed *= 0.94;
+    mass *= 1.15;
+  }
+
+  // Gun mods
+  const weapon = Object.assign({}, base.weapon);
+  if (m.gun === 'hydra') {
+    weapon.name = 'TWIN HYDRA';
+    weapon.count = 2;
+    weapon.parallel = 0.65;
+    weapon.damage = Math.max(8, Math.round(weapon.damage * 0.64));
+    weapon.cooldown = +(weapon.cooldown * 0.82).toFixed(2);
+    weapon.spread = 0.025;
+  } else if (m.gun === 'rail') {
+    weapon.name = 'RAIL LASER';
+    weapon.speed = 195;
+    weapon.gravity = 1.2;
+    weapon.bounces = 1;
+    weapon.color = 0x38bdf8;
+    weapon.radius = 0.26;
+    weapon.count = 1;
+    weapon.damage = Math.round(weapon.damage * 1.12);
+    weapon.cooldown = Math.max(0.45, +(weapon.cooldown * 1.08).toFixed(2));
+    weapon.ignoreFrontArmor = false;
+    weapon.homing = 0;
+  } else if (m.gun === 'mortar') {
+    weapon.name = 'ARC MORTAR';
+    weapon.speed = 86;
+    weapon.gravity = 24;
+    weapon.splashRadius = Math.max(11.5, weapon.splashRadius * 1.55);
+    weapon.knockback = Math.max(26, weapon.knockback * 1.4);
+    weapon.damage = Math.round(weapon.damage * 1.22);
+    weapon.cooldown = +(weapon.cooldown * 1.28).toFixed(2);
+    weapon.color = 0xf97316;
+    weapon.radius = 0.48;
+    weapon.count = 1;
+    weapon.homing = 0;
+  } else if (m.gun === 'siege') {
+    weapon.name = 'SIEGE ' + weapon.name;
+    weapon.damage = Math.round(weapon.damage * 1.35);
+    weapon.knockback = Math.round(weapon.knockback * 1.35);
+    weapon.splashRadius = +(weapon.splashRadius * 1.18).toFixed(1);
+    weapon.cooldown = +(weapon.cooldown * 1.25).toFixed(2);
+  }
+
+  return {
+    classId: base.id,
+    className: base.name,
+    role: base.role,
+    mods: m,
+    maxHp,
+    armor,
+    maxSpeed,
+    accel,
+    turnRate,
+    mass,
+    tipResist,
+    hover,
+    canStrafe,
+    ramBonus,
+    utilityType: m.utility || 'stock',
+    useRaptorGlb: !!base.useRaptorGlb && !hover,
+    weapon
+  };
+}
+
+// ---- Distinct 3D Tank Hull & Turret Builders (Zero-Dependency Procedural Meshes) ----
+function buildTankChassisMesh(atv, loadout) {
+  const cId = loadout.classId;
+  const pMat = new THREE.MeshStandardMaterial({ color: atv.hexColor, roughness: 0.34, metalness: 0.28 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.32 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.78 });
+  const treadMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.90, metalness: 0.15 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: cId === 'inferno' ? 0xff5500 : (cId === 'hornet' ? 0xf43f5e : 0x38bdf8) });
+  const headMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+  atv.brakeLightMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0x7f1d1d, emissiveIntensity: 0.6, roughness: 0.3 });
+
+  const root = atv.chassisPivot;
+  atv.wheels = [];
+
+  const addTreads = (xOff, w, h, len) => {
+    [-xOff, xOff].forEach((tx) => {
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(w, h, len), treadMat);
+      tread.position.set(tx, h * 0.52, 0);
+      tread.castShadow = true;
+      root.add(tread);
+      // Road wheels along tread side
+      for (let wz = -len * 0.36; wz <= len * 0.38; wz += len * 0.24) {
+        const p = new THREE.Group();
+        p.position.set(tx, h * 0.42, wz);
+        const rw = new THREE.Mesh(new THREE.CylinderGeometry(h * 0.38, h * 0.38, w + 0.06, 10), steelMat);
+        rw.rotation.z = Math.PI / 2;
+        p.add(rw);
+        root.add(p);
+        atv.wheels.push({ pivot: p, mesh: rw, isFront: false, radius: h * 0.38 });
+      }
+    });
+  };
+
+  if (cId === 'goliath') {
+    // Massive wide twin-tread Siege Behemoth
+    addTreads(1.22, 0.66, 0.78, 3.35);
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.72, 3.15), pMat);
+    hull.position.set(0, 0.86, 0); hull.castShadow = true; root.add(hull);
+    const glacis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.46, 0.85), darkMat);
+    glacis.position.set(0, 0.88, 1.48); glacis.rotation.x = 0.42; root.add(glacis);
+    const turret = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.62, 1.75), pMat);
+    turret.position.set(0, 1.52, -0.10); turret.castShadow = true; root.add(turret);
+    const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.24, 10), darkMat);
+    cupola.position.set(0.35, 1.92, -0.25); root.add(cupola);
+    // Heavy rear engine deck & exhausts
+    [-0.55, 0.55].forEach((ex) => {
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.9, 8), steelMat);
+      pipe.rotation.x = Math.PI / 2; pipe.position.set(ex, 1.15, -1.72); root.add(pipe);
+    });
+  } else if (cId === 'rhino') {
+    // Sloped Fortress Tank-Hunter with Bulldozer Front Ram
+    addTreads(1.06, 0.52, 0.68, 3.0);
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.74, 2.75), pMat);
+    hull.position.set(0, 0.82, -0.05); hull.castShadow = true; root.add(hull);
+    // Massive angled bulldozer shield on front
+    const wedge = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.92, 0.45), steelMat);
+    wedge.position.set(0, 0.76, 1.52); wedge.rotation.x = -0.35; wedge.castShadow = true; root.add(wedge);
+    const casemate = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.56, 1.65), pMat);
+    casemate.position.set(0, 1.40, 0.15); casemate.castShadow = true; root.add(casemate);
+    // Exposed glowing orange rear engine weak-spot!
+    const weakSpot = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.45, 0.25), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+    weakSpot.position.set(0, 0.85, -1.48); root.add(weakSpot);
+  } else if (cId === 'hovertank') {
+    // Sleek Levitating Anti-Grav Hovertank with Glowing Thrusters
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.44, 2.85), pMat);
+    hull.position.set(0, 0.92, 0); hull.castShadow = true; root.add(hull);
+    const nose = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.34, 0.95), pMat);
+    nose.position.set(0, 0.90, 1.55); nose.rotation.x = 0.22; root.add(nose);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.40, 1.35), darkMat);
+    canopy.position.set(0, 1.30, -0.05); root.add(canopy);
+    // 4 glowing cyan hover-turbine pods
+    [[-1.08, 0.65, 0.95], [1.08, 0.65, 0.95], [-1.12, 0.65, -0.95], [1.12, 0.65, -0.95]].forEach(([px, py, pz]) => {
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.34, 12), steelMat);
+      pod.position.set(px, py, pz); root.add(pod);
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.24, 0.12, 12), glowMat);
+      ring.position.set(px, py - 0.18, pz); root.add(ring);
+    });
+  } else if (cId === 'inferno') {
+    // Armored Flamethrower Tank with Twin Pressurized Rear Fuel Drums
+    addTreads(0.98, 0.46, 0.64, 2.75);
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.62, 2.55), pMat);
+    hull.position.set(0, 0.78, 0); hull.castShadow = true; root.add(hull);
+    const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.78, 0.48, 10), pMat);
+    turret.position.set(0, 1.32, 0.10); turret.castShadow = true; root.add(turret);
+    // Twin pressurized napalm tanks on rear deck
+    const tankMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.3, metalness: 0.45 });
+    [-0.45, 0.45].forEach((fx) => {
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.05, 10), tankMat);
+      drum.rotation.x = Math.PI / 2; drum.position.set(fx, 1.24, -0.92); root.add(drum);
+    });
+    const pilotLight = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), glowMat);
+    pilotLight.position.set(0, 1.22, 2.25); root.add(pilotLight);
+  } else if (cId === 'hornet') {
+    // Fast Wheeled Missile-Artillery Buggy with Angled 6-Tube Rocket Pod
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.48, 2.60), pMat);
+    hull.position.set(0, 0.78, 0); hull.castShadow = true; root.add(hull);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.44, 1.15), darkMat);
+    cab.position.set(0, 1.18, 0.32); root.add(cab);
+    // Angled missile launcher pod
+    const pod = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.52, 0.92), steelMat);
+    pod.position.set(0, 1.48, -0.42); pod.rotation.x = -0.18; pod.castShadow = true; root.add(pod);
+    [-0.36, 0, 0.36].forEach((rx) => {
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), glowMat);
+      tip.position.set(rx, 1.56, 0.08); root.add(tip);
+    });
+    // 4 chunky off-road tires
+    const wGeo = new THREE.CylinderGeometry(0.50, 0.50, 0.42, 12); wGeo.rotateZ(Math.PI / 2);
+    const wMat = new THREE.MeshStandardMaterial({ map: getTireTexture(), roughness: 0.88 });
+    [[-0.96, 0.50, 0.95], [0.96, 0.50, 0.95], [-0.98, 0.50, -0.95], [0.98, 0.50, -0.95]].forEach(([wx, wy, wz]) => {
+      const p = new THREE.Group(); p.position.set(wx, wy, wz);
+      const m = new THREE.Mesh(wGeo, wMat); m.castShadow = true; p.add(m);
+      root.add(p);
+      atv.wheels.push({ pivot: p, mesh: m, isFront: wz > 0, radius: 0.50 });
+    });
+  } else {
+    // M1A1 Abrams ("Thunder") — Iconic Modern Main Battle Tank
+    addTreads(1.04, 0.50, 0.66, 2.95);
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.56, 2.80), pMat);
+    hull.position.set(0, 0.78, 0); hull.castShadow = true; root.add(hull);
+    const frontSlope = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.36, 0.72), pMat);
+    frontSlope.position.set(0, 0.76, 1.48); frontSlope.rotation.x = 0.38; root.add(frontSlope);
+    const turret = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.48, 1.68), pMat);
+    turret.position.set(0, 1.32, -0.05); turret.castShadow = true; root.add(turret);
+    const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.16, 10), darkMat);
+    hatch.position.set(-0.28, 1.62, -0.18); root.add(hatch);
+    const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.15, 5), steelMat);
+    antenna.position.set(-0.52, 2.05, -0.68); root.add(antenna);
+  }
+
+  // Headlights & brake lights on all tank hulls
+  [-0.58, 0.58].forEach((lx) => {
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 0.08), headMat);
+    hl.position.set(lx, 0.96, 1.46); root.add(hl);
+    const bl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.08), atv.brakeLightMat);
+    bl.position.set(lx, 0.94, -1.44); root.add(bl);
+  });
+
+  // Reactive front armor plate visual if utility mod === 'armor'
+  if (loadout.mods && loadout.mods.utility === 'armor') {
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.42, 0.18), steelMat);
+    plate.position.set(0, 0.88, 1.62);
+    plate.rotation.x = -0.22;
+    root.add(plate);
+  }
+}
