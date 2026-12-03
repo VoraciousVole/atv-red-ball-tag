@@ -447,9 +447,27 @@ function sendJson(res, statusCode, data) {
   res.end(payload);
 }
 
+const STATIC_MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.hdr': 'application/octet-stream'
+};
+
 function createServer(options = {}) {
   const store = options.store || createRoomStore();
   const indexPath = options.indexPath || path.join(__dirname, 'public', 'index.html');
+  const publicDir = path.resolve(options.publicDir || path.dirname(indexPath));
   const indexHtml = fs.readFileSync(indexPath, 'utf8');
 
   const cleanupTimer = setInterval(() => store.pruneAll(), 15_000);
@@ -475,6 +493,30 @@ function createServer(options = {}) {
       });
       res.end(indexHtml);
       return;
+    }
+
+    if (req.method === 'GET' && !pathname.startsWith('/api/') && !pathname.startsWith('/wp-json/')) {
+      let decodedPath;
+      try {
+        decodedPath = decodeURIComponent(pathname);
+      } catch {
+        return sendJson(res, 400, { ok: false, error: 'Bad request path.' });
+      }
+      const relPath = decodedPath.replace(/^\/+/, '');
+      const fullPath = path.resolve(publicDir, relPath);
+      if (fullPath.startsWith(publicDir + path.sep) && fs.existsSync(fullPath)) {
+        const stat = fs.statSync(fullPath);
+        if (stat.isFile()) {
+          const ext = path.extname(fullPath).toLowerCase();
+          const contentType = STATIC_MIME_TYPES[ext] || 'application/octet-stream';
+          res.writeHead(200, {
+            'Content-Type': contentType,
+            'Cache-Control': 'no-cache'
+          });
+          fs.createReadStream(fullPath).pipe(res);
+          return;
+        }
+      }
     }
 
     const apiPrefix = pathname.startsWith('/api/atv-tag/v1/')

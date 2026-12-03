@@ -32,7 +32,7 @@ describe('ATV Red Ball Tag smoke tests', () => {
     return { status: res.status, data };
   }
 
-  it('has valid JavaScript syntax in server.js and all inline scripts in public/index.html', () => {
+  it('has valid JavaScript syntax in server.js, inline HTML scripts, and all public/js/*.js files', () => {
     const rootDir = path.join(__dirname, '..');
 
     // 1. Validate server.js syntax
@@ -43,11 +43,11 @@ describe('ATV Red Ball Tag smoke tests', () => {
 
     // 2. Validate every inline <script> block in public/index.html
     const html = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
-    const scriptRegex = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
+    const inlineRegex = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
     let match;
     let inlineCount = 0;
 
-    while ((match = scriptRegex.exec(html)) !== null) {
+    while ((match = inlineRegex.exec(html)) !== null) {
       const code = match[1];
       if (!code.trim()) continue;
       inlineCount += 1;
@@ -56,8 +56,29 @@ describe('ATV Red Ball Tag smoke tests', () => {
         new vm.Script(code, { filename: `public/index.html (inline script #${inlineCount})`, lineOffset });
       }, `public/index.html inline script #${inlineCount} contains a JavaScript syntax error`);
     }
+    assert.ok(inlineCount >= 1, `expected at least 1 inline script in public/index.html, found ${inlineCount}`);
 
-    assert.ok(inlineCount >= 2, `expected at least 2 inline scripts in public/index.html, found ${inlineCount}`);
+    // 3. Validate every local /js/*.js file individually and combined in load order
+    const srcRegex = /<script[^>]*\bsrc="(\/js\/[^"]+)"[^>]*><\/script>/gi;
+    const scriptPaths = [];
+    while ((match = srcRegex.exec(html)) !== null) {
+      scriptPaths.push(match[1]);
+    }
+    assert.ok(scriptPaths.length >= 7, `expected modular scripts in public/index.html, found ${scriptPaths.length}`);
+
+    const combinedChunks = [];
+    for (const relUrl of scriptPaths) {
+      const filePath = path.join(rootDir, 'public', relUrl.replace(/^\/+/, ''));
+      const src = fs.readFileSync(filePath, 'utf8');
+      assert.doesNotThrow(() => {
+        new vm.Script(src, { filename: `public${relUrl}` });
+      }, `public${relUrl} contains a JavaScript syntax error`);
+      combinedChunks.push(src);
+    }
+
+    assert.doesNotThrow(() => {
+      new vm.Script(combinedChunks.join('\n;\n'), { filename: 'public/js/* (combined global scope)' });
+    }, 'combined public/js/*.js files have a duplicate or conflicting top-level declaration');
   });
 
   it('serves healthy status at /healthz', async () => {
@@ -69,7 +90,7 @@ describe('ATV Red Ball Tag smoke tests', () => {
     assert.equal(typeof data.rooms, 'number');
   });
 
-  it('serves the 3D game HTML at / with local API config and all 4 arena maps', async () => {
+  it('serves the 3D game HTML, stylesheet, and modular JS assets safely', async () => {
     const res = await fetch(`${baseUrl}/`);
     assert.equal(res.status, 200);
     assert.match(res.headers.get('content-type') || '', /text\/html/);
@@ -80,6 +101,21 @@ describe('ATV Red Ball Tag smoke tests', () => {
     for (const mapId of ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin']) {
       assert.ok(html.includes(mapId), `expected map ${mapId} in HTML`);
     }
+
+    const cssRes = await fetch(`${baseUrl}/styles.css`);
+    assert.equal(cssRes.status, 200);
+    assert.match(cssRes.headers.get('content-type') || '', /text\/css/);
+
+    const srcRegex = /<script[^>]*\bsrc="(\/js\/[^"]+)"[^>]*><\/script>/gi;
+    let match;
+    while ((match = srcRegex.exec(html)) !== null) {
+      const jsRes = await fetch(`${baseUrl}${match[1]}`);
+      assert.equal(jsRes.status, 200, `expected 200 for ${match[1]}`);
+      assert.match(jsRes.headers.get('content-type') || '', /javascript/);
+    }
+
+    const traversalRes = await fetch(`${baseUrl}/%2e%2e/server.js`);
+    assert.equal(traversalRes.status, 404);
   });
 
   it('runs a complete multiplayer room, WebRTC signaling, match sync, and host migration lifecycle', async () => {

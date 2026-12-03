@@ -1,0 +1,670 @@
+'use strict';
+
+// WebRTC + HTTP room sync, match lifecycle, scene init, animation loop, and lobby UI
+
+async function apiPost(path, body) {
+  const res = await fetch(WP_CFG.restUrl + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-WP-Nonce': WP_CFG.nonce || '' },
+    body: JSON.stringify(body)
+  });
+  return res.json();
+}
+
+function closeAllPeers() {
+  Object.values(mp.peers).forEach((p) => { try { p.pc.close(); } catch (e) {} });
+  mp.peers = {}; mp.usingP2P = false;
+}
+
+function ensurePeer(peerId, initiator) {
+  if (mp.peers[peerId]) return mp.peers[peerId];
+  const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+  const entry = { pc, dc: null, open: false };
+  mp.peers[peerId] = entry;
+
+  const wireDC = (dc) => {
+    entry.dc = dc;
+    dc.onopen = () => { entry.open = true; mp.usingP2P = true; };
+    dc.onclose = () => { entry.open = false; mp.usingP2P = Object.values(mp.peers).some((p) => p.open); };
+    dc.onmessage = (ev) => {
+      try { handleP2PMessage(peerId, JSON.parse(ev.data)); } catch (e) {}
+    };
+  };
+
+  pc.onicecandidate = (ev) => {
+    if (ev.candidate) mp.rtcOutQueue.push({ to: peerId, type: 'ice', data: ev.candidate });
+  };
+  pc.ondatachannel = (ev) => wireDC(ev.channel);
+
+  if (initiator) {
+    wireDC(pc.createDataChannel('atv', { ordered: false, maxRetransmits: 0 }));
+    pc.createOffer().then((offer) => pc.setLocalDescription(offer)).then(() => {
+      mp.rtcOutQueue.push({ to: peerId, type: 'offer', data: pc.localDescription });
+    }).catch(() => {});
+  }
+  return entry;
+}
+
+async function handleRtcSignals(list) {
+  for (const sig of list) {
+    if (!sig || !sig.from) continue;
+    const entry = ensurePeer(sig.from, false);
+    try {
+      if (sig.type === 'offer') {
+        await entry.pc.setRemoteDescription(new RTCSessionDescription(sig.data));
+        const ans = await entry.pc.createAnswer();
+        await entry.pc.setLocalDescription(ans);
+        mp.rtcOutQueue.push({ to: sig.from, type: 'answer', data: entry.pc.localDescription });
+      } else if (sig.type === 'answer') {
+        if (entry.pc.signalingState === 'have-local-offer') {
+          await entry.pc.setRemoteDescription(new RTCSessionDescription(sig.data));
+        }
+      } else if (sig.type === 'ice' && sig.data) {
+        await entry.pc.addIceCandidate(new RTCIceCandidate(sig.data));
+      }
+    } catch (e) {}
+  }
+}
+
+function processGuestClaim(fromId, kind) {
+  if (!mp.isHost || !matchActive) return;
+  const guest = atvs.find((x) => x.id === fromId);
+  if (!guest) return;
+  if (kind === 'drop') {
+    if (ballCarrier && ballCarrier.id === fromId) {
+      dropBallFromCarrier(ballCarrier, true);
+      sendP2PTick();
+    }
+    return;
+  }
+  if (guest.tipped) return;
+  const maxLagDist = (mp.peers[fromId] && mp.peers[fromId].open) ? 16 : 26;
+  if (kind === 'pickup') {
+    if (!ballCarrier && redBall.pickupCooldown <= 0) {
+      if (Math.hypot(guest.pos.x - redBall.pos.x, guest.pos.z - redBall.pos.z) < maxLagDist) {
+        assignBallCarrier(guest, false);
+        sendP2PTick();
+      }
+    }
+  } else if (kind === 'steal') {
+    if (ballCarrier && ballCarrier !== guest && stealImmunityTimer <= 0) {
+      if (guest.pos.distanceTo(ballCarrier.pos) < maxLagDist) {
+        assignBallCarrier(guest, true);
+        sendP2PTick();
+      }
+    }
+  }
+}
+
+function sendCaptureClaim(kind) {
+  if (!mp.active || mp.isHost || !matchActive) return;
+  const now = performance.now();
+  if (kind !== 'drop' && now - mp.lastClaimAt < 180) return;
+  mp.lastClaimAt = now;
+  mp.pendingClaim = { kind, ts: Date.now() };
+  const hostPeer = mp.peers[mp.hostId];
+  if (hostPeer && hostPeer.open && hostPeer.dc) {
+    try { hostPeer.dc.send(JSON.stringify({ t: 'claim', kind })); } catch (e) {}
+  } else {
+    syncRoomOnce();
+  }
+}
+
+function handleP2PMessage(fromId, msg) {
+  if (!matchActive) return;
+  if (mp.isHost && msg.t === 'self') {
+    const a = atvs.find((x) => x.id === fromId);
+    if (a && a.isRemote) a.applyNetSnapshot(msg.d);
+  } else if (mp.isHost && msg.t === 'claim') {
+    processGuestClaim(fromId, msg.kind);
+  } else if (!mp.isHost && msg.t === 'world') {
+    applyHostSnapshot(msg.d);
+  }
+}
+
+function buildHostSnapshot() {
+  const holdTimes = {};
+  const bots = [];
+  const players = {};
+  atvs.forEach((a) => {
+    holdTimes[a.id] = Number(a.holdTime.toFixed(2));
+    const snap = { id: a.id, name: a.name, color: a.color, x: +a.pos.x.toFixed(2), y: +a.pos.y.toFixed(2), z: +a.pos.z.toFixed(2), vx: +a.vel.x.toFixed(2), vy: +a.vel.y.toFixed(2), vz: +a.vel.z.toFixed(2), heading: +a.heading.toFixed(3), speed: +a.speed.toFixed(2), tipped: a.tipped, holdTime: +a.holdTime.toFixed(2) };
+    if (a.id.startsWith('bot_')) bots.push(snap);
+    else players[a.id] = snap;
+  });
+  return {
+    ball: { x: +redBall.pos.x.toFixed(2), y: +redBall.pos.y.toFixed(2), z: +redBall.pos.z.toFixed(2), vx: +redBall.vel.x.toFixed(2), vy: +redBall.vel.y.toFixed(2), vz: +redBall.vel.z.toFixed(2) },
+    carrierId: ballCarrier ? ballCarrier.id : null,
+    immunity: +stealImmunityTimer.toFixed(2),
+    timeRemaining: +timeRemaining.toFixed(2),
+    bots,
+    players,
+    holdTimes
+  };
+}
+
+function applyHostSnapshot(s) {
+  if (!s) return;
+  if (typeof s.timeRemaining === 'number') timeRemaining = s.timeRemaining;
+  if (typeof s.immunity === 'number') stealImmunityTimer = s.immunity;
+  const prevCarrier = ballCarrier;
+  ballCarrier = s.carrierId ? (atvs.find((a) => a.id === s.carrierId) || null) : null;
+  if (ballCarrier && ballCarrier === playerATV && prevCarrier !== playerATV) {
+    if (prevCarrier) sound.playSteal(); else sound.playPickup();
+  }
+  // Only apply remote ball coordinates when loose; carried ball locks cleanly to carrier ATV
+  if (!ballCarrier && s.ball) {
+    redBall.pos.lerp(new THREE.Vector3(s.ball.x, s.ball.y, s.ball.z), 0.72);
+    redBall.vel.set(s.ball.vx || 0, s.ball.vy || 0, s.ball.vz || 0);
+  }
+  if (Array.isArray(s.bots)) {
+    s.bots.forEach((b) => {
+      let a = atvs.find((x) => x.id === b.id);
+      if (!a) {
+        a = new ATV({ id: b.id, name: b.name, color: b.color, hexColor: parseInt(b.color.replace('#', ''), 16), isPlayer: false, isRemote: true, startX: b.x, startZ: b.z });
+        atvs.push(a);
+      }
+      a.applyNetSnapshot(b);
+      if (typeof b.holdTime === 'number') a.holdTime = b.holdTime;
+    });
+  }
+  if (s.players) {
+    Object.values(s.players).forEach((p) => {
+      const a = atvs.find((x) => x.id === p.id);
+      if (a) {
+        if (a.isRemote) a.applyNetSnapshot(p);
+        if (typeof p.holdTime === 'number') a.holdTime = p.holdTime;
+      }
+    });
+  }
+  if (s.holdTimes) {
+    Object.entries(s.holdTimes).forEach(([pid, ht]) => {
+      const a = atvs.find((x) => x.id === pid);
+      if (a) a.holdTime = ht;
+    });
+  }
+  if ((s.matchEnded || (typeof s.timeRemaining === 'number' && s.timeRemaining <= 0)) && matchActive) {
+    timeRemaining = 0;
+    updateHUD();
+    endMatch();
+  }
+}
+
+function sendP2PTick() {
+  if (!mp.active || !matchActive) return;
+  if (mp.isHost) {
+    const payload = JSON.stringify({ t: 'world', d: buildHostSnapshot() });
+    Object.values(mp.peers).forEach((p) => { if (p.open && p.dc) try { p.dc.send(payload); } catch (e) {} });
+  } else if (playerATV) {
+    const hostPeer = mp.peers[mp.hostId];
+    if (hostPeer && hostPeer.open && hostPeer.dc) {
+      const d = { x: +playerATV.pos.x.toFixed(2), y: +playerATV.pos.y.toFixed(2), z: +playerATV.pos.z.toFixed(2), vx: +playerATV.vel.x.toFixed(2), vy: +playerATV.vel.y.toFixed(2), vz: +playerATV.vel.z.toFixed(2), heading: +playerATV.heading.toFixed(3), speed: +playerATV.speed.toFixed(2), tipped: playerATV.tipped };
+      try { hostPeer.dc.send(JSON.stringify({ t: 'self', d })); } catch (e) {}
+    }
+  }
+}
+
+async function syncRoomOnce() {
+  if (!mp.active || !mp.roomCode) return;
+  const body = { roomCode: mp.roomCode, playerId: mp.playerId, name: config.playerName };
+  if (mp.rtcOutQueue.length) { body.rtcOut = mp.rtcOutQueue.splice(0, 20); }
+  if (mp.isHost && !matchActive) {
+    body.settings = { duration: config.durationMinutes, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
+  }
+  if (matchActive && playerATV) {
+    body.self = { x: playerATV.pos.x, y: playerATV.pos.y, z: playerATV.pos.z, vx: playerATV.vel.x, vy: playerATV.vel.y, vz: playerATV.vel.z, heading: playerATV.heading, speed: playerATV.speed, tipped: playerATV.tipped };
+    if (mp.isHost) body.hostState = buildHostSnapshot();
+    else if (mp.pendingClaim) { body.claim = mp.pendingClaim; mp.pendingClaim = null; }
+  }
+  try {
+    const data = await apiPost('/room/sync', body);
+    if (!data || !data.ok) return;
+    mp.hostId = data.hostId;
+    mp.isHost = (data.hostId === mp.playerId);
+    mp.players = data.players || [];
+    if (data.rtcIn && data.rtcIn.length) handleRtcSignals(data.rtcIn);
+    if (mp.isHost && Array.isArray(data.claimsIn) && data.claimsIn.length) {
+      data.claimsIn.forEach((c) => processGuestClaim(c.from, c.kind));
+    }
+
+    if (!mp.isHost && mp.hostId && !mp.peers[mp.hostId]) {
+      ensurePeer(mp.hostId, true);
+    }
+
+    if (data.settings && !mp.isHost) {
+      config.durationMinutes = data.settings.duration || 5;
+      config.botCount = data.settings.botCount ?? 2;
+      config.difficulty = data.settings.difficulty || 'medium';
+      if (data.settings.map && data.settings.map !== currentMapId) {
+        loadMap(data.settings.map);
+        syncMapPills(data.settings.map);
+      }
+    }
+
+    renderMpRoster();
+
+    if (data.status === 'playing' && !matchActive) {
+      launchMultiplayerArena(data.settings || {});
+    } else if (matchActive && data.status === 'playing') {
+      mp.players.forEach((p) => {
+        if (p.id === mp.playerId) return;
+        const peerOpen = mp.peers[p.id] && mp.peers[p.id].open;
+        if (peerOpen) return;
+        let a = atvs.find((x) => x.id === p.id);
+        if (!a) {
+          a = new ATV({ id: p.id, name: p.name, color: p.color, hexColor: parseInt(p.color.replace('#', ''), 16), isPlayer: false, isRemote: true, startX: p.x || 0, startZ: p.z || 72 });
+          atvs.push(a);
+        }
+        a.applyNetSnapshot(p);
+        if (!mp.isHost && typeof p.holdTime === 'number') a.holdTime = p.holdTime;
+      });
+      const hostPeerOpen = mp.peers[mp.hostId] && mp.peers[mp.hostId].open;
+      if (!mp.isHost && !hostPeerOpen && data.state) applyHostSnapshot(data.state);
+    } else if (matchActive && data.status !== 'playing' && !mp.isHost) {
+      mp.players.forEach((p) => {
+        const a = atvs.find((x) => x.id === p.id);
+        if (a && typeof p.holdTime === 'number') a.holdTime = p.holdTime;
+      });
+      if (data.state) applyHostSnapshot(data.state);
+      if (matchActive) {
+        timeRemaining = 0;
+        updateHUD();
+        endMatch();
+      }
+    }
+  } catch (e) {}
+}
+
+function startSyncLoops() {
+  stopSyncLoops();
+  mp.syncTimer = setInterval(syncRoomOnce, mp.usingP2P ? 450 : 120);
+  mp.p2pTimer = setInterval(sendP2PTick, 33);
+}
+
+function stopSyncLoops() {
+  if (mp.syncTimer) { clearInterval(mp.syncTimer); mp.syncTimer = null; }
+  if (mp.p2pTimer) { clearInterval(mp.p2pTimer); mp.p2pTimer = null; }
+}
+
+function renderMpRoster() {
+  const rEl = document.getElementById('mp-roster');
+  rEl.innerHTML = mp.players.map((p) => `
+    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/80 border border-white/10">
+      <span class="w-2 h-2 rounded-full" style="background:${p.color}"></span>
+      <span class="font-semibold text-white">${p.name}</span>
+      ${p.id === mp.hostId ? '<span class="text-[9px] font-arcade text-sky-300">HOST</span>' : ''}
+    </span>`).join('');
+  document.getElementById('mp-role-badge').textContent = mp.isHost ? 'HOST' : 'GUEST';
+  document.getElementById('mp-wait-note').classList.toggle('hidden', mp.isHost);
+  const sb = document.getElementById('start-match-btn');
+  if (config.mode === 'mp' && mp.active) {
+    sb.disabled = !mp.isHost;
+    sb.style.opacity = mp.isHost ? '1' : '0.45';
+    sb.textContent = mp.isHost ? 'START MULTIPLAYER MATCH' : 'WAITING FOR HOST...';
+  }
+}
+
+function clearATVs() {
+  atvs.forEach((a) => scene.remove(a.group));
+  atvs.length = 0; playerATV = null; ballCarrier = null;
+}
+
+function startSoloMatch() {
+  sound.init(); clearATVs();
+  config.playerName = document.getElementById('player-name-input').value.trim() || 'Player 1';
+  if (currentMapId !== config.map) loadMap(config.map);
+  timeRemaining = config.durationMinutes * 60; stealImmunityTimer = 0;
+  document.getElementById('hud-diff-tag').textContent = DIFFICULTY_CONFIG[config.difficulty].label;
+  const total = 1 + config.botCount;
+  for (let i = 0; i < total; i++) {
+    const ang = (i / total) * Math.PI * 2, sx = Math.sin(ang) * 72, sz = Math.cos(ang) * 72;
+    if (i === 0) {
+      playerATV = new ATV({ id: 'solo_player', name: config.playerName, color: '#38bdf8', hexColor: 0x0284c7, isPlayer: true, isRemote: false, startX: sx, startZ: sz });
+      atvs.push(playerATV);
+    } else {
+      const prof = BOT_PROFILES[(i - 1) % BOT_PROFILES.length];
+      atvs.push(new ATV({ id: 'bot_' + i, name: prof.name, color: prof.color, hexColor: prof.hex, isPlayer: false, isRemote: false, startX: sx, startZ: sz }));
+    }
+  }
+  redBall.pos.set(0, getTerrainHeight(0, 0) + 24, 0); redBall.vel.set((Math.random() - 0.5) * 6, 0, (Math.random() - 0.5) * 6); redBall.pickupCooldown = 0.5;
+  matchActive = true;
+  document.getElementById('setup-overlay').classList.add('hidden');
+  document.getElementById('gameover-overlay').classList.add('hidden');
+  document.getElementById('hud-layer').classList.remove('hidden');
+  window.focus();
+}
+
+function launchMultiplayerArena(settings) {
+  sound.init(); clearATVs();
+  const mapToUse = settings.map || config.map || 'pine_valley';
+  if (currentMapId !== mapToUse) loadMap(mapToUse);
+  timeRemaining = (settings.duration || config.durationMinutes) * 60;
+  stealImmunityTimer = 0;
+  document.getElementById('hud-diff-tag').textContent = DIFFICULTY_CONFIG[settings.difficulty || config.difficulty].label;
+
+  const roster = [...mp.players];
+  if (!roster.some((p) => p.id === mp.playerId)) {
+    roster.push({ id: mp.playerId, name: config.playerName, color: '#38bdf8' });
+  }
+  const botCount = mp.isHost ? (settings.botCount ?? config.botCount) : 0;
+  const total = roster.length + botCount;
+  roster.forEach((p, idx) => {
+    const ang = (idx / Math.max(1, total)) * Math.PI * 2, sx = Math.sin(ang) * 72, sz = Math.cos(ang) * 72;
+    const isMe = (p.id === mp.playerId);
+    const atv = new ATV({ id: p.id, name: p.name, color: p.color || '#38bdf8', hexColor: parseInt((p.color || '#38bdf8').replace('#', ''), 16), isPlayer: isMe, isRemote: !isMe, startX: sx, startZ: sz });
+    atvs.push(atv);
+    if (isMe) playerATV = atv;
+  });
+  for (let b = 0; b < botCount; b++) {
+    const idx = roster.length + b, ang = (idx / total) * Math.PI * 2, prof = BOT_PROFILES[b % BOT_PROFILES.length];
+    atvs.push(new ATV({ id: 'bot_' + b, name: prof.name, color: prof.color, hexColor: prof.hex, isPlayer: false, isRemote: false, startX: Math.sin(ang) * 72, startZ: Math.cos(ang) * 72 }));
+  }
+  redBall.pos.set(0, getTerrainHeight(0, 0) + 24, 0); redBall.vel.set(0, 0, 0); redBall.pickupCooldown = 0.5;
+  matchActive = true;
+  document.getElementById('setup-overlay').classList.add('hidden');
+  document.getElementById('gameover-overlay').classList.add('hidden');
+  document.getElementById('hud-layer').classList.remove('hidden');
+  window.focus();
+}
+
+function endMatch() {
+  if (!matchActive) return;
+  matchActive = false;
+  sound.updateEngine(0, false); sound.playFanfare();
+  if (mp.active && mp.isHost) {
+    const hs = buildHostSnapshot(); hs.timeRemaining = 0; hs.matchEnded = true;
+    const endPayload = JSON.stringify({ t: 'world', d: hs });
+    Object.values(mp.peers).forEach((p) => { if (p.open && p.dc) try { p.dc.send(endPayload); } catch (e) {} });
+    apiPost('/room/sync', { roomCode: mp.roomCode, playerId: mp.playerId, hostState: hs }).catch(() => {});
+  }
+  const sorted = [...atvs].sort((a, b) => b.holdTime - a.holdTime);
+  const w = sorted[0] || { name: 'Nobody', holdTime: 0 };
+  document.getElementById('winner-headline').textContent = `${w.name.toUpperCase()} WINS!`;
+  document.getElementById('winner-subtext').textContent = `Controlled the giant red ball for ${formatSec(w.holdTime)}`;
+  document.getElementById('final-standings-list').innerHTML = sorted.map((a, i) => `
+    <div class="flex items-center justify-between px-3 py-2 rounded-xl ${i === 0 ? 'bg-amber-500/20 border border-amber-400/50' : 'bg-slate-900/75 border border-white/10'}">
+      <div class="flex items-center gap-2"><span class="font-arcade font-bold w-6">${i === 0 ? '🏆' : '#' + (i + 1)}</span><span class="w-3 h-3 rounded-full" style="background:${a.color}"></span><span class="font-bold text-sm ${a.isPlayer ? 'text-sky-300' : 'text-white'}">${a.name}</span></div>
+      <span class="font-arcade font-bold">${formatSec(a.holdTime)}</span>
+    </div>`).join('');
+  document.getElementById('gameover-overlay').classList.remove('hidden');
+}
+
+function initScene() {
+  const canvas = document.getElementById('game-canvas');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.5, 1350);
+  camera.position.set(0, 42, 85);
+  hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x3f6212, 0.78);
+  scene.add(hemiLight);
+  sunLight = new THREE.DirectionalLight(0xfffbeb, 0.95);
+  sunLight.position.set(110, 165, 85); sunLight.castShadow = true;
+  sunLight.shadow.mapSize.width = 2048; sunLight.shadow.mapSize.height = 2048;
+  sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 650;
+  const d = 260; sunLight.shadow.camera.left = -d; sunLight.shadow.camera.right = d; sunLight.shadow.camera.top = d; sunLight.shadow.camera.bottom = -d;
+  scene.add(sunLight);
+
+  applyGraphicsQuality(graphicsQuality, false);
+  initParticlePool();
+  redBall = createRedBall();
+  loadMap('pine_valley');
+  clock = new THREE.Clock();
+
+  const onResize = () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  };
+  window.addEventListener('resize', onResize);
+  document.addEventListener('fullscreenchange', () => { setTimeout(onResize, 60); updateFsLabels(); });
+  document.addEventListener('webkitfullscreenchange', () => { setTimeout(onResize, 60); updateFsLabels(); });
+}
+
+function updateCamera(dt) {
+  if (!matchActive || !playerATV) {
+    menuOrbitAngle += dt * 0.16;
+    camera.position.set(Math.cos(menuOrbitAngle) * 115, 46, Math.sin(menuOrbitAngle) * 115);
+    camera.lookAt(0, 6, 0);
+    return;
+  }
+  const carrying = (ballCarrier === playerATV);
+  const back = carrying ? 12.6 : 11.2, hOff = carrying ? 6.2 : 5.1;
+  const dx = playerATV.pos.x - Math.sin(playerATV.heading) * back, dz = playerATV.pos.z - Math.cos(playerATV.heading) * back;
+  const dy = Math.max(getTerrainHeight(dx, dz) + 2.5, playerATV.pos.y + hOff);
+  camera.position.lerp(new THREE.Vector3(dx, dy, dz), Math.min(1, dt * 8.5));
+  camera.lookAt(playerATV.pos.x + Math.sin(playerATV.heading) * 8.5, playerATV.pos.y + (carrying ? 2.5 : 2.2), playerATV.pos.z + Math.cos(playerATV.heading) * 8.5);
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, clock.getDelta());
+  gfxElapsedTime += dt;
+  if (matchActive) {
+    if (!mp.active || mp.isHost) timeRemaining -= dt;
+    if (timeRemaining <= 0) { timeRemaining = 0; updateHUD(); endMatch(); }
+    else {
+      for (let i = 0; i < atvs.length; i++) atvs[i].update(dt);
+      updateBallAndCollisions(dt);
+      updateParticles(dt);
+      updateHUD();
+      renderMinimap();
+      if (playerATV) sound.updateEngine(playerATV.speed / 44, true);
+    }
+  } else {
+    updateBallAndCollisions(dt);
+  }
+  if (waterShaderMats.length > 0) {
+    for (let i = 0; i < waterShaderMats.length; i++) waterShaderMats[i].uniforms.uTime.value = gfxElapsedTime;
+  }
+  if (weatherSystem) {
+    const pos = weatherSystem.positions, spd = weatherSystem.speeds, span = weatherSystem.span;
+    const count = spd.length;
+    for (let i = 0; i < count; i++) {
+      const idx = i * 3;
+      if (weatherSystem.isSnow) {
+        pos[idx] += Math.sin(gfxElapsedTime * 0.8 + i) * dt * 1.4;
+        pos[idx + 1] -= dt * 4.2 * spd[i];
+        pos[idx + 2] += Math.cos(gfxElapsedTime * 0.6 + i) * dt * 1.0;
+        if (pos[idx + 1] < 1) pos[idx + 1] = 56;
+      } else if (weatherSystem.isDust) {
+        pos[idx] += dt * 7.5 * spd[i];
+        pos[idx + 1] += Math.sin(gfxElapsedTime * 1.1 + i) * dt * 0.6;
+        if (pos[idx] > span) pos[idx] = -span;
+        if (pos[idx + 1] < 1) pos[idx + 1] = 35;
+      } else {
+        pos[idx] += Math.sin(gfxElapsedTime * 0.5 + i) * dt * 0.8;
+        pos[idx + 1] += Math.cos(gfxElapsedTime * 0.7 + i * 0.5) * dt * 0.45;
+        if (pos[idx + 1] < 2) pos[idx + 1] = 32;
+      }
+    }
+    weatherSystem.points.geometry.attributes.position.needsUpdate = true;
+  }
+  if (currentMapId === 'desert_dunes' && cachedCreekWaterTex) {
+    cachedCreekWaterTex.offset.x = (cachedCreekWaterTex.offset.x + dt * 0.025) % 1;
+    cachedCreekWaterTex.offset.y = (cachedCreekWaterTex.offset.y + dt * 0.015) % 1;
+  }
+  if (currentMapId === 'timber_creek' && cachedCreekWaterTex) {
+    cachedCreekWaterTex.offset.x = (cachedCreekWaterTex.offset.x + dt * 0.09) % 1;
+    cachedCreekWaterTex.offset.y = (cachedCreekWaterTex.offset.y + dt * 0.025) % 1;
+  }
+  if (currentMapId === 'timber_creek' || currentMapId === 'frozen_basin') {
+    for (let i = 0; i < cabinSmokePuffs.length; i++) {
+      const sp = cabinSmokePuffs[i];
+      sp.phase = (sp.phase + dt * 0.22) % 1;
+      const t = sp.phase;
+      sp.mesh.position.set(sp.bx + t * 2.8 + Math.sin(t * 6.28) * 0.4, sp.by + t * 7.5, sp.bz - t * 1.4);
+      sp.mesh.scale.setScalar(0.65 + t * 1.85);
+      sp.mat.opacity = Math.sin(t * Math.PI) * 0.38;
+    }
+  }
+  updateCamera(dt);
+  renderer.render(scene, camera);
+}
+
+function toggleFullscreen() {
+  const el = document.documentElement;
+  const isFs = document.fullscreenElement || document.webkitFullscreenElement;
+  if (!isFs) {
+    if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  } else {
+    if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  }
+}
+function updateFsLabels() {
+  const isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
+  const lbl = isFs ? '✕ Exit Full' : '⛶ Fullscreen';
+  document.getElementById('lobby-fs-btn').textContent = lbl;
+  document.getElementById('hud-fs-btn').textContent = lbl;
+}
+function syncMapPills(mapId) {
+  document.querySelectorAll('#map-group .select-pill').forEach((b) => b.classList.toggle('active', b.dataset.map === mapId));
+}
+
+function setupUI() {
+  document.getElementById('lobby-fs-btn').addEventListener('click', toggleFullscreen);
+  document.getElementById('hud-fs-btn').addEventListener('click', toggleFullscreen);
+
+  syncGraphicsPills(graphicsQuality);
+  document.querySelectorAll('#graphics-group .select-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyGraphicsQuality(btn.dataset.gfx, true);
+    });
+  });
+
+  document.getElementById('tab-solo').addEventListener('click', () => {
+    config.mode = 'solo';
+    document.getElementById('tab-solo').classList.add('active');
+    document.getElementById('tab-mp').classList.remove('active');
+    document.getElementById('mp-panel').classList.add('hidden');
+    const sb = document.getElementById('start-match-btn'); sb.disabled = false; sb.style.opacity = '1'; sb.textContent = 'START SOLO MATCH';
+  });
+  document.getElementById('tab-mp').addEventListener('click', () => {
+    config.mode = 'mp';
+    document.getElementById('tab-mp').classList.add('active');
+    document.getElementById('tab-solo').classList.remove('active');
+    document.getElementById('mp-panel').classList.remove('hidden');
+    const sb = document.getElementById('start-match-btn');
+    if (!mp.active) { sb.disabled = true; sb.style.opacity = '0.45'; sb.textContent = 'CREATE OR JOIN A ROOM FIRST'; }
+    else renderMpRoster();
+  });
+
+  document.querySelectorAll('#map-group .select-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (mp.active && !mp.isHost) return;
+      syncMapPills(btn.dataset.map);
+      loadMap(btn.dataset.map);
+    });
+  });
+  document.querySelectorAll('#duration-group .select-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (mp.active && !mp.isHost) return;
+      document.querySelectorAll('#duration-group .select-pill').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active'); config.durationMinutes = parseInt(btn.dataset.mins, 10);
+    });
+  });
+  document.querySelectorAll('#difficulty-group .select-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (mp.active && !mp.isHost) return;
+      document.querySelectorAll('#difficulty-group .select-pill').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active'); config.difficulty = btn.dataset.diff;
+    });
+  });
+  document.querySelectorAll('#bot-count-group .select-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (mp.active && !mp.isHost) return;
+      document.querySelectorAll('#bot-count-group .select-pill').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active'); config.botCount = parseInt(btn.dataset.bots, 10);
+      document.getElementById('bot-count-readout').textContent = config.botCount === 0 ? 'NO BOTS' : `${config.botCount} ${config.botCount === 1 ? 'BOT' : 'BOTS'}`;
+    });
+  });
+
+  const showMpErr = (msg) => { const e = document.getElementById('mp-error'); e.textContent = msg; e.classList.toggle('hidden', !msg); };
+
+  document.getElementById('mp-create-btn').addEventListener('click', async () => {
+    showMpErr(''); config.playerName = document.getElementById('player-name-input').value.trim() || 'Host';
+    try {
+      const d = await apiPost('/room/create', { playerId: mp.playerId, name: config.playerName, duration: config.durationMinutes, botCount: config.botCount, difficulty: config.difficulty, map: config.map });
+      if (!d.ok) { showMpErr(d.error || 'Could not create room.'); return; }
+      mp.active = true; mp.roomCode = d.roomCode; mp.hostId = d.hostId; mp.isHost = true; mp.players = d.players;
+      document.getElementById('mp-room-code-display').textContent = d.roomCode;
+      document.getElementById('mp-join-create').classList.add('hidden');
+      document.getElementById('mp-room-active').classList.remove('hidden');
+      renderMpRoster(); startSyncLoops();
+    } catch (err) { showMpErr('Network error creating room.'); }
+  });
+
+  document.getElementById('mp-join-btn').addEventListener('click', async () => {
+    showMpErr(''); config.playerName = document.getElementById('player-name-input').value.trim() || 'Rider';
+    const code = document.getElementById('mp-code-input').value.trim().toUpperCase();
+    if (code.length !== 4) { showMpErr('Enter a 4-character room code.'); return; }
+    try {
+      const d = await apiPost('/room/join', { roomCode: code, playerId: mp.playerId, name: config.playerName });
+      if (!d.ok) { showMpErr(d.error || 'Room not found.'); return; }
+      mp.active = true; mp.roomCode = d.roomCode; mp.hostId = d.hostId; mp.isHost = (d.hostId === mp.playerId); mp.players = d.players;
+      document.getElementById('mp-room-code-display').textContent = d.roomCode;
+      document.getElementById('mp-join-create').classList.add('hidden');
+      document.getElementById('mp-room-active').classList.remove('hidden');
+      if (d.settings && d.settings.map) { loadMap(d.settings.map); syncMapPills(d.settings.map); }
+      renderMpRoster(); startSyncLoops();
+    } catch (err) { showMpErr('Network error joining room.'); }
+  });
+
+  document.getElementById('mp-leave-btn').addEventListener('click', async () => {
+    if (mp.roomCode) apiPost('/room/leave', { roomCode: mp.roomCode, playerId: mp.playerId }).catch(() => {});
+    mp.active = false; mp.roomCode = ''; mp.isHost = false; stopSyncLoops(); closeAllPeers();
+    document.getElementById('mp-room-active').classList.add('hidden');
+    document.getElementById('mp-join-create').classList.remove('hidden');
+    const sb = document.getElementById('start-match-btn'); sb.disabled = true; sb.style.opacity = '0.45'; sb.textContent = 'CREATE OR JOIN A ROOM FIRST';
+  });
+
+  document.getElementById('start-match-btn').addEventListener('click', async () => {
+    if (config.mode === 'solo') { startSoloMatch(); return; }
+    if (!mp.active || !mp.isHost) return;
+    const settings = { duration: config.durationMinutes, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
+    try {
+      const d = await apiPost('/room/start', { roomCode: mp.roomCode, playerId: mp.playerId, settings });
+      if (d.ok) { mp.players = d.players || mp.players; launchMultiplayerArena(d.settings || settings); }
+    } catch (e) {}
+  });
+
+  document.getElementById('play-again-btn').addEventListener('click', () => {
+    document.getElementById('gameover-overlay').classList.add('hidden');
+    document.getElementById('hud-layer').classList.add('hidden');
+    document.getElementById('setup-overlay').classList.remove('hidden');
+  });
+  document.getElementById('quit-btn').addEventListener('click', () => {
+    matchActive = false; sound.updateEngine(0, false);
+    document.getElementById('hud-layer').classList.add('hidden');
+    document.getElementById('setup-overlay').classList.remove('hidden');
+  });
+  document.getElementById('reset-atv-btn').addEventListener('click', () => {
+    if (matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); }
+  });
+  document.getElementById('mute-btn').addEventListener('click', () => {
+    sound.init(); sound.setMuted(!sound.muted);
+    document.getElementById('mute-btn').textContent = sound.muted ? '🔇' : '🔊';
+  });
+
+  window.addEventListener('keydown', (e) => {
+    keys[e.code] = true;
+    if (e.code === 'KeyR' && matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); }
+    if (e.code === 'Space' && matchActive) e.preventDefault();
+  });
+  window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+  const bindT = (id, k) => {
+    const el = document.getElementById(id); if (!el) return;
+    el.addEventListener('touchstart', (e) => { e.preventDefault(); touchInput[k] = true; });
+    el.addEventListener('touchend', (e) => { e.preventDefault(); touchInput[k] = false; });
+    el.addEventListener('mousedown', () => { touchInput[k] = true; });
+    el.addEventListener('mouseup', () => { touchInput[k] = false; });
+  };
+  bindT('touch-left', 'left'); bindT('touch-right', 'right'); bindT('touch-gas', 'gas');
+  const flp = document.getElementById('touch-recover');
+  if (flp) flp.addEventListener('click', () => { if (matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); } });
+}
+
+window.onload = function () { initScene(); setupUI(); animate(); };

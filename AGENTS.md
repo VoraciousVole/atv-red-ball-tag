@@ -27,9 +27,17 @@ Multiple family members edit this game with Antigravity. Follow these rules on *
 
 ## Repo Map
 
-- `public/index.html` — Entire Three.js 3D game client (4 maps: `pine_valley`, `timber_creek`, `desert_dunes`, `frozen_basin`; ATV physics & tip-over stability; AI bots; HUD; minimap; Web Audio; WebRTC + HTTP multiplayer).
-- `server.js` — Zero-dependency Node HTTP server serving `public/index.html`, `/healthz`, and `/api/atv-tag/v1/room/*`.
-- `test/smoke.test.js` — Automated syntax checks and multiplayer API smoke tests (`npm test`).
+- `public/index.html` — Slim HTML shell (HUD, Lobby, Game Over overlay) loading `styles.css` and `public/js/*.js`.
+- `public/styles.css` — UI styling and animations.
+- `public/js/core.js` — Config, `LOW`/`MED`/`HIGH` graphics presets, audio engine, shared state, terrain height math, and graphics-lab builders (PBR bump map, water shader, instanced foliage, weather, tire tracks).
+- `public/js/map-pine-valley.js` — Pine Valley arena (textures, sky, forest, 4-way ramps).
+- `public/js/map-timber-creek.js` — Timber Creek arena (creek, bridges, log cabin, woodland).
+- `public/js/map-desert-dunes.js` — Desert Dunes arena (mega-dunes, oasis, mesas, palms, cacti).
+- `public/js/map-frozen-basin.js` — Frozen Basin arena (snow, ice lake, igloos, Santa's Workshop).
+- `public/js/gameplay.js` — World loader, red ball, particle pool, `ATV` physics/AI, ball tag collisions, minimap, and HUD.
+- `public/js/multiplayer-and-main.js` — WebRTC + HTTP room sync, match lifecycle, Three.js scene init, animation loop, and lobby UI wiring.
+- `server.js` — Zero-dependency Node HTTP server serving `public/*`, `/healthz`, and `/api/atv-tag/v1/room/*`.
+- `test/smoke.test.js` — Automated syntax checks (server + all client modules) and multiplayer API smoke tests (`npm test`).
 - `render.yaml` — Render Blueprint (`autoDeploy: true` on `main`).
 - `.github/workflows/ci.yml` — GitHub Actions CI running `npm test` on pushes and PRs.
 

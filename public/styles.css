@@ -1,0 +1,13 @@
+* { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b131e; font-family: 'Inter', sans-serif; }
+.font-arcade { font-family: 'Chakra Petch', sans-serif; }
+#game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; }
+.glass-panel { background: rgba(11, 19, 32, 0.80); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 12px 34px rgba(0,0,0,0.45); }
+.select-pill { transition: all 0.14s ease; cursor: pointer; }
+.select-pill:hover { border-color: rgba(56,189,248,0.65); background: rgba(30,41,59,0.92); }
+.select-pill.active { background: linear-gradient(135deg,#0284c7,#2563eb); border-color: #7dd3fc; color: #fff; box-shadow: 0 0 14px rgba(14,165,233,0.45); }
+.arcade-btn { background: linear-gradient(135deg,#ef4444 0%,#dc2626 55%,#b91c1c 100%); box-shadow: 0 5px 0 #7f1d1d, 0 12px 26px rgba(239,68,68,0.45); transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease; cursor: pointer; }
+.arcade-btn:hover { filter: brightness(1.08); }
+.arcade-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #7f1d1d; }
+@keyframes pulseRed { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.55); } 50% { box-shadow: 0 0 0 8px rgba(239,68,68,0); } }
+.danger-pulse { animation: pulseRed 0.75s infinite; }
