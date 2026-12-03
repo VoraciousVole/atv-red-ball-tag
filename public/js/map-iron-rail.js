@@ -530,7 +530,7 @@ function updateIronRailTrain(dt) {
   const roofY = IRON_RAIL_Y + 5.6;
   for (let aIdx = 0; aIdx < atvs.length; aIdx++) {
     const atv = atvs[aIdx];
-    if (atv.isRemote) continue;
+    if (atv.isRemote || !atv.alive || atv.respawnTimer > 0) continue;
     if (atv.pos.y > roofY) continue; // Jumping cleanly OVER the train!
 
     for (let cIdx = 0; cIdx < ironRailTrain.cars.length; cIdx++) {
@@ -546,7 +546,7 @@ function updateIronRailTrain(dt) {
       const halfL = car.length * 0.5 + 1.2;
 
       if (Math.abs(lx) < halfW && Math.abs(lz) < halfL) {
-        // Knock ATV outward from track & tip over
+        // Knock vehicle outward from track, tip over, and deal train hazard damage
         const pushSign = lx >= 0 ? 1 : -1;
         const outX = Math.cos(car.heading) * pushSign;
         const outZ = -Math.sin(car.heading) * pushSign;
@@ -557,6 +557,9 @@ function updateIronRailTrain(dt) {
         atv.vel.y = Math.max(atv.vel.y, 13.5);
         atv.grounded = false;
         if (!atv.tipped) atv.triggerTipOver(pushSign);
+        if (typeof applyVehicleDamage === 'function') {
+          applyVehicleDamage(atv, 35, null, outX, outZ, 0);
+        }
         break;
       }
     }

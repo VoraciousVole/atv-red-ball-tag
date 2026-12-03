@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>ATV Red Ball Tag 3D</title>
+  <title>Thunder Tanks 3D — WDL Arena</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
@@ -15,10 +15,17 @@
 
   <!-- IN-GAME HUD -->
   <div id="hud-layer" class="fixed inset-0 pointer-events-none z-10 hidden">
+    <!-- Subtle Forward Cannon Aiming Reticle -->
+    <div class="fixed left-1/2 top-[43%] -translate-x-1/2 -translate-y-1/2 pointer-events-none opacity-65">
+      <div class="w-8 h-8 rounded-full border-2 border-amber-300/80 flex items-center justify-center shadow-[0_0_8px_rgba(251,191,36,0.45)]">
+        <div class="w-1.5 h-1.5 rounded-full bg-red-400"></div>
+      </div>
+    </div>
+
     <!-- Top-Left Leaderboard (minimizable via HUD toggle) -->
-    <div id="hud-leaderboard-card" class="fixed top-2.5 left-2.5 glass-panel rounded-2xl p-2 w-44 sm:w-56">
+    <div id="hud-leaderboard-card" class="fixed top-2.5 left-2.5 glass-panel rounded-2xl p-2 w-48 sm:w-60">
       <div class="flex items-center justify-between border-b border-white/10 pb-1 mb-1 gap-1">
-        <span class="font-arcade text-[10px] sm:text-[11px] uppercase tracking-widest text-sky-300 font-bold">Ball Hold Time</span>
+        <span class="font-arcade text-[10px] sm:text-[11px] uppercase tracking-widest text-amber-300 font-bold">Combat Standings</span>
         <div class="flex items-center gap-1">
           <span id="hud-net-badge" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">⚡ P2P</span>
           <span id="hud-diff-tag" class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/10 text-slate-300">MED</span>
@@ -27,7 +34,7 @@
       <div id="leaderboard-list" class="space-y-1 text-xs"></div>
     </div>
 
-    <!-- Top-Center Timer & Status (always visible, compact) -->
+    <!-- Top-Center Timer, Status, Shield & Kill Feed -->
     <div class="fixed top-2.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1">
       <div class="glass-panel rounded-2xl px-3.5 py-1.5 flex items-center gap-2.5">
         <div class="text-center">
@@ -35,20 +42,21 @@
           <div id="hud-timer" class="font-arcade text-xl sm:text-2xl font-bold tracking-wider text-white leading-tight">05:00</div>
         </div>
         <div class="h-6 w-px bg-white/15"></div>
-        <div id="status-banner" class="font-arcade text-xs sm:text-sm font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 whitespace-nowrap">
-          BALL IS LOOSE!
+        <div id="status-banner" class="font-arcade text-xs sm:text-sm font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 whitespace-nowrap">
+          4 TANKS ALIVE
         </div>
       </div>
       <div id="immunity-wrap" class="hidden glass-panel rounded-full px-3 py-0.5 flex items-center gap-2 border border-cyan-400/50">
-        <span class="font-arcade text-[10px] font-bold uppercase text-cyan-300">Steal Shield</span>
+        <span id="immunity-label" class="font-arcade text-[10px] font-bold uppercase text-cyan-300">Spawn Shield</span>
         <div class="w-20 h-1.5 bg-slate-800 rounded-full overflow-hidden">
           <div id="immunity-bar" class="h-full bg-gradient-to-r from-cyan-400 to-sky-300" style="width:100%;"></div>
         </div>
-        <span id="immunity-text" class="font-arcade text-[11px] font-bold text-white">1.5s</span>
+        <span id="immunity-text" class="font-arcade text-[11px] font-bold text-white">2.5s</span>
       </div>
       <div id="tipped-banner" class="hidden rounded-xl px-3.5 py-1 bg-red-600/90 border border-red-300 font-arcade text-xs font-bold uppercase tracking-wider text-white shadow-lg">
         WIPED OUT! Press [R] to Recover
       </div>
+      <div id="kill-feed" class="mt-0.5 flex flex-col items-center gap-1"></div>
     </div>
 
     <!-- Top-Right Collapsible HUD Drawer -->
@@ -65,37 +73,54 @@
       </div>
     </div>
 
-    <div id="hud-speed-card" class="fixed bottom-3 left-3 glass-panel rounded-2xl p-2 sm:p-3 w-44 sm:w-64">
-      <div class="flex items-baseline justify-between mb-1">
+    <!-- Bottom-Left Combat Dashboard (HP, Lives, Weapon, Reload, Speed) -->
+    <div id="hud-speed-card" class="fixed bottom-3 left-3 glass-panel rounded-2xl p-2.5 sm:p-3 w-56 sm:w-72">
+      <!-- Health & Lives -->
+      <div class="flex items-center justify-between mb-1">
+        <div class="flex items-center gap-2">
+          <span id="hud-lives-text" class="font-arcade text-sm font-bold text-rose-400 tracking-wider">♥♥♥</span>
+          <span id="hud-kills-text" class="font-arcade text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">0 KILLS</span>
+        </div>
+        <span id="hud-hp-text" class="font-arcade text-xs font-bold text-emerald-300">100/100</span>
+      </div>
+      <div class="w-full h-2.5 bg-slate-900/90 rounded-full overflow-hidden border border-white/15 mb-2">
+        <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-emerald-500 to-green-400" style="width:100%;"></div>
+      </div>
+
+      <!-- Weapon & Reload -->
+      <div class="flex items-center justify-between mb-1">
+        <span id="hud-weapon-name" class="font-arcade text-xs font-bold uppercase text-amber-200">CANNON</span>
+        <span id="hud-weapon-ammo" class="font-arcade text-xs font-bold text-white">∞</span>
+      </div>
+      <div class="w-full h-1.5 bg-slate-900/90 rounded-full overflow-hidden border border-white/10 mb-2">
+        <div id="hud-reload-bar" class="h-full bg-gradient-to-r from-amber-500 to-yellow-300" style="width:100%;"></div>
+      </div>
+
+      <!-- Speed & Terrain Badges -->
+      <div class="flex items-baseline justify-between">
         <div>
-          <span id="hud-speed" class="font-arcade text-2xl sm:text-3xl font-bold text-white">0</span>
-          <span class="text-xs font-bold text-slate-400 ml-1">MPH</span>
+          <span id="hud-speed" class="font-arcade text-xl sm:text-2xl font-bold text-white">0</span>
+          <span class="text-[11px] font-bold text-slate-400 ml-1">MPH</span>
         </div>
         <div class="flex items-center gap-1">
-          <span id="hud-water-badge" class="hidden font-arcade text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/50 text-cyan-200">IN CREEK</span>
-          <span id="hud-ice-badge" class="hidden font-arcade text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-sky-400/25 border border-sky-200/60 text-sky-100">ON ICE</span>
-          <span id="hud-drift-badge" class="hidden font-arcade text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-orange-500/25 border border-orange-400/50 text-orange-300">DRIFTING</span>
+          <span id="hud-water-badge" class="hidden font-arcade text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/50 text-cyan-200">WATER</span>
+          <span id="hud-ice-badge" class="hidden font-arcade text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-400/25 border border-sky-200/60 text-sky-100">ICE</span>
+          <span id="hud-drift-badge" class="hidden font-arcade text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-orange-500/25 border border-orange-400/50 text-orange-300">DRIFT</span>
         </div>
       </div>
-      <div>
-        <div class="flex justify-between text-[10px] font-arcade uppercase tracking-wider mb-1">
-          <span class="text-slate-400">Stability</span>
-          <span id="stability-label" class="text-emerald-400 font-bold">STABLE</span>
-        </div>
-        <div id="stability-track" class="w-full h-2 bg-slate-900/90 rounded-full overflow-hidden border border-white/10">
-          <div id="stability-bar" class="h-full bg-gradient-to-r from-emerald-400 via-amber-400 to-red-500" style="width:10%;"></div>
-        </div>
+      <div class="hidden sm:block mt-1 text-[10px] text-slate-400 font-semibold">
+        WASD Drive • <span class="text-amber-300">SPACE / Click</span> Fire • SHIFT Drift • R Flip
       </div>
     </div>
 
     <div id="minimap-container" class="fixed bottom-3 right-3 glass-panel rounded-full p-2 flex flex-col items-center">
-      <div class="relative w-[124px] h-[124px] sm:w-[156px] sm:h-[156px] rounded-full overflow-hidden border-2 border-sky-400/40 bg-slate-950/90">
+      <div class="relative w-[124px] h-[124px] sm:w-[156px] sm:h-[156px] rounded-full overflow-hidden border-2 border-amber-400/40 bg-slate-950/90">
         <canvas id="minimap-canvas" width="160" height="160" class="w-full h-full block"></canvas>
       </div>
       <div id="radar-size-label" class="mt-1 font-arcade text-[10px] uppercase tracking-widest text-slate-400">500m Radar</div>
     </div>
 
-    <!-- DUAL-THUMB MOBILE CONTROLS (Left: Steer, Right: Gas / Rev / Drift / Flip) -->
+    <!-- DUAL-THUMB MOBILE CONTROLS (Left: Steer, Right: FIRE / Gas / Rev / Drift / Flip) -->
     <div id="touch-controls-left" class="touch-controls fixed bottom-3 left-3 items-center gap-2.5 pointer-events-auto z-20">
       <button id="touch-left" type="button" class="touch-btn glass-panel w-[72px] h-[68px] rounded-2xl border-2 border-white/20 font-arcade font-bold text-2xl text-white flex items-center justify-center">◀</button>
       <button id="touch-right" type="button" class="touch-btn glass-panel w-[72px] h-[68px] rounded-2xl border-2 border-white/20 font-arcade font-bold text-2xl text-white flex items-center justify-center">▶</button>
@@ -103,8 +128,9 @@
 
     <div id="touch-controls-right" class="touch-controls fixed bottom-3 right-3 flex-col items-end gap-2 pointer-events-auto z-20">
       <div class="flex items-center gap-2">
-        <button id="touch-recover" type="button" class="touch-btn rounded-xl px-3.5 h-10 bg-amber-600/80 border border-amber-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">FLIP</button>
-        <button id="touch-drift" type="button" class="touch-btn rounded-xl px-4 h-10 bg-orange-600/80 border border-orange-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">DRIFT</button>
+        <button id="touch-recover" type="button" class="touch-btn rounded-xl px-3 h-10 bg-amber-600/80 border border-amber-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">FLIP</button>
+        <button id="touch-drift" type="button" class="touch-btn rounded-xl px-3.5 h-10 bg-orange-600/80 border border-orange-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">DRIFT</button>
+        <button id="touch-fire" type="button" class="touch-btn rounded-xl px-5 h-12 bg-red-600/90 border-2 border-amber-300/80 font-arcade font-bold text-sm uppercase text-white shadow-lg">🔥 FIRE</button>
       </div>
       <div class="flex items-center gap-2">
         <button id="touch-brake" type="button" class="touch-btn w-[68px] h-[68px] rounded-2xl bg-rose-700/80 border-2 border-rose-300/60 font-arcade font-bold text-sm uppercase text-white shadow-lg flex items-center justify-center">REV</button>
@@ -121,12 +147,12 @@
 
     <div class="glass-panel rounded-3xl max-w-xl w-full p-5 sm:p-6 border border-white/20 my-auto">
       <div class="text-center">
-        <div class="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-red-500/20 border border-red-400/40 text-red-300 font-arcade text-[11px] font-bold uppercase tracking-widest mb-1.5">
+        <div class="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-arcade text-[11px] font-bold uppercase tracking-widest mb-1.5">
           <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
-          Multiplayer Edition
+          WDL Arena Prototype • Multiplayer
         </div>
         <h1 class="font-arcade text-3xl sm:text-4xl font-bold italic tracking-tight text-white">
-          ATV <span class="text-red-500">RED BALL</span> TAG
+          THUNDER <span class="text-amber-400">TANKS</span> 3D
         </h1>
       </div>
 
@@ -136,8 +162,8 @@
       </div>
 
       <div class="mt-3">
-        <label class="block font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Rider Name</label>
-        <input id="player-name-input" type="text" maxlength="14" value="Player 1" class="w-full rounded-xl bg-slate-900/85 border border-white/15 focus:border-sky-400 focus:outline-none px-3 py-2 text-sm font-semibold text-white" />
+        <label class="block font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Commander Name</label>
+        <input id="player-name-input" type="text" maxlength="14" value="Player 1" class="w-full rounded-xl bg-slate-900/85 border border-white/15 focus:border-amber-400 focus:outline-none px-3 py-2 text-sm font-semibold text-white" />
       </div>
 
       <div id="mp-panel" class="hidden mt-3 rounded-2xl bg-slate-900/75 border border-sky-400/25 p-3">
@@ -169,9 +195,9 @@
 
       <div id="match-settings-block">
         <div class="mt-3">
-          <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Arena Map</div>
+          <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Battle Arena</div>
           <div id="map-group" class="grid grid-cols-2 gap-2">
-            <button type="button" data-map="pine_valley" class="select-pill active rounded-xl py-1.5 px-2.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-slate-200">
+            <button type="button" data-map="pine_valley" class="select-pill rounded-xl py-1.5 px-2.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-slate-200">
               PINE VALLEY <span class="block font-sans text-[10px] font-normal opacity-75">Rolling Hills &amp; 4-Way Ramps</span>
             </button>
             <button type="button" data-map="timber_creek" class="select-pill rounded-xl py-1.5 px-2.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-slate-200">
@@ -183,25 +209,32 @@
             <button type="button" data-map="frozen_basin" class="select-pill rounded-xl py-1.5 px-2.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-slate-200">
               FROZEN BASIN <span class="block font-sans text-[10px] font-normal opacity-75">Snowy Hills &amp; Slippery Ice</span>
             </button>
-            <button type="button" data-map="iron_rail" class="select-pill col-span-2 rounded-xl py-1.5 px-2.5 border border-amber-400/35 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-amber-200">
-              IRON RAIL CANYON <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 align-middle">NEW • MOVING TRAIN</span>
-              <span class="block font-sans text-[10px] font-normal opacity-80 text-slate-300">Sunset Canyon, Live Freight Train &amp; Over-Track Stunt Ramps</span>
+            <button type="button" data-map="iron_rail" class="select-pill active col-span-2 rounded-xl py-1.5 px-2.5 border border-amber-400/35 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-amber-200">
+              IRON RAIL CANYON <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 align-middle">HERO ARENA • MOVING TRAIN</span>
+              <span class="block font-sans text-[10px] font-normal opacity-80 text-slate-300">Sunset Canyon, Live Freight Train, Explosive Barrels &amp; Powerups</span>
             </button>
           </div>
         </div>
 
-        <div class="mt-3 grid grid-cols-2 gap-3">
+        <div class="mt-3 grid grid-cols-3 gap-2">
           <div>
             <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Duration</div>
-            <div id="duration-group" class="grid grid-cols-4 gap-1">
-              <button type="button" data-mins="1" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">1M</button>
+            <div id="duration-group" class="grid grid-cols-3 gap-1">
+              <button type="button" data-mins="3" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">3M</button>
               <button type="button" data-mins="5" class="select-pill active rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">5M</button>
               <button type="button" data-mins="10" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">10M</button>
-              <button type="button" data-mins="15" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">15M</button>
             </div>
           </div>
           <div>
-            <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Bot Difficulty</div>
+            <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Lives</div>
+            <div id="lives-group" class="grid grid-cols-3 gap-1">
+              <button type="button" data-lives="3" class="select-pill active rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">3♥</button>
+              <button type="button" data-lives="5" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">5♥</button>
+              <button type="button" data-lives="7" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">7♥</button>
+            </div>
+          </div>
+          <div>
+            <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Bot AI</div>
             <div id="difficulty-group" class="grid grid-cols-3 gap-1">
               <button type="button" data-diff="easy" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">EASY</button>
               <button type="button" data-diff="medium" class="select-pill active rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">MED</button>
@@ -212,7 +245,7 @@
 
         <div class="mt-3">
           <div class="flex justify-between font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">
-            <span>AI Fill Bots</span>
+            <span>AI Combat Bots</span>
             <span id="bot-count-readout" class="text-sky-300 font-bold">3 BOTS</span>
           </div>
           <div id="bot-count-group" class="grid grid-cols-7 gap-1">
@@ -240,7 +273,7 @@
       </div>
 
       <button id="start-match-btn" type="button" class="arcade-btn mt-4 w-full rounded-2xl py-3 font-arcade text-xl font-bold uppercase tracking-wider text-white">
-        START SOLO MATCH
+        START BATTLE
       </button>
     </div>
   </div>
@@ -248,7 +281,7 @@
   <!-- END OF MATCH OVERLAY -->
   <div id="gameover-overlay" class="fixed inset-0 z-30 hidden flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
     <div class="glass-panel rounded-3xl max-w-lg w-full p-6 border border-white/20 text-center">
-      <div class="inline-block px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-arcade text-xs font-bold uppercase tracking-widest">Time Expired</div>
+      <div id="gameover-reason" class="inline-block px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-arcade text-xs font-bold uppercase tracking-widest">Last Tank Standing</div>
       <h2 id="winner-headline" class="font-arcade text-3xl font-bold italic uppercase text-white mt-2">PLAYER 1 WINS!</h2>
       <p id="winner-subtext" class="text-slate-300 text-xs mt-1"></p>
       <div id="final-standings-list" class="mt-4 space-y-1.5 text-left"></div>
@@ -257,7 +290,7 @@
   </div>
 
   <script>
-    window.ATV_TAG_WP_CONFIG = {"restUrl":"/api/atv-tag/v1","nonce":"","version":"1.4.8"};
+    window.ATV_TAG_WP_CONFIG = {"restUrl":"/api/atv-tag/v1","nonce":"","version":"2.0.0-wdl"};
   </script>
   <script src="/js/core.js"></script>
   <script src="/js/map-pine-valley.js"></script>
@@ -266,6 +299,7 @@
   <script src="/js/map-frozen-basin.js"></script>
   <script src="/js/map-iron-rail.js"></script>
   <script src="/js/gameplay.js"></script>
+  <script src="/js/combat.js"></script>
   <script src="/js/multiplayer-and-main.js"></script>
 </body>
 </html>

@@ -66,33 +66,41 @@ async function handleRtcSignals(list) {
   }
 }
 
+function sendFireEvent(weaponType) {
+  if (!mp.active || !matchActive) return;
+  const payload = JSON.stringify({ t: 'fire', from: mp.playerId, w: weaponType || 'standard' });
+  if (mp.isHost) {
+    Object.values(mp.peers).forEach((p) => { if (p.open && p.dc) try { p.dc.send(payload); } catch (e) {} });
+  } else {
+    const hostPeer = mp.peers[mp.hostId];
+    if (hostPeer && hostPeer.open && hostPeer.dc) {
+      try { hostPeer.dc.send(payload); } catch (e) {}
+    } else {
+      mp.pendingClaim = { kind: 'fire:' + (weaponType || 'standard'), ts: Date.now() };
+      syncRoomOnce();
+    }
+  }
+}
+
 function processGuestClaim(fromId, kind) {
   if (!mp.isHost || !matchActive) return;
   const guest = atvs.find((x) => x.id === fromId);
   if (!guest) return;
+  if (typeof kind === 'string' && kind.startsWith('fire:')) {
+    const wType = kind.slice(5) || 'standard';
+    if (typeof fireVehicleWeapon === 'function') fireVehicleWeapon(guest, true, wType);
+    const payload = JSON.stringify({ t: 'fire', from: fromId, w: wType });
+    Object.entries(mp.peers).forEach(([pid, p]) => {
+      if (pid !== fromId && p.open && p.dc) try { p.dc.send(payload); } catch (e) {}
+    });
+    return;
+  }
   if (kind === 'drop') {
     if (ballCarrier && ballCarrier.id === fromId) {
       dropBallFromCarrier(ballCarrier, true);
       sendP2PTick();
     }
     return;
-  }
-  if (guest.tipped) return;
-  const maxLagDist = (mp.peers[fromId] && mp.peers[fromId].open) ? 16 : 26;
-  if (kind === 'pickup') {
-    if (!ballCarrier && redBall.pickupCooldown <= 0) {
-      if (Math.hypot(guest.pos.x - redBall.pos.x, guest.pos.z - redBall.pos.z) < maxLagDist) {
-        assignBallCarrier(guest, false);
-        sendP2PTick();
-      }
-    }
-  } else if (kind === 'steal') {
-    if (ballCarrier && ballCarrier !== guest && stealImmunityTimer <= 0) {
-      if (guest.pos.distanceTo(ballCarrier.pos) < maxLagDist) {
-        assignBallCarrier(guest, true);
-        sendP2PTick();
-      }
-    }
   }
 }
 
@@ -117,6 +125,18 @@ function handleP2PMessage(fromId, msg) {
     if (a && a.isRemote) a.applyNetSnapshot(msg.d);
   } else if (mp.isHost && msg.t === 'claim') {
     processGuestClaim(fromId, msg.kind);
+  } else if (msg.t === 'fire') {
+    const shooterId = msg.from || fromId;
+    const shooter = atvs.find((x) => x.id === shooterId);
+    if (shooter && shooter !== playerATV && typeof fireVehicleWeapon === 'function') {
+      fireVehicleWeapon(shooter, true, msg.w || 'standard');
+    }
+    if (mp.isHost) {
+      const fwd = JSON.stringify({ t: 'fire', from: shooterId, w: msg.w || 'standard' });
+      Object.entries(mp.peers).forEach(([pid, p]) => {
+        if (pid !== fromId && p.open && p.dc) try { p.dc.send(fwd); } catch (e) {}
+      });
+    }
   } else if (!mp.isHost && msg.t === 'world') {
     applyHostSnapshot(msg.d);
   }
@@ -127,15 +147,23 @@ function buildHostSnapshot() {
   const bots = [];
   const players = {};
   atvs.forEach((a) => {
-    holdTimes[a.id] = Number(a.holdTime.toFixed(2));
-    const snap = { id: a.id, name: a.name, color: a.color, x: +a.pos.x.toFixed(2), y: +a.pos.y.toFixed(2), z: +a.pos.z.toFixed(2), vx: +a.vel.x.toFixed(2), vy: +a.vel.y.toFixed(2), vz: +a.vel.z.toFixed(2), heading: +a.heading.toFixed(3), speed: +a.speed.toFixed(2), tipped: a.tipped, holdTime: +a.holdTime.toFixed(2) };
+    holdTimes[a.id] = Number(a.kills || 0);
+    const snap = {
+      id: a.id, name: a.name, color: a.color,
+      x: +a.pos.x.toFixed(2), y: +a.pos.y.toFixed(2), z: +a.pos.z.toFixed(2),
+      vx: +a.vel.x.toFixed(2), vy: +a.vel.y.toFixed(2), vz: +a.vel.z.toFixed(2),
+      heading: +a.heading.toFixed(3), speed: +a.speed.toFixed(2), tipped: a.tipped,
+      hp: Math.round(a.hp), lives: a.lives, kills: a.kills, alive: a.alive,
+      respawnTimer: +a.respawnTimer.toFixed(2),
+      spawnShieldTimer: +a.spawnShieldTimer.toFixed(2),
+      shieldBoostTimer: +a.shieldBoostTimer.toFixed(2),
+      weaponType: a.weaponType || 'standard',
+      weaponAmmo: a.weaponAmmo || 0
+    };
     if (a.id.startsWith('bot_')) bots.push(snap);
     else players[a.id] = snap;
   });
   return {
-    ball: { x: +redBall.pos.x.toFixed(2), y: +redBall.pos.y.toFixed(2), z: +redBall.pos.z.toFixed(2), vx: +redBall.vel.x.toFixed(2), vy: +redBall.vel.y.toFixed(2), vz: +redBall.vel.z.toFixed(2) },
-    carrierId: ballCarrier ? ballCarrier.id : null,
-    immunity: +stealImmunityTimer.toFixed(2),
     timeRemaining: +timeRemaining.toFixed(2),
     bots,
     players,
@@ -146,17 +174,6 @@ function buildHostSnapshot() {
 function applyHostSnapshot(s) {
   if (!s) return;
   if (typeof s.timeRemaining === 'number') timeRemaining = s.timeRemaining;
-  if (typeof s.immunity === 'number') stealImmunityTimer = s.immunity;
-  const prevCarrier = ballCarrier;
-  ballCarrier = s.carrierId ? (atvs.find((a) => a.id === s.carrierId) || null) : null;
-  if (ballCarrier && ballCarrier === playerATV && prevCarrier !== playerATV) {
-    if (prevCarrier) sound.playSteal(); else sound.playPickup();
-  }
-  // Only apply remote ball coordinates when loose; carried ball locks cleanly to carrier ATV
-  if (!ballCarrier && s.ball) {
-    redBall.pos.lerp(new THREE.Vector3(s.ball.x, s.ball.y, s.ball.z), 0.72);
-    redBall.vel.set(s.ball.vx || 0, s.ball.vy || 0, s.ball.vz || 0);
-  }
   if (Array.isArray(s.bots)) {
     s.bots.forEach((b) => {
       let a = atvs.find((x) => x.id === b.id);
@@ -165,22 +182,29 @@ function applyHostSnapshot(s) {
         atvs.push(a);
       }
       a.applyNetSnapshot(b);
-      if (typeof b.holdTime === 'number') a.holdTime = b.holdTime;
     });
   }
   if (s.players) {
     Object.values(s.players).forEach((p) => {
       const a = atvs.find((x) => x.id === p.id);
       if (a) {
-        if (a.isRemote) a.applyNetSnapshot(p);
-        if (typeof p.holdTime === 'number') a.holdTime = p.holdTime;
+        if (a.isRemote) {
+          a.applyNetSnapshot(p);
+        } else {
+          // Authoritative combat stats for local guest player
+          if (typeof p.hp === 'number') a.hp = p.hp;
+          if (typeof p.lives === 'number') a.lives = p.lives;
+          if (typeof p.kills === 'number') a.kills = p.kills;
+          if (typeof p.alive === 'boolean') a.alive = p.alive;
+          if (typeof p.respawnTimer === 'number') a.respawnTimer = p.respawnTimer;
+          if (typeof p.spawnShieldTimer === 'number') a.spawnShieldTimer = p.spawnShieldTimer;
+          if (typeof p.shieldBoostTimer === 'number') a.shieldBoostTimer = p.shieldBoostTimer;
+          if (typeof p.weaponType === 'string') a.weaponType = p.weaponType;
+          if (typeof p.weaponAmmo === 'number') a.weaponAmmo = p.weaponAmmo;
+          a.group.visible = a.alive && a.respawnTimer <= 0;
+          if (typeof updateHealthBarSprite === 'function') updateHealthBarSprite(a);
+        }
       }
-    });
-  }
-  if (s.holdTimes) {
-    Object.entries(s.holdTimes).forEach(([pid, ht]) => {
-      const a = atvs.find((x) => x.id === pid);
-      if (a) a.holdTime = ht;
     });
   }
   if ((s.matchEnded || (typeof s.timeRemaining === 'number' && s.timeRemaining <= 0)) && matchActive) {
@@ -209,7 +233,7 @@ async function syncRoomOnce() {
   const body = { roomCode: mp.roomCode, playerId: mp.playerId, name: config.playerName };
   if (mp.rtcOutQueue.length) { body.rtcOut = mp.rtcOutQueue.splice(0, 20); }
   if (mp.isHost && !matchActive) {
-    body.settings = { duration: config.durationMinutes, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
+    body.settings = { duration: config.durationMinutes, lives: config.lives, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
   }
   if (matchActive && playerATV) {
     body.self = { x: playerATV.pos.x, y: playerATV.pos.y, z: playerATV.pos.z, vx: playerATV.vel.x, vy: playerATV.vel.y, vz: playerATV.vel.z, heading: playerATV.heading, speed: playerATV.speed, tipped: playerATV.tipped };
@@ -233,6 +257,7 @@ async function syncRoomOnce() {
 
     if (data.settings && !mp.isHost) {
       config.durationMinutes = data.settings.duration || 5;
+      config.lives = data.settings.lives || 3;
       config.botCount = data.settings.botCount ?? 2;
       config.difficulty = data.settings.difficulty || 'medium';
       if (data.settings.map && data.settings.map !== currentMapId) {
@@ -311,6 +336,7 @@ function clearATVs() {
 
 function startSoloMatch() {
   sound.init(); clearATVs();
+  if (typeof clearCombatEntities === 'function') clearCombatEntities();
   config.playerName = document.getElementById('player-name-input').value.trim() || 'Player 1';
   if (currentMapId !== config.map) loadMap(config.map);
   timeRemaining = config.durationMinutes * 60; stealImmunityTimer = 0;
@@ -326,7 +352,9 @@ function startSoloMatch() {
       atvs.push(new ATV({ id: 'bot_' + i, name: prof.name, color: prof.color, hexColor: prof.hex, isPlayer: false, isRemote: false, startX: sx, startZ: sz }));
     }
   }
-  redBall.pos.set(0, getTerrainHeight(0, 0) + 24, 0); redBall.vel.set((Math.random() - 0.5) * 6, 0, (Math.random() - 0.5) * 6); redBall.pickupCooldown = 0.5;
+  if (redBall) { redBall.group.visible = false; redBall.shadow.visible = false; }
+  if (typeof spawnArenaPickups === 'function') spawnArenaPickups();
+  if (typeof spawnArenaBarrels === 'function') spawnArenaBarrels();
   matchActive = true;
   document.getElementById('setup-overlay').classList.add('hidden');
   document.getElementById('gameover-overlay').classList.add('hidden');
@@ -336,9 +364,11 @@ function startSoloMatch() {
 
 function launchMultiplayerArena(settings) {
   sound.init(); clearATVs();
-  const mapToUse = settings.map || config.map || 'pine_valley';
+  if (typeof clearCombatEntities === 'function') clearCombatEntities();
+  const mapToUse = settings.map || config.map || 'iron_rail';
   if (currentMapId !== mapToUse) loadMap(mapToUse);
   timeRemaining = (settings.duration || config.durationMinutes) * 60;
+  config.lives = settings.lives || config.lives || 3;
   stealImmunityTimer = 0;
   document.getElementById('hud-diff-tag').textContent = DIFFICULTY_CONFIG[settings.difficulty || config.difficulty].label;
 
@@ -359,7 +389,9 @@ function launchMultiplayerArena(settings) {
     const idx = roster.length + b, ang = (idx / total) * Math.PI * 2, prof = BOT_PROFILES[b % BOT_PROFILES.length];
     atvs.push(new ATV({ id: 'bot_' + b, name: prof.name, color: prof.color, hexColor: prof.hex, isPlayer: false, isRemote: false, startX: Math.sin(ang) * 72, startZ: Math.cos(ang) * 72 }));
   }
-  redBall.pos.set(0, getTerrainHeight(0, 0) + 24, 0); redBall.vel.set(0, 0, 0); redBall.pickupCooldown = 0.5;
+  if (redBall) { redBall.group.visible = false; redBall.shadow.visible = false; }
+  if (typeof spawnArenaPickups === 'function') spawnArenaPickups();
+  if (typeof spawnArenaBarrels === 'function') spawnArenaBarrels();
   matchActive = true;
   document.getElementById('setup-overlay').classList.add('hidden');
   document.getElementById('gameover-overlay').classList.add('hidden');
@@ -377,14 +409,16 @@ function endMatch() {
     Object.values(mp.peers).forEach((p) => { if (p.open && p.dc) try { p.dc.send(endPayload); } catch (e) {} });
     apiPost('/room/sync', { roomCode: mp.roomCode, playerId: mp.playerId, hostState: hs }).catch(() => {});
   }
-  const sorted = [...atvs].sort((a, b) => b.holdTime - a.holdTime);
-  const w = sorted[0] || { name: 'Nobody', holdTime: 0 };
+  const sorted = [...atvs].sort((a, b) => (b.alive - a.alive) || (b.lives - a.lives) || (b.kills - a.kills) || (b.hp - a.hp));
+  const w = sorted[0] || { name: 'Nobody', kills: 0, lives: 0 };
+  const reasonEl = document.getElementById('gameover-reason');
+  if (reasonEl) reasonEl.textContent = timeRemaining <= 0 ? 'Time Expired' : 'Last Tank Standing';
   document.getElementById('winner-headline').textContent = `${w.name.toUpperCase()} WINS!`;
-  document.getElementById('winner-subtext').textContent = `Controlled the giant red ball for ${formatSec(w.holdTime)}`;
+  document.getElementById('winner-subtext').textContent = `${w.kills} Kills • ${w.lives > 0 ? w.lives + ' Lives Left' : 'Final Survivor'}`;
   document.getElementById('final-standings-list').innerHTML = sorted.map((a, i) => `
     <div class="flex items-center justify-between px-3 py-2 rounded-xl ${i === 0 ? 'bg-amber-500/20 border border-amber-400/50' : 'bg-slate-900/75 border border-white/10'}">
       <div class="flex items-center gap-2"><span class="font-arcade font-bold w-6">${i === 0 ? '🏆' : '#' + (i + 1)}</span><span class="w-3 h-3 rounded-full" style="background:${a.color}"></span><span class="font-bold text-sm ${a.isPlayer ? 'text-sky-300' : 'text-white'}">${a.name}</span></div>
-      <span class="font-arcade font-bold">${formatSec(a.holdTime)}</span>
+      <span class="font-arcade font-bold text-xs"><span class="text-amber-300 mr-2">${a.kills} KILLS</span><span class="${a.alive ? 'text-rose-400' : 'text-slate-500'}">${a.alive ? '♥' + a.lives : 'OUT'}</span></span>
     </div>`).join('');
   document.getElementById('gameover-overlay').classList.remove('hidden');
 }
@@ -408,7 +442,8 @@ function initScene() {
   applyGraphicsQuality(graphicsQuality, false);
   initParticlePool();
   redBall = createRedBall();
-  loadMap('pine_valley');
+  if (redBall) { redBall.group.visible = false; redBall.shadow.visible = false; }
+  loadMap('iron_rail');
   clock = new THREE.Clock();
 
   const onResize = () => {
@@ -422,18 +457,21 @@ function initScene() {
 }
 
 function updateCamera(dt) {
-  if (!matchActive || !playerATV) {
+  const activeTarget = (playerATV && playerATV.alive && playerATV.respawnTimer <= 0)
+    ? playerATV
+    : (matchActive ? atvs.find((a) => a.alive && a.respawnTimer <= 0) : null);
+
+  if (!matchActive || !activeTarget) {
     menuOrbitAngle += dt * 0.16;
     camera.position.set(Math.cos(menuOrbitAngle) * 115, 46, Math.sin(menuOrbitAngle) * 115);
     camera.lookAt(0, 6, 0);
     return;
   }
-  const carrying = (ballCarrier === playerATV);
-  const back = carrying ? 12.6 : 11.2, hOff = carrying ? 6.2 : 5.1;
-  const dx = playerATV.pos.x - Math.sin(playerATV.heading) * back, dz = playerATV.pos.z - Math.cos(playerATV.heading) * back;
-  const dy = Math.max(getTerrainHeight(dx, dz) + 2.5, playerATV.pos.y + hOff);
+  const back = 11.4, hOff = 5.2;
+  const dx = activeTarget.pos.x - Math.sin(activeTarget.heading) * back, dz = activeTarget.pos.z - Math.cos(activeTarget.heading) * back;
+  const dy = Math.max(getTerrainHeight(dx, dz) + 2.5, activeTarget.pos.y + hOff);
   camera.position.lerp(new THREE.Vector3(dx, dy, dz), Math.min(1, dt * 8.5));
-  camera.lookAt(playerATV.pos.x + Math.sin(playerATV.heading) * 8.5, playerATV.pos.y + (carrying ? 2.5 : 2.2), playerATV.pos.z + Math.cos(playerATV.heading) * 8.5);
+  camera.lookAt(activeTarget.pos.x + Math.sin(activeTarget.heading) * 10.5, activeTarget.pos.y + 2.2, activeTarget.pos.z + Math.cos(activeTarget.heading) * 10.5);
 }
 
 function animate() {
@@ -445,14 +483,13 @@ function animate() {
     if (timeRemaining <= 0) { timeRemaining = 0; updateHUD(); endMatch(); }
     else {
       for (let i = 0; i < atvs.length; i++) atvs[i].update(dt);
-      updateBallAndCollisions(dt);
+      if (typeof updateCombatSystem === 'function') updateCombatSystem(dt);
       updateParticles(dt);
       updateHUD();
       renderMinimap();
-      if (playerATV) sound.updateEngine(playerATV.speed / 44, true);
+      if (playerATV && playerATV.alive && playerATV.respawnTimer <= 0) sound.updateEngine(playerATV.speed / 44, true);
+      else sound.updateEngine(0, false);
     }
-  } else {
-    updateBallAndCollisions(dt);
   }
   if (waterShaderMats.length > 0) {
     for (let i = 0; i < waterShaderMats.length; i++) waterShaderMats[i].uniforms.uTime.value = gfxElapsedTime;
@@ -566,6 +603,13 @@ function setupUI() {
       if (mp.active && !mp.isHost) return;
       document.querySelectorAll('#duration-group .select-pill').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active'); config.durationMinutes = parseInt(btn.dataset.mins, 10);
+    });
+  });
+  document.querySelectorAll('#lives-group .select-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (mp.active && !mp.isHost) return;
+      document.querySelectorAll('#lives-group .select-pill').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active'); config.lives = parseInt(btn.dataset.lives, 10);
     });
   });
   document.querySelectorAll('#difficulty-group .select-pill').forEach((btn) => {
@@ -729,11 +773,19 @@ function setupUI() {
     el.addEventListener('lostpointercapture', release);
     el.addEventListener('contextmenu', (e) => e.preventDefault());
   };
+  const gameCanvas = document.getElementById('game-canvas');
+  if (gameCanvas) {
+    gameCanvas.addEventListener('mousedown', (e) => { if (e.button === 0 && matchActive) mouseFireDown = true; });
+    window.addEventListener('mouseup', () => { mouseFireDown = false; });
+    window.addEventListener('blur', () => { mouseFireDown = false; });
+  }
+
   bindT('touch-left', 'left');
   bindT('touch-right', 'right');
   bindT('touch-gas', 'gas');
   bindT('touch-brake', 'brake');
   bindT('touch-drift', 'drift');
+  bindT('touch-fire', 'fire');
   const flp = document.getElementById('touch-recover');
   if (flp) {
     flp.addEventListener('pointerdown', (e) => {

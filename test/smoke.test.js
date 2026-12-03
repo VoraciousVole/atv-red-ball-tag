@@ -95,7 +95,7 @@ describe('ATV Red Ball Tag smoke tests', () => {
     assert.equal(res.status, 200);
     assert.match(res.headers.get('content-type') || '', /text\/html/);
     const html = await res.text();
-    assert.match(html, /<title>ATV Red Ball Tag 3D<\/title>/);
+    assert.match(html, /<title>Thunder Tanks 3D — WDL Arena<\/title>/);
     assert.match(html, /"restUrl":"\/api\/atv-tag\/v1"/);
     assert.doesNotMatch(html, /stafstromhome\.com/);
     for (const mapId of ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail']) {

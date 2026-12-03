@@ -251,7 +251,7 @@ function getTireTexture() {
   return tex;
 }
 
-const PARTICLE_POOL_SIZE = 72;
+const PARTICLE_POOL_SIZE = 120;
 const tireParticles = [];
 let particleCursor = 0;
 let particleGeo = null;
@@ -281,6 +281,10 @@ function spawnTireParticle(x, y, z, vx, vy, vz, colorHex, scale) {
   p.mat.opacity = 0.58;
   p.mesh.scale.setScalar(p.scale);
   p.mesh.visible = true;
+}
+
+function spawnParticle(x, y, z, vx, vy, vz, colorHex, scale) {
+  spawnTireParticle(x, y, z, vx, vy, vz, colorHex, scale);
 }
 
 function updateParticles(dt) {
@@ -316,6 +320,21 @@ class ATV {
     this.bounceHistory = []; this.stuckTimer = 0; this.lastAnchorPos = new THREE.Vector3(startX, 0, startZ);
     this.aiTimer = 0; this.aiJitter = 0;
     this.netTarget = null; this.netLastTs = 0;
+    // Thunder Tanks combat state
+    this.maxHp = MAX_HP;
+    this.hp = MAX_HP;
+    this.lives = config.lives || 3;
+    this.kills = 0;
+    this.deaths = 0;
+    this.alive = true;
+    this.respawnTimer = 0;
+    this.spawnShieldTimer = SPAWN_SHIELD_DURATION;
+    this.shieldBoostTimer = 0;
+    this.fireCooldown = 0.4;
+    this.weaponType = 'standard';
+    this.weaponAmmo = 0;
+    this.muzzleFlashTimer = 0;
+    this.damageSmokeTimer = 0;
     this.buildMesh();
   }
   buildMesh() {
@@ -449,9 +468,10 @@ class ATV {
           this.wheels = newWheels;
         }
 
-        // Hide procedural ATV chassis/wheels while keeping rider visibility independent
+        // Hide procedural ATV chassis/wheels while keeping rider & weapon visuals independent
         for (let i = 0; i < procChildren.length; i++) {
-          if (procChildren[i] !== procRider) procChildren[i].visible = false;
+          const ch = procChildren[i];
+          if (ch !== procRider && ch !== this.gunGroup && ch !== this.shieldMesh) ch.visible = false;
         }
         if (procRider && !this.hasGlbRider) {
           procRider.scale.setScalar(0.95);
@@ -487,6 +507,10 @@ class ATV {
         this.riderPivot = riderRoot;
       });
     }
+
+    if (typeof attachTankWeaponVisuals === 'function') {
+      attachTankWeaponVisuals(this);
+    }
   }
   triggerTipOver(side) {
     if (this.tipped) return;
@@ -510,31 +534,86 @@ class ATV {
   getBotInputs(dt) {
     const diff = DIFFICULTY_CONFIG[config.difficulty] || DIFFICULTY_CONFIG.medium;
     this.aiTimer -= dt;
-    if (this.aiTimer <= 0) { this.aiTimer = 0.25 + Math.random() * 0.25; this.aiJitter = (Math.random() - 0.5) * (config.difficulty === 'easy' ? 0.65 : 0.22); }
-    let tx = redBall.pos.x, tz = redBall.pos.z;
-    if (ballCarrier === this) {
-      let near = null, nd = Infinity;
-      for (let i = 0; i < atvs.length; i++) { if (atvs[i] === this) continue; const d = this.pos.distanceTo(atvs[i].pos); if (d < nd) { nd = d; near = atvs[i]; } }
-      if (near && nd < diff.evadeRadius) {
-        const ax = this.pos.x - near.pos.x, az = this.pos.z - near.pos.z, l = Math.max(0.01, Math.hypot(ax, az));
-        tx = this.pos.x + (ax / l) * 65; tz = this.pos.z + (az / l) * 65;
-      } else { const t = performance.now() * 0.00045 + this.hexColor, roamR = ARENA_HALF * 0.48; tx = Math.cos(t) * roamR; tz = Math.sin(t * 1.3) * roamR; }
-      if (Math.hypot(tx, tz) > BOWL_START_RADIUS - 18) { tx *= 0.45; tz *= 0.45; }
-    } else {
-      const cp = ballCarrier ? ballCarrier.pos : redBall.pos, cv = ballCarrier ? ballCarrier.vel : redBall.vel;
-      tx = cp.x + cv.x * diff.predictSec; tz = cp.z + cv.z * diff.predictSec;
+    if (this.aiTimer <= 0) {
+      this.aiTimer = 0.25 + Math.random() * 0.28;
+      this.aiJitter = (Math.random() - 0.5) * (config.difficulty === 'easy' ? 0.52 : 0.16);
     }
-    let ad = Math.atan2(tx - this.pos.x, tz - this.pos.z) + this.aiJitter - this.heading;
+
+    // 1. Seek a Repair Wrench if HP < 45%, or grab a very close special weapon/shield crate
+    let targetX = 0, targetZ = 0, wantFire = false;
+    let pickTarget = null, pickDist = Infinity;
+    for (let i = 0; i < pickups.length; i++) {
+      const pk = pickups[i];
+      if (!pk.active) continue;
+      const d = Math.hypot(pk.x - this.pos.x, pk.z - this.pos.z);
+      if (this.hp < 45 && pk.type === 'health' && d < 120 && d < pickDist) {
+        pickTarget = pk; pickDist = d;
+      } else if (this.weaponType === 'standard' && pk.type !== 'health' && d < 42 && d < pickDist) {
+        pickTarget = pk; pickDist = d;
+      }
+    }
+
+    // 2. Find closest alive enemy
+    let enemy = null, enemyDist = Infinity;
+    for (let i = 0; i < atvs.length; i++) {
+      const a = atvs[i];
+      if (a === this || !a.alive || a.respawnTimer > 0) continue;
+      const d = Math.hypot(a.pos.x - this.pos.x, a.pos.z - this.pos.z);
+      if (d < enemyDist) { enemyDist = d; enemy = a; }
+    }
+
+    if (pickTarget && (this.hp < 45 || pickDist < 34)) {
+      targetX = pickTarget.x; targetZ = pickTarget.z;
+    } else if (enemy) {
+      const lead = Math.min(0.75, enemyDist / 135) * (diff.predictSec || 0.35);
+      targetX = enemy.pos.x + enemy.vel.x * lead;
+      targetZ = enemy.pos.z + enemy.vel.z * lead;
+      // Circle-strafe slightly when very close so bots don't just nose-ram forever
+      if (enemyDist < 16) {
+        const perpAng = Math.atan2(enemy.pos.x - this.pos.x, enemy.pos.z - this.pos.z) + 1.1;
+        targetX = this.pos.x + Math.sin(perpAng) * 24;
+        targetZ = this.pos.z + Math.cos(perpAng) * 24;
+      }
+    } else {
+      const t = performance.now() * 0.00045 + this.hexColor, roamR = ARENA_HALF * 0.42;
+      targetX = Math.cos(t) * roamR; targetZ = Math.sin(t * 1.3) * roamR;
+    }
+
+    let ad = Math.atan2(targetX - this.pos.x, targetZ - this.pos.z) + this.aiJitter - this.heading;
     while (ad > Math.PI) ad -= Math.PI * 2; while (ad < -Math.PI) ad += Math.PI * 2;
+
+    // Check firing line against closest alive enemy
+    if (enemy && enemyDist < 118 && enemy.spawnShieldTimer <= 0) {
+      let aimErr = Math.atan2(enemy.pos.x - this.pos.x, enemy.pos.z - this.pos.z) - this.heading;
+      while (aimErr > Math.PI) aimErr -= Math.PI * 2; while (aimErr < -Math.PI) aimErr += Math.PI * 2;
+      if (Math.abs(aimErr) < (diff.aimCone || 0.18)) wantFire = true;
+    }
+
     let throttle = 1.0;
     if (diff.crestBrake && this.stabilityRisk > 0.72) throttle = 0.45;
     else if (Math.abs(ad) > 1.35) throttle = 0.55;
-    return { throttle, steer: Math.max(-1, Math.min(1, ad * 2.2 * diff.turnMult)), drift: Math.abs(ad) > 1.1 && this.speed > 22 };
+    return {
+      throttle,
+      steer: Math.max(-1, Math.min(1, ad * 2.2 * diff.turnMult)),
+      drift: Math.abs(ad) > 1.1 && this.speed > 22,
+      fire: wantFire
+    };
   }
   applyNetSnapshot(s) {
     this.netTarget = s; this.netLastTs = performance.now();
     this.tipped = !!s.tipped; this.speed = s.speed || 0;
     this.vel.set(s.vx || 0, s.vy || 0, s.vz || 0);
+    if (typeof s.hp === 'number') this.hp = s.hp;
+    if (typeof s.lives === 'number') this.lives = s.lives;
+    if (typeof s.kills === 'number') this.kills = s.kills;
+    if (typeof s.alive === 'boolean') this.alive = s.alive;
+    if (typeof s.respawnTimer === 'number') this.respawnTimer = s.respawnTimer;
+    if (typeof s.spawnShieldTimer === 'number') this.spawnShieldTimer = s.spawnShieldTimer;
+    if (typeof s.shieldBoostTimer === 'number') this.shieldBoostTimer = s.shieldBoostTimer;
+    if (typeof s.weaponType === 'string') this.weaponType = s.weaponType;
+    if (typeof s.weaponAmmo === 'number') this.weaponAmmo = s.weaponAmmo;
+    this.group.visible = this.alive && this.respawnTimer <= 0;
+    if (typeof updateHealthBarSprite === 'function') updateHealthBarSprite(this);
   }
   updateVisuals(dt) {
     this.group.position.copy(this.pos); this.group.rotation.y = this.heading;
@@ -554,6 +633,43 @@ class ATV {
       const w = this.wheels[i];
       if (w.isFront) w.pivot.rotation.y = this.steerAngle;
       w.mesh.rotation.x += (this.speed / (w.radius || 0.52)) * dt;
+    }
+
+    // Muzzle flash decay & shield bubble pulse
+    if (this.muzzleFlashTimer > 0) {
+      this.muzzleFlashTimer = Math.max(0, this.muzzleFlashTimer - dt);
+      if (this.muzzleFlash) {
+        this.muzzleFlash.visible = this.muzzleFlashTimer > 0;
+        this.muzzleFlash.rotation.z += dt * 28;
+      }
+    }
+    if (this.shieldMesh) {
+      const hasShield = this.spawnShieldTimer > 0 || this.shieldBoostTimer > 0;
+      this.shieldMesh.visible = hasShield && this.alive && this.respawnTimer <= 0;
+      if (this.shieldMesh.visible) {
+        this.shieldMesh.material.color.setHex(this.spawnShieldTimer > 0 ? 0xf8fafc : 0x38bdf8);
+        this.shieldMesh.material.opacity = 0.16 + Math.sin(performance.now() * 0.015) * 0.08;
+      }
+    }
+    if (typeof updateHealthBarSprite === 'function') updateHealthBarSprite(this);
+
+    // Damage smoke (<50% HP) & fire sparks (<25% HP)
+    if (matchActive && this.alive && this.respawnTimer <= 0 && this.hp < 50) {
+      this.damageSmokeTimer -= dt;
+      if (this.damageSmokeTimer <= 0) {
+        this.damageSmokeTimer = this.hp < 25 ? 0.09 : 0.18;
+        const isFire = this.hp < 25 && Math.random() < 0.55;
+        spawnTireParticle(
+          this.pos.x + (Math.random() - 0.5) * 0.7,
+          this.pos.y + 1.45,
+          this.pos.z + (Math.random() - 0.5) * 0.7,
+          (Math.random() - 0.5) * 1.8,
+          3.8 + Math.random() * 2.2,
+          (Math.random() - 0.5) * 1.8,
+          isFire ? 0xff6b00 : 0x1e293b,
+          isFire ? 0.55 : 0.82
+        );
+      }
     }
 
     // Dynamic rider lean & pitch
@@ -607,6 +723,28 @@ class ATV {
     }
   }
   update(dt) {
+    if (this.fireCooldown > 0) this.fireCooldown = Math.max(0, this.fireCooldown - dt);
+    if (this.spawnShieldTimer > 0) this.spawnShieldTimer = Math.max(0, this.spawnShieldTimer - dt);
+    if (this.shieldBoostTimer > 0) this.shieldBoostTimer = Math.max(0, this.shieldBoostTimer - dt);
+
+    if (!this.alive) {
+      this.group.visible = false;
+      this.speed = 0;
+      return;
+    }
+    if (this.respawnTimer > 0) {
+      this.group.visible = false;
+      this.speed = 0;
+      if (!mp.active || mp.isHost) {
+        this.respawnTimer -= dt;
+        if (this.respawnTimer <= 0 && typeof respawnVehicle === 'function') {
+          respawnVehicle(this);
+        }
+      }
+      return;
+    }
+    this.group.visible = true;
+
     if (this.isRemote) {
       if (this.netTarget) {
         const age = Math.min(0.25, (performance.now() - this.netLastTs) * 0.001);
@@ -635,17 +773,22 @@ class ATV {
       return;
     }
 
-    let throttle = 0, steer = 0, drift = false;
+    let throttle = 0, steer = 0, drift = false, wantFire = false;
     if (this.isPlayer) {
       if (keys['KeyW'] || keys['ArrowUp'] || touchInput.gas) throttle += 1;
       if (keys['KeyS'] || keys['ArrowDown'] || touchInput.brake) throttle -= 0.75;
       if (keys['KeyA'] || keys['ArrowLeft'] || touchInput.left) steer += 1;
       if (keys['KeyD'] || keys['ArrowRight'] || touchInput.right) steer -= 1;
-      drift = !!keys['Space'] || !!touchInput.drift;
+      drift = !!keys['ShiftLeft'] || !!keys['ShiftRight'] || !!touchInput.drift;
+      wantFire = !!keys['Space'] || !!keys['KeyF'] || !!mouseFireDown || !!touchInput.fire;
     } else {
-      const ai = this.getBotInputs(dt); throttle = ai.throttle; steer = ai.steer; drift = ai.drift;
+      const ai = this.getBotInputs(dt); throttle = ai.throttle; steer = ai.steer; drift = ai.drift; wantFire = ai.fire;
     }
     this.braking = drift || (throttle < -0.1);
+
+    if (wantFire && matchActive && typeof fireVehicleWeapon === 'function') {
+      fireVehicleWeapon(this, false);
+    }
 
     const isCarrier = (ballCarrier === this);
     const inWater = isInWater(this.pos.x, this.pos.z, this.pos.y);
@@ -962,8 +1105,31 @@ function renderMinimap() {
       ctx.fill();
     }
   }
+  // Intact explosive barrels (tiny crimson dots)
+  for (let i = 0; i < barrels.length; i++) {
+    const b = barrels[i];
+    if (!b.intact) continue;
+    ctx.fillStyle = 'rgba(239,68,68,0.75)';
+    ctx.fillRect(toX(b.x) - 1.2, toY(b.z) - 1.2, 2.4, 2.4);
+  }
+  // Active arena pickups
+  for (let i = 0; i < pickups.length; i++) {
+    const pk = pickups[i];
+    if (!pk.active) continue;
+    const px = toX(pk.x), py = toY(pk.z);
+    ctx.fillStyle = pk.hex || '#22c55e';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  // Alive vehicles
   for (let i = 0; i < atvs.length; i++) {
-    const a = atvs[i]; ctx.save(); ctx.translate(toX(a.pos.x), toY(a.pos.z)); ctx.rotate(-a.heading);
+    const a = atvs[i];
+    if (!a.alive || a.respawnTimer > 0) continue;
+    ctx.save(); ctx.translate(toX(a.pos.x), toY(a.pos.z)); ctx.rotate(-a.heading);
     if (a.isPlayer) {
       ctx.fillStyle = '#38bdf8'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(0, 6); ctx.lineTo(-4.5, -5); ctx.lineTo(0, -2.5); ctx.lineTo(4.5, -5); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -973,9 +1139,6 @@ function renderMinimap() {
     }
     ctx.restore();
   }
-  const bx = toX(redBall.pos.x), by = toY(redBall.pos.z);
-  ctx.strokeStyle = 'rgba(239,68,68,0.85)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(bx, by, 5 + Math.sin(performance.now() * 0.01) * 2.2, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(bx, by, 3.6, 0, Math.PI * 2); ctx.fill();
 }
 
 function formatSec(sec) { const s = Math.max(0, Math.ceil(sec)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; }
@@ -983,19 +1146,34 @@ function formatSec(sec) { const s = Math.max(0, Math.ceil(sec)); return `${Strin
 function updateHUD() {
   const tEl = document.getElementById('hud-timer'); tEl.textContent = formatSec(timeRemaining);
   tEl.classList.toggle('text-red-400', timeRemaining <= 15);
-  const bEl = document.getElementById('status-banner');
-  if (!ballCarrier) { bEl.textContent = 'BALL IS LOOSE!'; bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 whitespace-nowrap'; }
-  else if (ballCarrier.isPlayer) { bEl.textContent = 'YOU HAVE THE BALL!'; bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-1 rounded-xl bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 whitespace-nowrap'; }
-  else { bEl.textContent = `${ballCarrier.name.toUpperCase()} HAS IT!`; bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-1 rounded-xl bg-red-500/25 border border-red-400/50 text-red-200 whitespace-nowrap'; }
 
+  const aliveCount = atvs.filter((a) => a.alive).length;
+  const bEl = document.getElementById('status-banner');
+  if (playerATV && !playerATV.alive) {
+    bEl.textContent = 'ELIMINATED — SPECTATING';
+    bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-red-600/35 border border-red-400/60 text-red-200 whitespace-nowrap';
+  } else if (playerATV && playerATV.respawnTimer > 0) {
+    bEl.textContent = `RESPAWNING IN ${playerATV.respawnTimer.toFixed(1)}s`;
+    bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-amber-500/25 border border-amber-400/50 text-amber-200 whitespace-nowrap';
+  } else {
+    bEl.textContent = `${aliveCount} TANKS ALIVE`;
+    bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 whitespace-nowrap';
+  }
+
+  // Spawn / Armor Shield bar
   const sw = document.getElementById('immunity-wrap');
-  if (ballCarrier && stealImmunityTimer > 0) {
+  if (playerATV && playerATV.alive && playerATV.respawnTimer <= 0 && (playerATV.spawnShieldTimer > 0 || playerATV.shieldBoostTimer > 0)) {
+    const isSpawn = playerATV.spawnShieldTimer > 0;
+    const rem = isSpawn ? playerATV.spawnShieldTimer : playerATV.shieldBoostTimer;
+    const maxT = isSpawn ? SPAWN_SHIELD_DURATION : 6.5;
     sw.classList.remove('hidden');
-    document.getElementById('immunity-bar').style.width = `${(stealImmunityTimer / STEAL_IMMUNITY_DURATION) * 100}%`;
-    document.getElementById('immunity-text').textContent = `${stealImmunityTimer.toFixed(1)}s`;
+    const lbl = document.getElementById('immunity-label');
+    if (lbl) lbl.textContent = isSpawn ? 'Spawn Shield' : 'Armor Shield';
+    document.getElementById('immunity-bar').style.width = `${Math.min(100, (rem / maxT) * 100)}%`;
+    document.getElementById('immunity-text').textContent = `${rem.toFixed(1)}s`;
   } else sw.classList.add('hidden');
 
-  document.getElementById('tipped-banner').classList.toggle('hidden', !(playerATV && playerATV.tipped));
+  document.getElementById('tipped-banner').classList.toggle('hidden', !(playerATV && playerATV.alive && playerATV.respawnTimer <= 0 && playerATV.tipped));
 
   const nb = document.getElementById('hud-net-badge');
   if (mp.active) {
@@ -1007,26 +1185,54 @@ function updateHUD() {
   if (playerATV) {
     const mph = Math.round(Math.abs(playerATV.speed) * 1.45);
     document.getElementById('hud-speed').textContent = mph;
-    document.getElementById('hud-drift-badge').classList.toggle('hidden', !(keys['Space'] && mph > 15 && !playerATV.tipped));
+    document.getElementById('hud-drift-badge').classList.toggle('hidden', !((keys['ShiftLeft'] || keys['ShiftRight'] || touchInput.drift) && mph > 15 && !playerATV.tipped));
     document.getElementById('hud-water-badge').classList.toggle('hidden', !isInWater(playerATV.pos.x, playerATV.pos.z, playerATV.pos.y));
     document.getElementById('hud-ice-badge').classList.toggle('hidden', !isOnIce(playerATV.pos.x, playerATV.pos.z, playerATV.pos.y));
-    const pct = Math.min(100, Math.round(playerATV.stabilityRisk * 100));
-    document.getElementById('stability-bar').style.width = `${Math.max(8, pct)}%`;
-    const sl = document.getElementById('stability-label'), st = document.getElementById('stability-track');
-    if (playerATV.tipped) { sl.textContent = 'WIPED OUT'; sl.className = 'text-red-400 font-bold'; st.classList.add('danger-pulse'); }
-    else if (pct > 72) { sl.textContent = 'TIP DANGER!'; sl.className = 'text-red-400 font-bold'; st.classList.add('danger-pulse'); }
-    else if (pct > 42) { sl.textContent = 'LEANING'; sl.className = 'text-amber-300 font-bold'; st.classList.remove('danger-pulse'); }
-    else { sl.textContent = 'STABLE'; sl.className = 'text-emerald-400 font-bold'; st.classList.remove('danger-pulse'); }
+
+    // HP Bar + Lives + Kills + Active Weapon / Reload
+    const hpPct = Math.max(0, Math.min(100, Math.round((playerATV.hp / (playerATV.maxHp || MAX_HP)) * 100)));
+    const hpBar = document.getElementById('hud-hp-bar');
+    const hpVal = document.getElementById('hud-hp-text');
+    if (hpBar) {
+      hpBar.style.width = `${hpPct}%`;
+      hpBar.className = `h-full transition-all duration-100 ${hpPct > 55 ? 'bg-gradient-to-r from-emerald-500 to-green-400' : (hpPct > 25 ? 'bg-gradient-to-r from-amber-500 to-yellow-400' : 'bg-gradient-to-r from-red-600 to-rose-400')}`;
+    }
+    if (hpVal) hpVal.textContent = `${Math.round(playerATV.hp)}/${playerATV.maxHp || MAX_HP}`;
+
+    const livesEl = document.getElementById('hud-lives-text');
+    if (livesEl) {
+      livesEl.textContent = playerATV.lives > 0 ? '♥'.repeat(Math.min(7, playerATV.lives)) : 'OUT';
+      livesEl.className = playerATV.lives > 1 ? 'font-arcade text-sm font-bold text-rose-400 tracking-wider' : 'font-arcade text-sm font-bold text-red-500 tracking-wider';
+    }
+    const killsEl = document.getElementById('hud-kills-text');
+    if (killsEl) killsEl.textContent = `${playerATV.kills} KILLS`;
+
+    const wDef = WEAPON_DEFS[playerATV.weaponType] || WEAPON_DEFS.standard;
+    const wEl = document.getElementById('hud-weapon-name');
+    const aEl = document.getElementById('hud-weapon-ammo');
+    const rBar = document.getElementById('hud-reload-bar');
+    if (wEl) {
+      wEl.textContent = wDef.name;
+      wEl.className = playerATV.weaponType === 'standard' ? 'font-arcade text-xs font-bold uppercase text-amber-200' : 'font-arcade text-xs font-bold uppercase text-fuchsia-300';
+    }
+    if (aEl) aEl.textContent = playerATV.weaponType === 'standard' ? '∞' : `x${playerATV.weaponAmmo}`;
+    if (rBar) {
+      const ready = playerATV.fireCooldown <= 0 ? 100 : Math.max(5, Math.round((1 - playerATV.fireCooldown / wDef.cooldown) * 100));
+      rBar.style.width = `${ready}%`;
+    }
   }
 
-  const sorted = [...atvs].sort((a, b) => b.holdTime - a.holdTime);
+  const sorted = [...atvs].sort((a, b) => (b.alive - a.alive) || (b.lives - a.lives) || (b.kills - a.kills) || (b.hp - a.hp));
   document.getElementById('leaderboard-list').innerHTML = sorted.map((a, idx) => `
-    <div class="flex items-center justify-between px-2 py-0.5 rounded-lg ${ballCarrier === a ? 'bg-red-500/25 border border-red-400/40' : 'bg-white/5'}">
+    <div class="flex items-center justify-between px-2 py-0.5 rounded-lg ${!a.alive ? 'bg-slate-900/40 opacity-45' : (a.isPlayer ? 'bg-sky-500/20 border border-sky-400/40' : 'bg-white/5')}">
       <div class="flex items-center gap-1.5 truncate">
         <span class="font-arcade font-bold text-slate-400 w-3">${idx + 1}.</span>
         <span class="w-2 h-2 rounded-full shrink-0" style="background:${a.color}"></span>
         <span class="font-semibold truncate ${a.isPlayer ? 'text-sky-300' : 'text-slate-100'}">${a.name}</span>
       </div>
-      <span class="font-arcade font-bold text-slate-200 ml-2">${formatSec(a.holdTime)}</span>
+      <div class="flex items-center gap-1.5 ml-1.5 shrink-0 font-arcade text-[11px] font-bold">
+        <span class="text-amber-300">${a.kills}K</span>
+        <span class="${a.alive ? 'text-rose-400' : 'text-slate-500'}">${a.alive ? '♥' + a.lives : 'OUT'}</span>
+      </div>
     </div>`).join('');
 }

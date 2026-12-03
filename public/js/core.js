@@ -8,6 +8,15 @@ let ARENA_HALF = 250;
 let BOWL_START_RADIUS = 195;
 let BOWL_EDGE_RADIUS = 246;
 const GRAVITY = 40;
+const MAX_HP = 100;
+const RESPAWN_DELAY = 2.5;
+const SPAWN_SHIELD_DURATION = 2.5;
+const WEAPON_DEFS = {
+  standard: { id: 'standard', name: 'CANNON',       cooldown: 0.78, speed: 128, damage: 28, splashRadius: 6.5,  knockback: 18, gravity: 11, color: 0xffd166, radius: 0.34, count: 1, spread: 0.0,  ammo: Infinity },
+  spread:   { id: 'spread',   name: 'TRIPLE SHOT',  cooldown: 0.86, speed: 122, damage: 22, splashRadius: 5.5,  knockback: 15, gravity: 12, color: 0xf97316, radius: 0.32, count: 3, spread: 0.13, ammo: 4 },
+  rapid:    { id: 'rapid',    name: 'AUTOCANNON',   cooldown: 0.19, speed: 145, damage: 13, splashRadius: 3.5,  knockback: 8,  gravity: 6,  color: 0xfacc15, radius: 0.22, count: 1, spread: 0.03, ammo: 14 },
+  nuke:     { id: 'nuke',     name: 'MEGA MORTAR',  cooldown: 1.25, speed: 94,  damage: 62, splashRadius: 15.0, knockback: 34, gravity: 22, color: 0xc084fc, radius: 0.60, count: 1, spread: 0.0,  ammo: 2 }
+};
 const BALL_RADIUS = 2.4;
 const CARRIED_BALL_SCALE = 0.48;
 const STEAL_IMMUNITY_DURATION = 1.5;
@@ -42,9 +51,9 @@ const BOT_PROFILES = [
 ];
 
 const DIFFICULTY_CONFIG = {
-  easy:   { label: 'EASY', speedMult: 0.56, turnMult: 0.65, predictSec: 0.0,  crestBrake: false, tipToleranceMult: 0.85, evadeRadius: 36 },
-  medium: { label: 'MED',  speedMult: 0.78, turnMult: 0.92, predictSec: 0.38, crestBrake: true,  tipToleranceMult: 1.0,  evadeRadius: 58 },
-  hard:   { label: 'HARD', speedMult: 0.94, turnMult: 1.15, predictSec: 0.85, crestBrake: true,  tipToleranceMult: 1.22, evadeRadius: 82 }
+  easy:   { label: 'EASY', speedMult: 0.56, turnMult: 0.65, predictSec: 0.0,  crestBrake: false, tipToleranceMult: 0.85, evadeRadius: 36, fireRateMult: 1.55, aimCone: 0.24 },
+  medium: { label: 'MED',  speedMult: 0.78, turnMult: 0.92, predictSec: 0.38, crestBrake: true,  tipToleranceMult: 1.0,  evadeRadius: 58, fireRateMult: 1.15, aimCone: 0.18 },
+  hard:   { label: 'HARD', speedMult: 0.94, turnMult: 1.15, predictSec: 0.85, crestBrake: true,  tipToleranceMult: 1.22, evadeRadius: 82, fireRateMult: 0.88, aimCone: 0.14 }
 };
 
 const GRAPHICS_PRESETS = {
@@ -104,7 +113,7 @@ function detectInitialGraphicsQuality() {
 let graphicsQuality = detectInitialGraphicsQuality();
 function getGfx() { return GRAPHICS_PRESETS[graphicsQuality] || GRAPHICS_PRESETS.medium; }
 
-const config = { mode: 'solo', playerName: 'Player 1', durationMinutes: 5, botCount: 3, difficulty: 'medium', map: 'pine_valley' };
+const config = { mode: 'solo', playerName: 'Player 1', durationMinutes: 5, lives: 3, botCount: 3, difficulty: 'medium', map: 'iron_rail' };
 
 const mp = {
   active: false,
@@ -135,22 +144,29 @@ const IRON_RAIL_Y = 2.5;
 let ironRailTrain = null;
 let ironRailSmokePuffs = [];
 let worldGroup = null;
-let currentMapId = 'pine_valley';
+let currentMapId = 'iron_rail';
 let matchActive = false;
 let timeRemaining = 300;
 let ballCarrier = null;
 let stealImmunityTimer = 0;
 let menuOrbitAngle = 0;
+let matchEndDelayTimer = 0;
+let mouseFireDown = false;
 
 const atvs = [];
 let playerATV = null;
 let redBall = null;
+const projectiles = [];
+const explosions = [];
+const pickups = [];
+const barrels = [];
+const killFeed = [];
 const obstacles = [];
 const boxObstacles = [];
 const ramps = [];
 const bridges = [];
 const keys = {};
-const touchInput = { left: false, right: false, gas: false, brake: false, drift: false };
+const touchInput = { left: false, right: false, gas: false, brake: false, drift: false, fire: false };
 let minimapBgCanvas = null;
 let minimapHidden = false;
 try { minimapHidden = localStorage.getItem('atv_tag_minimap_hidden') === '1'; } catch (e) {}
@@ -223,6 +239,68 @@ class SoundEngine {
       g.gain.setValueAtTime(0.14, now + i * 0.12); g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.12 + 0.4);
       o.connect(g); g.connect(this.ctx.destination); o.start(now + i * 0.12); o.stop(now + i * 0.12 + 0.42);
     });
+  }
+  playCannon(weaponType) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const isRapid = weaponType === 'rapid';
+    const isNuke = weaponType === 'nuke';
+    const dur = isRapid ? 0.10 : (isNuke ? 0.34 : 0.22);
+    // Low-end cannon punch
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = isRapid ? 'sawtooth' : 'triangle';
+    o.frequency.setValueAtTime(isNuke ? 120 : (isRapid ? 240 : 170), now);
+    o.frequency.exponentialRampToValueAtTime(isRapid ? 68 : 34, now + dur);
+    g.gain.setValueAtTime(isNuke ? 0.28 : (isRapid ? 0.11 : 0.20), now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    o.connect(g); g.connect(this.ctx.destination); o.start(now); o.stop(now + dur + 0.02);
+    // Muzzle blast crack
+    const len = Math.floor(this.ctx.sampleRate * (isRapid ? 0.06 : 0.16));
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * (isRapid ? 0.02 : 0.05)));
+    const n = this.ctx.createBufferSource(); n.buffer = buf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = isNuke ? 420 : 900;
+    const ng = this.ctx.createGain(); ng.gain.setValueAtTime(isRapid ? 0.09 : 0.16, now); ng.gain.exponentialRampToValueAtTime(0.001, now + (isRapid ? 0.06 : 0.16));
+    n.connect(f); f.connect(ng); ng.connect(this.ctx.destination); n.start(now);
+  }
+  playExplosion(big) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    const dur = big ? 0.55 : 0.30;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * (big ? 0.18 : 0.09)));
+    const n = this.ctx.createBufferSource(); n.buffer = buf;
+    const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(big ? 520 : 680, now); f.frequency.exponentialRampToValueAtTime(90, now + dur);
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(big ? 0.30 : 0.18, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    n.connect(f); f.connect(g); g.connect(this.ctx.destination); n.start(now);
+  }
+  playHit(isFatal) {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = isFatal ? 'sawtooth' : 'square';
+    o.frequency.setValueAtTime(isFatal ? 520 : 760, now);
+    o.frequency.exponentialRampToValueAtTime(isFatal ? 140 : 420, now + (isFatal ? 0.22 : 0.08));
+    g.gain.setValueAtTime(isFatal ? 0.16 : 0.09, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (isFatal ? 0.24 : 0.09));
+    o.connect(g); g.connect(this.ctx.destination); o.start(now); o.stop(now + (isFatal ? 0.25 : 0.10));
+  }
+  playPowerup() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime;
+    [440, 587.33, 880].forEach((freq, i) => {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+      o.type = 'triangle'; o.frequency.setValueAtTime(freq, now + i * 0.045);
+      g.gain.setValueAtTime(0.12, now + i * 0.045); g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.045 + 0.18);
+      o.connect(g); g.connect(this.ctx.destination); o.start(now + i * 0.045); o.stop(now + i * 0.045 + 0.19);
+    });
+  }
+  playRespawn() {
+    if (!this.ctx || this.muted) return;
+    const now = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'sine'; o.frequency.setValueAtTime(240, now); o.frequency.exponentialRampToValueAtTime(660, now + 0.26);
+    g.gain.setValueAtTime(0.10, now); g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    o.connect(g); g.connect(this.ctx.destination); o.start(now); o.stop(now + 0.29);
   }
 }
 const sound = new SoundEngine();
