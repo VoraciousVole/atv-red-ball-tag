@@ -184,7 +184,7 @@ function buildSteelMillWorld() {
     const pitGeo = new THREE.CircleGeometry(1, 24);
     pitGeo.rotateX(-Math.PI / 2);
     const pit = new THREE.Mesh(pitGeo, lMat);
-    pit.position.set(p.x, -1.05, p.z);
+    pit.position.set(p.x, -0.42, p.z);
     pit.scale.set(p.rx, 1, p.rz);
     worldGroup.add(pit);
 
