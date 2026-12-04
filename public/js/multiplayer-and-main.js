@@ -405,6 +405,7 @@ function startSoloMatch() {
   if (typeof spawnArenaBarrels === 'function') spawnArenaBarrels();
   matchActive = true;
   document.getElementById('setup-overlay').classList.add('hidden');
+  const go1 = document.getElementById('garage-overlay'); if (go1) go1.classList.add('hidden');
   document.getElementById('gameover-overlay').classList.add('hidden');
   document.getElementById('hud-layer').classList.remove('hidden');
   window.focus();
@@ -450,6 +451,7 @@ function launchMultiplayerArena(settings) {
   if (typeof spawnArenaBarrels === 'function') spawnArenaBarrels();
   matchActive = true;
   document.getElementById('setup-overlay').classList.add('hidden');
+  const go2 = document.getElementById('garage-overlay'); if (go2) go2.classList.add('hidden');
   document.getElementById('gameover-overlay').classList.add('hidden');
   document.getElementById('hud-layer').classList.remove('hidden');
   window.focus();
@@ -745,10 +747,40 @@ function setupUI() {
     const sb = document.getElementById('start-match-btn'); sb.disabled = true; sb.style.opacity = '0.45'; sb.textContent = 'CREATE OR JOIN A ROOM FIRST';
   });
 
+  let garageLaunchMode = false;
+  const openGarage = (forLaunch) => {
+    garageLaunchMode = !!forLaunch;
+    const depBtn = document.getElementById('garage-deploy-btn');
+    if (depBtn) depBtn.textContent = garageLaunchMode ? 'DEPLOY INTO ARENA' : 'SAVE LOADOUT';
+    document.getElementById('setup-overlay').classList.add('hidden');
+    const go = document.getElementById('garage-overlay');
+    if (go) go.classList.remove('hidden');
+  };
+  const closeGarage = () => {
+    const go = document.getElementById('garage-overlay');
+    if (go) go.classList.add('hidden');
+    document.getElementById('setup-overlay').classList.remove('hidden');
+  };
+
+  const openGarageBtn = document.getElementById('open-garage-btn');
+  if (openGarageBtn) openGarageBtn.addEventListener('click', () => openGarage(false));
+  const garageBackBtn = document.getElementById('garage-back-btn');
+  if (garageBackBtn) garageBackBtn.addEventListener('click', closeGarage);
+  const garageDeployBtn = document.getElementById('garage-deploy-btn');
+  if (garageDeployBtn) {
+    garageDeployBtn.addEventListener('click', () => {
+      if (garageLaunchMode) {
+        startSoloMatch();
+      } else {
+        closeGarage();
+      }
+    });
+  }
+
   document.getElementById('start-match-btn').addEventListener('click', async () => {
-    if (config.mode === 'solo') { startSoloMatch(); return; }
+    if (config.mode === 'solo') { openGarage(true); return; }
     if (!mp.active || !mp.isHost) return;
-    const settings = { duration: config.durationMinutes, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
+    const settings = { duration: config.durationMinutes, lives: config.lives, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
     try {
       const d = await apiPost('/room/start', { roomCode: mp.roomCode, playerId: mp.playerId, settings });
       if (d.ok) { mp.players = d.players || mp.players; launchMultiplayerArena(d.settings || settings); }
@@ -885,6 +917,13 @@ function setupUI() {
     if (typeof resolveTankLoadout !== 'function') return;
     const lo = resolveTankLoadout(config.tankClass, config.mods);
     const base = TANK_CLASSES[config.tankClass] || TANK_CLASSES.abrams;
+    const titleEl = document.getElementById('tank-title-readout');
+    if (titleEl) titleEl.textContent = base.name;
+    const sumEl = document.getElementById('lobby-tank-summary');
+    if (sumEl) {
+      const uLbl = (TANK_MODS && TANK_MODS.utility[lo.utilityType]) ? TANK_MODS.utility[lo.utilityType].label : 'Overdrive';
+      sumEl.textContent = `${base.name} • ${lo.weapon.name} • ${uLbl}`;
+    }
     const descEl = document.getElementById('tank-desc-readout');
     if (descEl) descEl.textContent = `${base.role}: ${base.desc}`;
     const wEl = document.getElementById('garage-weapon-readout');
