@@ -263,8 +263,8 @@ function buildSteelMillWorld() {
   spawnDestructibleFoundryWalls();
 
   // Warm industrial ember weather
-  if (getGfx().weatherCount > 0) {
-    createWeatherParticles('dust');
+  if (typeof buildWeatherSystem === 'function') {
+    buildWeatherSystem();
   }
 }
 

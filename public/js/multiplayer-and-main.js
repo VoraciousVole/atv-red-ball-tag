@@ -947,4 +947,8 @@ function setupUI() {
   }
 }
 
-window.onload = function () { initScene(); setupUI(); animate(); };
+window.onload = function () {
+  setupUI();
+  initScene();
+  animate();
+};
