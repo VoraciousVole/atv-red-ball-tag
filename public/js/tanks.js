@@ -450,3 +450,176 @@ function buildTankChassisMesh(atv, loadout) {
     root.add(plate);
   }
 }
+
+// ---- Live 3D Rotating Tank Turntable (WDL "Choose Tank" Showcase) ----
+const garageTurntable = {
+  renderer: null,
+  scene: null,
+  camera: null,
+  turntable: null,
+  modelPivot: null,
+  angle: 0.65,
+  dragging: false,
+  lastX: 0,
+  isHover: false,
+  lastKey: ''
+};
+
+function buildMotoPreviewMesh(root, hexColor) {
+  const bMat = new THREE.MeshStandardMaterial({ color: hexColor, roughness: 0.30, metalness: 0.25 });
+  const dMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.2 });
+  const rackMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.48, metalness: 0.6 });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.85 });
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.42, 2.48), bMat); frame.position.set(0, 0.82, 0); root.add(frame);
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.32, 0.92), bMat); nose.position.set(0, 0.98, 1.10); nose.rotation.x = 0.26; root.add(nose);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.30, 1.15), dMat); seat.position.set(0, 1.14, -0.28); root.add(seat);
+  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.22, 8), rackMat); bar.rotation.z = Math.PI / 2; bar.position.set(0, 1.42, 0.68); root.add(bar);
+  const wGeo = new THREE.CylinderGeometry(0.50, 0.50, 0.44, 14); wGeo.rotateZ(Math.PI / 2);
+  const rimGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.46, 10); rimGeo.rotateZ(Math.PI / 2);
+  const wMat = new THREE.MeshStandardMaterial({ color: 0x141923, roughness: 0.88 });
+  [[-0.86, 0.50, 1.02], [0.86, 0.50, 1.02], [-0.88, 0.50, -1.02], [0.88, 0.50, -1.02]].forEach(([wx, wy, wz]) => {
+    const m = new THREE.Mesh(wGeo, wMat); m.position.set(wx, wy, wz); root.add(m);
+    const rim = new THREE.Mesh(rimGeo, chromeMat); m.add(rim);
+  });
+}
+
+function initGarageTurntable() {
+  const canvas = document.getElementById('garage-3d-canvas');
+  if (!canvas || garageTurntable.renderer || typeof THREE === 'undefined') return;
+  try {
+    const r = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const s = new THREE.Scene();
+    const cam = new THREE.PerspectiveCamera(38, 1.6, 0.1, 100);
+    cam.position.set(0, 2.85, 6.9);
+    cam.lookAt(0, 0.95, 0);
+
+    s.add(new THREE.HemisphereLight(0x93c5fd, 0x1e293b, 0.85));
+    const key = new THREE.DirectionalLight(0xfff7ed, 1.15);
+    key.position.set(6, 9, 7);
+    s.add(key);
+    const rim = new THREE.DirectionalLight(0x38bdf8, 0.75);
+    rim.position.set(-7, 4, -6);
+    s.add(rim);
+    const warmRim = new THREE.DirectionalLight(0xf59e0b, 0.55);
+    warmRim.position.set(5, 2, -5);
+    s.add(warmRim);
+
+    const tt = new THREE.Group();
+    const baseDisc = new THREE.Mesh(
+      new THREE.CylinderGeometry(2.85, 3.15, 0.24, 32),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.45, metalness: 0.72 })
+    );
+    baseDisc.position.y = -0.14;
+    tt.add(baseDisc);
+    const glowRing = new THREE.Mesh(
+      new THREE.RingGeometry(2.55, 2.75, 36),
+      new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
+    );
+    glowRing.rotation.x = -Math.PI / 2;
+    glowRing.position.y = -0.01;
+    tt.add(glowRing);
+
+    const mpiv = new THREE.Group();
+    tt.add(mpiv);
+    s.add(tt);
+
+    garageTurntable.renderer = r;
+    garageTurntable.scene = s;
+    garageTurntable.camera = cam;
+    garageTurntable.turntable = tt;
+    garageTurntable.modelPivot = mpiv;
+
+    canvas.addEventListener('pointerdown', (e) => {
+      garageTurntable.dragging = true;
+      garageTurntable.lastX = e.clientX;
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (!garageTurntable.dragging) return;
+      const dx = e.clientX - garageTurntable.lastX;
+      garageTurntable.lastX = e.clientX;
+      garageTurntable.angle += dx * 0.012;
+    });
+    const endDrag = () => { garageTurntable.dragging = false; };
+    canvas.addEventListener('pointerup', endDrag);
+    canvas.addEventListener('pointercancel', endDrag);
+  } catch (e) {}
+}
+
+function updateGarageTurntableModel(loadout) {
+  if (!garageTurntable.renderer) initGarageTurntable();
+  if (!garageTurntable.modelPivot || !loadout) return;
+  const key = `${loadout.classId}|${loadout.mods.gun}|${loadout.mods.engine}|${loadout.mods.utility}`;
+  if (garageTurntable.lastKey === key) return;
+  garageTurntable.lastKey = key;
+  garageTurntable.isHover = !!loadout.hover;
+
+  const mpiv = garageTurntable.modelPivot;
+  while (mpiv.children.length > 0) mpiv.remove(mpiv.children[0]);
+
+  const previewColors = {
+    abrams: 0x0284c7,
+    goliath: 0xb91c1c,
+    rhino: 0x475569,
+    mototank: 0xeab308,
+    hovertank: 0x0891b2,
+    inferno: 0xea580c,
+    hornet: 0xe11d48
+  };
+  const hexColor = previewColors[loadout.classId] || 0x0284c7;
+  const mockAtv = {
+    hexColor,
+    loadout,
+    chassisPivot: new THREE.Group(),
+    group: new THREE.Group(),
+    wheels: [],
+    hp: loadout.maxHp,
+    maxHp: loadout.maxHp
+  };
+
+  if (loadout.classId === 'mototank') {
+    buildMotoPreviewMesh(mockAtv.chassisPivot, hexColor);
+  } else {
+    buildTankChassisMesh(mockAtv, loadout);
+  }
+  if (typeof attachTankWeaponVisuals === 'function') {
+    attachTankWeaponVisuals(mockAtv);
+    if (mockAtv.shieldMesh) mockAtv.shieldMesh.visible = false;
+  }
+
+  // Relative display scale so Goliath feels huge while staying framed cleanly in the viewport
+  const dispScale = 0.84 + ((loadout.scale || 1.25) - 1.0) * 0.44;
+  mockAtv.chassisPivot.scale.setScalar(dispScale);
+  mpiv.add(mockAtv.chassisPivot);
+}
+
+function renderGarageTurntable(dt) {
+  const go = document.getElementById('garage-overlay');
+  if (!go || go.classList.contains('hidden')) return;
+  if (!garageTurntable.renderer) initGarageTurntable();
+  const r = garageTurntable.renderer;
+  const canvas = document.getElementById('garage-3d-canvas');
+  if (!r || !canvas) return;
+
+  const w = Math.max(120, canvas.clientWidth || 320);
+  const h = Math.max(120, canvas.clientHeight || 220);
+  if (canvas.width !== Math.round(w * Math.min(window.devicePixelRatio || 1, 2)) ||
+      canvas.height !== Math.round(h * Math.min(window.devicePixelRatio || 1, 2))) {
+    r.setSize(w, h, false);
+    garageTurntable.camera.aspect = w / h;
+    garageTurntable.camera.updateProjectionMatrix();
+  }
+
+  if (!garageTurntable.dragging) {
+    garageTurntable.angle += dt * 0.72;
+  }
+  garageTurntable.turntable.rotation.y = garageTurntable.angle;
+  if (garageTurntable.modelPivot) {
+    garageTurntable.modelPivot.position.y = garageTurntable.isHover
+      ? 0.48 + Math.sin((gfxElapsedTime || 0) * 3.4) * 0.11
+      : 0.02;
+  }
+  r.render(garageTurntable.scene, garageTurntable.camera);
+}
+

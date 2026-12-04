@@ -1,16 +1,207 @@
 * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
-html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b131e; font-family: 'Inter', sans-serif; }
+html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #040924; font-family: 'Inter', sans-serif; }
 .font-arcade { font-family: 'Chakra Petch', sans-serif; }
+.font-wdl { font-family: 'Silkscreen', 'Chakra Petch', monospace; }
+.font-logo { font-family: 'Russo One', 'Chakra Petch', sans-serif; }
 #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 1; }
-.glass-panel { background: rgba(11, 19, 32, 0.80); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 12px 34px rgba(0,0,0,0.45); }
+.glass-panel { background: rgba(11, 19, 32, 0.82); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.14); box-shadow: 0 12px 34px rgba(0,0,0,0.45); }
 .select-pill { transition: all 0.14s ease; cursor: pointer; }
-.select-pill:hover { border-color: rgba(56,189,248,0.65); background: rgba(30,41,59,0.92); }
-.select-pill.active { background: linear-gradient(135deg,#0284c7,#2563eb); border-color: #7dd3fc; color: #fff; box-shadow: 0 0 14px rgba(14,165,233,0.45); }
-.arcade-btn { background: linear-gradient(135deg,#ef4444 0%,#dc2626 55%,#b91c1c 100%); box-shadow: 0 5px 0 #7f1d1d, 0 12px 26px rgba(239,68,68,0.45); transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease; cursor: pointer; }
-.arcade-btn:hover { filter: brightness(1.08); }
-.arcade-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #7f1d1d; }
+.select-pill:hover { border-color: rgba(250,204,21,0.75); background: rgba(30,41,59,0.92); }
+.select-pill.active { background: linear-gradient(135deg,#ca8a04,#eab308); border-color: #fef08a; color: #0b1120; box-shadow: 0 0 14px rgba(250,204,21,0.45); }
+.arcade-btn { background: linear-gradient(180deg,#f59e0b 0%,#dc2626 55%,#991b1b 100%); border: 2px solid #fde047; box-shadow: 0 4px 0 #450a0a, 0 0 22px rgba(239,68,68,0.45); transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease; cursor: pointer; }
+.arcade-btn:hover { filter: brightness(1.12); }
+.arcade-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #450a0a; }
 @keyframes pulseRed { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.55); } 50% { box-shadow: 0 0 0 8px rgba(239,68,68,0); } }
 .danger-pulse { animation: pulseRed 0.75s infinite; }
+
+/* ---- WDL: THUNDER TANKS PS2 CONSOLE MENU THEME ---- */
+.wdl-screen {
+  background:
+    radial-gradient(ellipse at 32% 55%, rgba(29, 78, 216, 0.42) 0%, rgba(7, 17, 74, 0.90) 56%, rgba(2, 6, 30, 0.96) 100%);
+  position: fixed;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.wdl-screen::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(0, 0, 0, 0.14) 0px,
+    rgba(0, 0, 0, 0.14) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+  z-index: 1;
+}
+.wdl-watermark {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.085;
+  transform: rotate(-4deg) scale(1.12);
+  z-index: 0;
+  overflow: hidden;
+}
+.wdl-diamond-right {
+  position: fixed;
+  top: 0;
+  right: 0;
+  width: 34vw;
+  max-width: 420px;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+  background-color: #141208;
+  background-image:
+    radial-gradient(ellipse at 100% 25%, rgba(234, 179, 8, 0.24) 0%, transparent 65%),
+    repeating-linear-gradient(45deg, rgba(161, 130, 28, 0.22) 0 4px, transparent 4px 14px),
+    repeating-linear-gradient(-45deg, rgba(113, 92, 20, 0.24) 0 4px, transparent 4px 14px);
+  clip-path: polygon(42% 0, 100% 0, 100% 100%, 72% 100%, 58% 62%, 34% 26%);
+  border-left: 3px solid rgba(250, 204, 21, 0.35);
+}
+.wdl-diamond-left {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 30vw;
+  max-width: 360px;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+  background-color: #141208;
+  background-image:
+    radial-gradient(ellipse at 0% 20%, rgba(234, 179, 8, 0.24) 0%, transparent 65%),
+    repeating-linear-gradient(45deg, rgba(161, 130, 28, 0.22) 0 4px, transparent 4px 14px),
+    repeating-linear-gradient(-45deg, rgba(113, 92, 20, 0.24) 0 4px, transparent 4px 14px);
+  clip-path: polygon(0 0, 78% 0, 48% 36%, 22% 72%, 0 100%);
+}
+.wdl-truss {
+  height: 22px;
+  width: 100%;
+  background-color: #0b0f19;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='22' viewBox='0 0 44 22'%3E%3Crect width='44' height='3' y='0' fill='%2394a3b8'/%3E%3Crect width='44' height='3' y='19' fill='%2364748b'/%3E%3Cpath d='M0 20 L22 2 L44 20' fill='none' stroke='%23cbd5e1' stroke-width='2.6'/%3E%3Cpath d='M22 2 L22 20' fill='none' stroke='%23475569' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: repeat-x;
+  border-top: 1px solid #334155;
+  border-bottom: 2px solid #020617;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
+}
+.wdl-header-orange {
+  color: #f59e0b;
+  text-shadow: 2px 2px 0 #7c2d12, 0 0 14px rgba(245, 158, 11, 0.45);
+  letter-spacing: 0.04em;
+}
+.wdl-logo-wdl {
+  color: #dc2626;
+  background: linear-gradient(180deg, #ff3b30 0%, #dc2626 55%, #7f1d1d 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(2px 3px 0 #000) drop-shadow(0 0 10px rgba(220, 38, 38, 0.55));
+  letter-spacing: -0.04em;
+}
+.wdl-logo-sub {
+  background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 52%, #64748b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(2px 2px 0 #020617);
+}
+.wdl-menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  transition: background 0.12s ease, border-color 0.12s ease;
+  cursor: pointer;
+}
+.wdl-menu-row:hover, .wdl-menu-row:focus-within {
+  background: rgba(250, 204, 21, 0.10);
+  border-color: rgba(250, 204, 21, 0.35);
+}
+.wdl-menu-row:hover .wdl-row-label,
+.wdl-menu-row:focus-within .wdl-row-label {
+  color: #facc15;
+  text-shadow: 0 0 10px rgba(250, 204, 21, 0.55), 2px 2px 0 #020617;
+}
+.wdl-row-label {
+  color: #e2e8f0;
+  text-shadow: 2px 2px 0 #020617;
+  letter-spacing: 0.03em;
+}
+.wdl-row-value {
+  color: #22c55e;
+  text-shadow: 2px 2px 0 #052e16, 0 0 10px rgba(34, 197, 94, 0.4);
+}
+.wdl-cycle-btn {
+  width: 28px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 4px;
+  color: #facc15;
+  font-weight: 800;
+  font-size: 12px;
+  cursor: pointer;
+  transition: all 0.1s ease;
+}
+.wdl-cycle-btn:hover {
+  background: rgba(250, 204, 21, 0.25);
+  border-color: #facc15;
+}
+.wdl-cycle-btn:active {
+  transform: scale(0.92);
+}
+.wdl-monitor-frame {
+  background: linear-gradient(180deg, #0b1224 0%, #050a18 100%);
+  border: 3px solid #334155;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.85), 0 0 0 2px #020617, 0 12px 30px rgba(0, 0, 0, 0.75);
+}
+.wdl-mod-select {
+  background: #04091a;
+  border: 1.5px solid #475569;
+  color: #4ade80;
+  text-shadow: 0 0 6px rgba(74, 222, 128, 0.3);
+  cursor: pointer;
+}
+.wdl-mod-select:focus {
+  outline: none;
+  border-color: #facc15;
+}
+.wdl-mod-select option {
+  background: #060d24;
+  color: #e2e8f0;
+}
+.wdl-mod-select option:disabled {
+  color: #475569;
+}
+.wdl-ps-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  background: #0f172a;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  font-size: 11px;
+  font-weight: 800;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.6);
+}
+
 .touch-controls { display: none; }
 body.is-touch .touch-controls { display: flex; }
 @media (pointer: coarse) { .touch-controls { display: flex; } }

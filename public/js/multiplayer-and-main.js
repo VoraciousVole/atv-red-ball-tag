@@ -641,6 +641,7 @@ function animate() {
   }
   updateCamera(dt);
   renderer.render(scene, camera);
+  if (typeof renderGarageTurntable === 'function') renderGarageTurntable(dt);
 }
 
 function toggleFullscreen() {
@@ -661,7 +662,18 @@ function updateFsLabels() {
   document.getElementById('hud-fs-btn').textContent = lbl;
 }
 function syncMapPills(mapId) {
-  document.querySelectorAll('#map-group .select-pill').forEach((b) => b.classList.toggle('active', b.dataset.map === mapId));
+  let activeBtn = null;
+  document.querySelectorAll('#map-group .select-pill').forEach((b) => {
+    const isMatch = b.dataset.map === mapId;
+    b.classList.toggle('active', isMatch);
+    if (isMatch) activeBtn = b;
+  });
+  if (activeBtn) {
+    const nameEl = document.getElementById('map-name-readout');
+    const subEl = document.getElementById('map-sub-readout');
+    if (nameEl && activeBtn.dataset.label) nameEl.textContent = activeBtn.dataset.label;
+    if (subEl && activeBtn.dataset.sub) subEl.textContent = activeBtn.dataset.sub;
+  }
 }
 
 function setupUI() {
@@ -680,7 +692,7 @@ function setupUI() {
     document.getElementById('tab-solo').classList.add('active');
     document.getElementById('tab-mp').classList.remove('active');
     document.getElementById('mp-panel').classList.add('hidden');
-    const sb = document.getElementById('start-match-btn'); sb.disabled = false; sb.style.opacity = '1'; sb.textContent = 'START SOLO MATCH';
+    const sb = document.getElementById('start-match-btn'); sb.disabled = false; sb.style.opacity = '1'; sb.textContent = '▶ START BATTLE';
   });
   document.getElementById('tab-mp').addEventListener('click', () => {
     config.mode = 'mp';
@@ -692,13 +704,29 @@ function setupUI() {
     else renderMpRoster();
   });
 
-  document.querySelectorAll('#map-group .select-pill').forEach((btn) => {
+  const mapButtons = Array.from(document.querySelectorAll('#map-group .select-pill'));
+  const cycleMap = (delta) => {
+    if (mp.active && !mp.isHost) return;
+    if (!mapButtons.length) return;
+    const curIdx = Math.max(0, mapButtons.findIndex((b) => b.dataset.map === config.map));
+    const nextIdx = (curIdx + delta + mapButtons.length) % mapButtons.length;
+    const nextMap = mapButtons[nextIdx].dataset.map;
+    syncMapPills(nextMap);
+    loadMap(nextMap);
+  };
+  mapButtons.forEach((btn) => {
     btn.addEventListener('click', () => {
       if (mp.active && !mp.isHost) return;
       syncMapPills(btn.dataset.map);
       loadMap(btn.dataset.map);
     });
   });
+  const mapPrevBtn = document.getElementById('map-prev-btn');
+  const mapNextBtn = document.getElementById('map-next-btn');
+  if (mapPrevBtn) mapPrevBtn.addEventListener('click', () => cycleMap(-1));
+  if (mapNextBtn) mapNextBtn.addEventListener('click', () => cycleMap(1));
+  syncMapPills(config.map || 'steel_mill');
+
   document.querySelectorAll('#duration-group .select-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (mp.active && !mp.isHost) return;
@@ -727,14 +755,20 @@ function setupUI() {
       btn.classList.add('active'); config.difficulty = btn.dataset.diff;
     });
   });
+  const setBotCount = (n) => {
+    if (mp.active && !mp.isHost) return;
+    config.botCount = Math.max(0, Math.min(6, n));
+    document.querySelectorAll('#bot-count-group .select-pill').forEach((b) => b.classList.toggle('active', parseInt(b.dataset.bots, 10) === config.botCount));
+    const el = document.getElementById('bot-count-readout');
+    if (el) el.textContent = config.botCount === 0 ? 'NO BOTS' : `${config.botCount} ${config.botCount === 1 ? 'BOT' : 'BOTS'}`;
+  };
   document.querySelectorAll('#bot-count-group .select-pill').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (mp.active && !mp.isHost) return;
-      document.querySelectorAll('#bot-count-group .select-pill').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active'); config.botCount = parseInt(btn.dataset.bots, 10);
-      document.getElementById('bot-count-readout').textContent = config.botCount === 0 ? 'NO BOTS' : `${config.botCount} ${config.botCount === 1 ? 'BOT' : 'BOTS'}`;
-    });
+    btn.addEventListener('click', () => setBotCount(parseInt(btn.dataset.bots, 10)));
   });
+  const botsPrev = document.getElementById('bots-prev-btn');
+  const botsNext = document.getElementById('bots-next-btn');
+  if (botsPrev) botsPrev.addEventListener('click', () => setBotCount((config.botCount ?? 3) - 1));
+  if (botsNext) botsNext.addEventListener('click', () => setBotCount((config.botCount ?? 3) + 1));
 
   const showMpErr = (msg) => { const e = document.getElementById('mp-error'); e.textContent = msg; e.classList.toggle('hidden', !msg); };
 
@@ -783,11 +817,15 @@ function setupUI() {
   const openGarage = (forLaunch) => {
     garageLaunchMode = !!forLaunch;
     const depBtn = document.getElementById('garage-deploy-btn');
-    if (depBtn) depBtn.textContent = garageLaunchMode ? 'DEPLOY INTO ARENA' : 'SAVE LOADOUT';
-    if (typeof syncBudgetUI === 'function') syncBudgetUI();
+    if (depBtn) {
+      const lbl = depBtn.querySelector('span:last-child');
+      if (lbl) lbl.textContent = garageLaunchMode ? 'DEPLOY INTO ARENA' : 'SAVE LOADOUT';
+      else depBtn.textContent = garageLaunchMode ? 'DEPLOY INTO ARENA' : 'SAVE LOADOUT';
+    }
     document.getElementById('setup-overlay').classList.add('hidden');
     const go = document.getElementById('garage-overlay');
     if (go) go.classList.remove('hidden');
+    if (typeof syncBudgetUI === 'function') syncBudgetUI();
   };
   const closeGarage = () => {
     const go = document.getElementById('garage-overlay');
@@ -1018,7 +1056,7 @@ function setupUI() {
     const sumEl = document.getElementById('lobby-tank-summary');
     if (sumEl) {
       const slotTag = budget === 0 ? 'STOCK' : `${used}/${budget} SLOTS`;
-      sumEl.textContent = `${base.name} • ${lo.weapon.name} • ${slotTag}`;
+      sumEl.textContent = `${base.name} • ${slotTag}`;
     }
     const descEl = document.getElementById('tank-desc-readout');
     if (descEl) descEl.textContent = `${base.role}: ${base.desc}`;
@@ -1033,6 +1071,19 @@ function setupUI() {
     const dps = (lo.weapon.damage * (lo.weapon.count || 1)) / Math.max(0.12, lo.weapon.cooldown);
     const dmgBar = document.getElementById('stat-dmg-bar');
     if (dmgBar) dmgBar.style.width = `${Math.min(100, Math.round((dps / 82) * 100))}%`;
+
+    // Live 1-line mod descriptions inside the Mod Bay Monitor
+    const gDesc = document.getElementById('mod-gun-desc');
+    if (gDesc && TANK_MODS.gun[config.mods.gun]) gDesc.textContent = TANK_MODS.gun[config.mods.gun].desc;
+    const eDesc = document.getElementById('mod-engine-desc');
+    if (eDesc && TANK_MODS.engine[config.mods.engine]) eDesc.textContent = TANK_MODS.engine[config.mods.engine].desc;
+    const uDesc = document.getElementById('mod-utility-desc');
+    if (uDesc && TANK_MODS.utility[config.mods.utility]) uDesc.textContent = TANK_MODS.utility[config.mods.utility].desc;
+
+    // Update live rotating 3D tank turntable model
+    if (typeof updateGarageTurntableModel === 'function') {
+      updateGarageTurntableModel(lo);
+    }
   };
 
   window.syncBudgetUI = () => {
@@ -1047,14 +1098,25 @@ function setupUI() {
     refreshGaragePreview();
   };
 
-  document.querySelectorAll('#tank-class-group .select-pill').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      document.querySelectorAll('#tank-class-group .select-pill').forEach((b) => b.classList.remove('active'));
-      btn.classList.add('active');
-      config.tankClass = btn.dataset.tank;
-      refreshGaragePreview();
-    });
+  const tankButtons = Array.from(document.querySelectorAll('#tank-class-group .select-pill'));
+  const selectTankClass = (tankId) => {
+    config.tankClass = tankId;
+    tankButtons.forEach((b) => b.classList.toggle('active', b.dataset.tank === tankId));
+    refreshGaragePreview();
+  };
+  tankButtons.forEach((btn) => {
+    btn.addEventListener('click', () => selectTankClass(btn.dataset.tank));
   });
+  const cycleTank = (delta) => {
+    if (!tankButtons.length) return;
+    const curIdx = Math.max(0, tankButtons.findIndex((b) => b.dataset.tank === config.tankClass));
+    const nextIdx = (curIdx + delta + tankButtons.length) % tankButtons.length;
+    selectTankClass(tankButtons[nextIdx].dataset.tank);
+  };
+  const tankPrevBtn = document.getElementById('tank-prev-btn');
+  const tankNextBtn = document.getElementById('tank-next-btn');
+  if (tankPrevBtn) tankPrevBtn.addEventListener('click', () => cycleTank(-1));
+  if (tankNextBtn) tankNextBtn.addEventListener('click', () => cycleTank(1));
   const bindModSelect = (id, slot) => {
     const el = document.getElementById(id);
     if (!el) return;

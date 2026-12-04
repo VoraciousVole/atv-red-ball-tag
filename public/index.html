@@ -7,7 +7,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,600;0,700;1,700&family=Inter:wght@400;600;700;800&family=Russo+One&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body class="text-slate-100">
@@ -153,259 +153,340 @@
     </div>
   </div>
 
-  <!-- SETUP & MULTIPLAYER LOBBY OVERLAY -->
-  <div id="setup-overlay" class="fixed inset-0 z-20 flex items-center justify-center p-3 bg-slate-950/45 backdrop-blur-[3px] overflow-y-auto">
-    <button id="lobby-fs-btn" type="button" class="fixed top-3 right-3 z-30 glass-panel hover:bg-slate-800/90 rounded-xl px-3 py-2 text-xs font-arcade font-bold uppercase text-sky-300 cursor-pointer">
-      ⛶ Fullscreen
-    </button>
+  <!-- WDL PS2 CONSOLE SETUP SCREEN -->
+  <div id="setup-overlay" class="wdl-screen z-20 flex flex-col">
+    <div class="wdl-diamond-right"></div>
+    <div class="wdl-watermark">
+      <div class="font-logo italic text-[22vw] leading-none text-blue-300 tracking-tighter">WDL</div>
+      <div class="font-arcade font-bold text-[3vw] tracking-[0.45em] text-blue-200 -mt-2">WORLD DESTRUCTION LEAGUE</div>
+      <div class="font-logo italic text-[9vw] leading-none text-blue-300 tracking-tight">THUNDER TANKS</div>
+    </div>
 
-    <div class="glass-panel rounded-3xl max-w-xl w-full p-5 sm:p-6 border border-white/20 my-auto">
-      <div class="text-center">
-        <div class="inline-flex items-center gap-2 px-3 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 font-arcade text-[11px] font-bold uppercase tracking-widest mb-1.5">
-          <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
-          WDL Arena Prototype • Multiplayer
+    <!-- Top Steel Truss Girder -->
+    <div class="wdl-truss relative z-10 shrink-0"></div>
+
+    <!-- Main Console Content -->
+    <div class="relative z-10 flex-1 w-full max-w-4xl mx-auto px-4 sm:px-8 py-3 sm:py-5 flex flex-col justify-between">
+      <!-- Top Header: "Setup" (Left) + WDL THUNDER TANKS Emblem (Right) -->
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h1 class="font-wdl wdl-header-orange text-2xl sm:text-4xl font-bold leading-none">Setup</h1>
+          <div class="mt-1 font-arcade text-[10px] sm:text-xs uppercase tracking-[0.2em] text-sky-300/80">World Destruction League • Arena Ops</div>
         </div>
-        <h1 class="font-arcade text-3xl sm:text-4xl font-bold italic tracking-tight text-white">
-          THUNDER <span class="text-amber-400">TANKS</span> 3D
-        </h1>
-      </div>
-
-      <div class="mt-3.5 grid grid-cols-2 gap-2">
-        <button id="tab-solo" type="button" class="select-pill active rounded-xl py-2 border border-white/15 bg-slate-900/75 font-arcade font-bold text-sm">SOLO VS AI BOTS</button>
-        <button id="tab-mp" type="button" class="select-pill rounded-xl py-2 border border-white/15 bg-slate-900/75 font-arcade font-bold text-sm">MULTIPLAYER ROOM</button>
-      </div>
-
-      <div class="mt-3">
-        <label class="block font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Commander Name</label>
-        <input id="player-name-input" type="text" maxlength="14" value="Player 1" class="w-full rounded-xl bg-slate-900/85 border border-white/15 focus:border-amber-400 focus:outline-none px-3 py-2 text-sm font-semibold text-white" />
-      </div>
-
-      <div id="mp-panel" class="hidden mt-3 rounded-2xl bg-slate-900/75 border border-sky-400/25 p-3">
-        <div id="mp-join-create" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          <button id="mp-create-btn" type="button" class="rounded-xl py-2.5 px-3 bg-sky-600 hover:bg-sky-500 font-arcade font-bold text-sm uppercase text-white cursor-pointer">
-            + Create Room
+        <div class="flex flex-col items-end">
+          <div class="text-right select-none leading-none">
+            <div class="font-logo italic wdl-logo-wdl text-3xl sm:text-5xl leading-none -mb-1">WDL</div>
+            <div class="bg-slate-950/90 border border-slate-500/70 px-2 py-0.5 font-arcade text-[8px] sm:text-[9px] tracking-[0.22em] text-slate-200 uppercase">WORLD DESTRUCTION LEAGUE</div>
+            <div class="font-logo italic wdl-logo-sub text-sm sm:text-xl tracking-wide mt-0.5">THUNDER TANKS</div>
+          </div>
+          <button id="lobby-fs-btn" type="button" class="mt-1.5 px-2.5 py-1 rounded bg-slate-950/80 hover:bg-slate-800 border border-slate-500/50 text-[10px] font-wdl uppercase text-sky-300 cursor-pointer">
+            ⛶ Fullscreen
           </button>
-          <div class="flex gap-1.5">
-            <input id="mp-code-input" type="text" maxlength="4" placeholder="CODE" class="w-24 rounded-xl bg-slate-950 border border-white/15 px-2.5 py-2 font-arcade text-center text-sm uppercase tracking-widest text-white" />
-            <button id="mp-join-btn" type="button" class="flex-1 rounded-xl py-2 bg-emerald-600 hover:bg-emerald-500 font-arcade font-bold text-sm uppercase text-white cursor-pointer">Join</button>
+        </div>
+      </div>
+
+      <!-- PS2 Key-Value Console Menu Rows -->
+      <div class="my-3 max-w-2xl w-full space-y-1">
+        <!-- Commander Name -->
+        <div class="wdl-menu-row">
+          <label for="player-name-input" class="font-wdl wdl-row-label text-sm sm:text-lg">Commander</label>
+          <input id="player-name-input" type="text" maxlength="14" value="Player 1" class="w-40 sm:w-52 bg-slate-950/80 border border-slate-500/60 focus:border-amber-400 focus:outline-none rounded px-2.5 py-1 font-wdl text-xs sm:text-sm text-emerald-400 text-right uppercase" />
+        </div>
+
+        <!-- Playmode (Solo vs Multiplayer) -->
+        <div class="wdl-menu-row">
+          <span class="font-wdl wdl-row-label text-sm sm:text-lg">Playmode</span>
+          <div class="flex items-center gap-1.5">
+            <button id="tab-solo" type="button" class="select-pill active rounded px-2.5 py-1 border border-slate-500/60 bg-slate-950/80 font-wdl text-[11px] sm:text-xs">SOLO</button>
+            <button id="tab-mp" type="button" class="select-pill rounded px-2.5 py-1 border border-slate-500/60 bg-slate-950/80 font-wdl text-[11px] sm:text-xs">ONLINE MP</button>
           </div>
         </div>
-        <div id="mp-room-active" class="hidden">
-          <div class="flex items-center justify-between border-b border-white/10 pb-2 mb-2">
-            <div>
-              <span class="text-[10px] uppercase text-slate-400 font-arcade block">Room Code</span>
-              <span id="mp-room-code-display" class="font-arcade text-2xl font-bold tracking-widest text-sky-300">----</span>
+
+        <!-- Multiplayer Room Drawer (Only shown when ONLINE MP selected) -->
+        <div id="mp-panel" class="hidden my-2 wdl-monitor-frame rounded-lg p-3">
+          <div id="mp-join-create" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button id="mp-create-btn" type="button" class="rounded py-2 px-3 bg-sky-700 hover:bg-sky-600 border border-sky-400/60 font-wdl text-xs uppercase text-white cursor-pointer">
+              + Create Room
+            </button>
+            <div class="flex gap-1.5">
+              <input id="mp-code-input" type="text" maxlength="4" placeholder="CODE" class="w-24 rounded bg-slate-950 border border-slate-500/60 px-2 py-1.5 font-wdl text-center text-xs uppercase tracking-widest text-amber-300" />
+              <button id="mp-join-btn" type="button" class="flex-1 rounded py-1.5 bg-emerald-700 hover:bg-emerald-600 border border-emerald-400/60 font-wdl text-xs uppercase text-white cursor-pointer">Join</button>
             </div>
+          </div>
+          <div id="mp-room-active" class="hidden">
+            <div class="flex items-center justify-between border-b border-white/10 pb-2 mb-2">
+              <div>
+                <span class="text-[10px] uppercase text-slate-400 font-wdl block">Room Code</span>
+                <span id="mp-room-code-display" class="font-wdl text-xl font-bold tracking-widest text-amber-300">----</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <span id="mp-role-badge" class="text-[10px] font-wdl uppercase px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-400/40">HOST</span>
+                <button id="mp-leave-btn" type="button" class="text-[10px] font-wdl uppercase px-2 py-1 rounded bg-red-600/30 border border-red-400/50 text-red-200 cursor-pointer">Leave</button>
+              </div>
+            </div>
+            <div id="mp-roster" class="flex flex-wrap gap-1.5 text-xs"></div>
+            <div id="mp-wait-note" class="hidden mt-2 text-xs text-amber-300 font-wdl uppercase">Waiting for host...</div>
+          </div>
+          <div id="mp-error" class="hidden mt-2 text-xs text-red-400 font-semibold"></div>
+        </div>
+
+        <!-- Match Settings Rows -->
+        <div id="match-settings-block" class="space-y-1">
+          <!-- Battle Arena (Cycles all 6 maps cleanly) -->
+          <div class="wdl-menu-row" id="arena-cycle-row">
+            <span class="font-wdl wdl-row-label text-sm sm:text-lg">Arena</span>
             <div class="flex items-center gap-2">
-              <span id="mp-role-badge" class="text-[10px] font-arcade font-bold uppercase px-2 py-1 rounded bg-sky-500/20 text-sky-200">HOST</span>
-              <button id="mp-leave-btn" type="button" class="text-xs font-arcade font-bold uppercase px-2.5 py-1 rounded-lg bg-red-500/20 border border-red-400/40 text-red-200 cursor-pointer">Leave</button>
+              <button id="map-prev-btn" type="button" class="wdl-cycle-btn" aria-label="Previous Arena">◀</button>
+              <div class="text-right min-w-[155px] sm:min-w-[210px]">
+                <div id="map-name-readout" class="font-wdl wdl-row-value text-xs sm:text-base uppercase leading-tight">STEEL MILL FOUNDRY</div>
+                <div id="map-sub-readout" class="font-arcade text-[10px] text-slate-300/80 leading-tight">Molten Slag &amp; Breakable Walls</div>
+              </div>
+              <button id="map-next-btn" type="button" class="wdl-cycle-btn" aria-label="Next Arena">▶</button>
+            </div>
+            <!-- Hidden map registry pills preserving all 6 map IDs for sync/testing -->
+            <div id="map-group" class="hidden">
+              <button type="button" data-map="steel_mill" data-label="STEEL MILL FOUNDRY" data-sub="Molten Slag &amp; Breakable Walls" class="select-pill active"></button>
+              <button type="button" data-map="iron_rail" data-label="IRON RAIL CANYON" data-sub="Sunset Canyon &amp; Moving Train" class="select-pill"></button>
+              <button type="button" data-map="pine_valley" data-label="PINE VALLEY" data-sub="Rolling Hills &amp; 4-Way Ramps" class="select-pill"></button>
+              <button type="button" data-map="timber_creek" data-label="TIMBER CREEK" data-sub="Woodland Creek &amp; Bridges" class="select-pill"></button>
+              <button type="button" data-map="desert_dunes" data-label="DESERT DUNES" data-sub="760m Mega-Dunes &amp; Oasis" class="select-pill"></button>
+              <button type="button" data-map="frozen_basin" data-label="FROZEN BASIN" data-sub="Snow &amp; Slippery Ice Lake" class="select-pill"></button>
             </div>
           </div>
-          <div id="mp-roster" class="flex flex-wrap gap-1.5 text-xs"></div>
-          <div id="mp-wait-note" class="hidden mt-2 text-xs text-amber-300 font-arcade uppercase">Waiting for host to launch match...</div>
+
+          <!-- Duration -->
+          <div class="wdl-menu-row">
+            <span class="font-wdl wdl-row-label text-sm sm:text-lg">Duration</span>
+            <div id="duration-group" class="flex items-center gap-1.5">
+              <button type="button" data-mins="3" class="select-pill rounded px-2.5 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">3M</button>
+              <button type="button" data-mins="5" class="select-pill active rounded px-2.5 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">5M</button>
+              <button type="button" data-mins="10" class="select-pill rounded px-2.5 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">10M</button>
+            </div>
+          </div>
+
+          <!-- Lives -->
+          <div class="wdl-menu-row">
+            <span class="font-wdl wdl-row-label text-sm sm:text-lg">Lives</span>
+            <div id="lives-group" class="flex items-center gap-1.5">
+              <button type="button" data-lives="3" class="select-pill active rounded px-2.5 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">3♥</button>
+              <button type="button" data-lives="5" class="select-pill rounded px-2.5 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">5♥</button>
+              <button type="button" data-lives="7" class="select-pill rounded px-2.5 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">7♥</button>
+            </div>
+          </div>
+
+          <!-- Difficulty -->
+          <div class="wdl-menu-row">
+            <span class="font-wdl wdl-row-label text-sm sm:text-lg">Difficulty</span>
+            <div id="difficulty-group" class="flex items-center gap-1.5">
+              <button type="button" data-diff="easy" class="select-pill rounded px-2.5 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">EASY</button>
+              <button type="button" data-diff="medium" class="select-pill active rounded px-2.5 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">MED</button>
+              <button type="button" data-diff="hard" class="select-pill rounded px-2.5 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">HARD</button>
+            </div>
+          </div>
+
+          <!-- AI Combat Bots -->
+          <div class="wdl-menu-row">
+            <span class="font-wdl wdl-row-label text-sm sm:text-lg">AI Bots</span>
+            <div class="flex items-center gap-2">
+              <button id="bots-prev-btn" type="button" class="wdl-cycle-btn" aria-label="Fewer Bots">◀</button>
+              <span id="bot-count-readout" class="font-wdl wdl-row-value text-sm sm:text-base min-w-[78px] text-center">3 BOTS</span>
+              <button id="bots-next-btn" type="button" class="wdl-cycle-btn" aria-label="More Bots">▶</button>
+              <div id="bot-count-group" class="hidden">
+                <button type="button" data-bots="0" class="select-pill"></button>
+                <button type="button" data-bots="1" class="select-pill"></button>
+                <button type="button" data-bots="2" class="select-pill"></button>
+                <button type="button" data-bots="3" class="select-pill active"></button>
+                <button type="button" data-bots="4" class="select-pill"></button>
+                <button type="button" data-bots="5" class="select-pill"></button>
+                <button type="button" data-bots="6" class="select-pill"></button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Garage Mod Budget -->
+          <div class="wdl-menu-row">
+            <span class="font-wdl wdl-row-label text-sm sm:text-lg">Mod Budget</span>
+            <div class="flex items-center gap-1.5">
+              <div id="budget-group" class="flex items-center gap-1">
+                <button type="button" data-budget="0" class="select-pill rounded px-2 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">0</button>
+                <button type="button" data-budget="2" class="select-pill rounded px-2 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">2</button>
+                <button type="button" data-budget="3" class="select-pill active rounded px-2 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">3</button>
+                <button type="button" data-budget="5" class="select-pill rounded px-2 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">5</button>
+              </div>
+              <span id="budget-readout" class="hidden sm:inline font-wdl text-[11px] text-amber-300 ml-1">3 SLOTS</span>
+            </div>
+          </div>
         </div>
-        <div id="mp-error" class="hidden mt-2 text-xs text-red-400 font-semibold"></div>
+
+        <!-- Graphics -->
+        <div class="wdl-menu-row">
+          <span class="font-wdl wdl-row-label text-sm sm:text-lg">Graphics</span>
+          <div class="flex items-center gap-1.5">
+            <div id="graphics-group" class="flex items-center gap-1">
+              <button type="button" data-gfx="low" class="select-pill rounded px-2 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">LOW</button>
+              <button type="button" data-gfx="medium" class="select-pill rounded px-2 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">MED</button>
+              <button type="button" data-gfx="high" class="select-pill active rounded px-2 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-xs">HIGH</button>
+            </div>
+            <span id="graphics-readout" class="hidden">HIGH</span>
+          </div>
+        </div>
+
+        <!-- Tank Hangar / Garage Row -->
+        <div class="wdl-menu-row" id="open-garage-btn" role="button" tabindex="0">
+          <span class="font-wdl wdl-row-label text-sm sm:text-lg text-amber-200">Tank Garage</span>
+          <span id="lobby-tank-summary" class="font-wdl wdl-row-value text-xs sm:text-sm truncate text-right">M1A1 THUNDER • 0/3 SLOTS</span>
+        </div>
       </div>
 
-      <!-- COMPACT ACTIVE TANK BAR -->
-      <div class="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-slate-900/75 border border-amber-400/25 px-3 py-2">
-        <div class="min-w-0">
-          <div class="font-arcade text-[9px] uppercase tracking-widest text-slate-400">Active Tank Loadout</div>
-          <div id="lobby-tank-summary" class="font-arcade text-xs sm:text-sm font-bold text-amber-200 truncate">M1A1 THUNDER • 120MM CANNON</div>
-        </div>
-        <button id="open-garage-btn" type="button" class="shrink-0 rounded-xl px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 font-arcade font-bold text-xs uppercase text-amber-200 cursor-pointer">
-          🔧 Garage
+      <!-- Bottom Action & Console Legend Bar -->
+      <div class="pt-2 border-t border-blue-400/20 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+        <button id="start-match-btn" type="button" class="arcade-btn rounded-lg px-7 py-2.5 font-wdl text-base sm:text-xl font-bold uppercase tracking-wider text-white">
+          ▶ START BATTLE
         </button>
-      </div>
-
-      <div id="match-settings-block">
-        <div class="mt-3">
-          <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Battle Arena</div>
-          <div id="map-group" class="grid grid-cols-2 gap-1.5">
-            <button type="button" data-map="steel_mill" class="select-pill active col-span-2 rounded-xl py-1.5 px-2.5 border border-orange-400/50 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-orange-200">
-              STEEL MILL FOUNDRY <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-orange-500/25 text-orange-300 align-middle">NEW WDL • DESTRUCTIBLE WALLS</span>
-              <span class="block font-sans text-[10px] font-normal opacity-80 text-slate-300">Molten Slag Damage Zones, Breakable Shortcut Walls &amp; Foundry Ramps</span>
-            </button>
-            <button type="button" data-map="iron_rail" class="select-pill col-span-2 rounded-xl py-1.5 px-2.5 border border-amber-400/35 bg-slate-900/75 font-arcade font-bold text-xs sm:text-sm text-amber-200">
-              IRON RAIL CANYON <span class="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 align-middle">MOVING TRAIN</span>
-              <span class="block font-sans text-[10px] font-normal opacity-80 text-slate-300">Sunset Canyon, Live Freight Train &amp; Over-Track Stunt Ramps</span>
-            </button>
-            <button type="button" data-map="pine_valley" class="select-pill rounded-xl py-1.5 px-2 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs text-slate-200">
-              PINE VALLEY <span class="block font-sans text-[10px] font-normal opacity-75">Hills &amp; 4-Way Ramps</span>
-            </button>
-            <button type="button" data-map="timber_creek" class="select-pill rounded-xl py-1.5 px-2 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs text-slate-200">
-              TIMBER CREEK <span class="block font-sans text-[10px] font-normal opacity-75">Creek &amp; Cabin</span>
-            </button>
-            <button type="button" data-map="desert_dunes" class="select-pill rounded-xl py-1.5 px-2 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs text-slate-200">
-              DESERT DUNES <span class="block font-sans text-[10px] font-normal opacity-75">760m Mega-Dunes</span>
-            </button>
-            <button type="button" data-map="frozen_basin" class="select-pill rounded-xl py-1.5 px-2 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs text-slate-200">
-              FROZEN BASIN <span class="block font-sans text-[10px] font-normal opacity-75">Snow &amp; Slippery Ice</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="mt-3 grid grid-cols-3 gap-2">
-          <div>
-            <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Duration</div>
-            <div id="duration-group" class="grid grid-cols-3 gap-1">
-              <button type="button" data-mins="3" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">3M</button>
-              <button type="button" data-mins="5" class="select-pill active rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">5M</button>
-              <button type="button" data-mins="10" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">10M</button>
-            </div>
-          </div>
-          <div>
-            <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Lives</div>
-            <div id="lives-group" class="grid grid-cols-3 gap-1">
-              <button type="button" data-lives="3" class="select-pill active rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">3♥</button>
-              <button type="button" data-lives="5" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">5♥</button>
-              <button type="button" data-lives="7" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">7♥</button>
-            </div>
-          </div>
-          <div>
-            <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">Bot AI</div>
-            <div id="difficulty-group" class="grid grid-cols-3 gap-1">
-              <button type="button" data-diff="easy" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">EASY</button>
-              <button type="button" data-diff="medium" class="select-pill active rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">MED</button>
-              <button type="button" data-diff="hard" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">HARD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="mt-3">
-          <div class="flex justify-between font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">
-            <span>Garage Mod Budget</span>
-            <span id="budget-readout" class="text-amber-300 font-bold">3 SLOTS</span>
-          </div>
-          <div id="budget-group" class="grid grid-cols-4 gap-1.5">
-            <button type="button" data-budget="0" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">0 <span class="font-sans font-normal opacity-70 text-[10px]">Stock</span></button>
-            <button type="button" data-budget="2" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">2 <span class="font-sans font-normal opacity-70 text-[10px]">Light</span></button>
-            <button type="button" data-budget="3" class="select-pill active rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">3 <span class="font-sans font-normal opacity-70 text-[10px]">Std</span></button>
-            <button type="button" data-budget="5" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">5 <span class="font-sans font-normal opacity-70 text-[10px]">Max</span></button>
-          </div>
-        </div>
-
-        <div class="mt-3">
-          <div class="flex justify-between font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">
-            <span>AI Combat Bots</span>
-            <span id="bot-count-readout" class="text-sky-300 font-bold">3 BOTS</span>
-          </div>
-          <div id="bot-count-group" class="grid grid-cols-7 gap-1">
-            <button type="button" data-bots="0" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">0</button>
-            <button type="button" data-bots="1" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">1</button>
-            <button type="button" data-bots="2" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">2</button>
-            <button type="button" data-bots="3" class="select-pill active rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">3</button>
-            <button type="button" data-bots="4" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">4</button>
-            <button type="button" data-bots="5" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">5</button>
-            <button type="button" data-bots="6" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">6</button>
-          </div>
+        <div class="hidden sm:flex items-center gap-4 font-wdl text-xs text-amber-300">
+          <span class="inline-flex items-center gap-1.5"><span class="wdl-ps-icon text-sky-400">✕</span> Select</span>
+          <span class="inline-flex items-center gap-1.5"><span class="wdl-ps-icon text-amber-300">◀▶</span> Cycle</span>
         </div>
       </div>
-
-      <div class="mt-3">
-        <div class="flex justify-between font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1">
-          <span>Graphics Quality</span>
-          <span id="graphics-readout" class="text-sky-300 font-bold">HIGH</span>
-        </div>
-        <div id="graphics-group" class="grid grid-cols-3 gap-1.5">
-          <button type="button" data-gfx="low" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">LOW <span class="font-sans font-normal opacity-70 text-[10px]">Classic</span></button>
-          <button type="button" data-gfx="medium" class="select-pill rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">MED <span class="font-sans font-normal opacity-70 text-[10px]">Mobile</span></button>
-          <button type="button" data-gfx="high" class="select-pill active rounded-lg py-1.5 border border-white/15 bg-slate-900/75 font-arcade font-bold text-xs">HIGH <span class="font-sans font-normal opacity-70 text-[10px]">Ultra</span></button>
-        </div>
-      </div>
-
-      <button id="start-match-btn" type="button" class="arcade-btn mt-4 w-full rounded-2xl py-3 font-arcade text-xl font-bold uppercase tracking-wider text-white">
-        START BATTLE →
-      </button>
     </div>
   </div>
 
-  <!-- DEDICATED TANK HANGAR & GARAGE MODS OVERLAY -->
-  <div id="garage-overlay" class="fixed inset-0 z-30 hidden flex items-center justify-center p-3 bg-slate-950/60 backdrop-blur-sm overflow-y-auto">
-    <div class="glass-panel rounded-3xl max-w-xl w-full p-5 sm:p-6 border border-amber-400/35 my-auto">
-      <div class="flex items-center justify-between border-b border-white/10 pb-2.5 mb-3">
-        <div>
-          <div class="font-arcade text-[10px] uppercase tracking-widest text-amber-300">WDL Tank Hangar</div>
-          <h2 class="font-arcade text-2xl sm:text-3xl font-bold italic uppercase text-white leading-tight">SELECT YOUR <span class="text-amber-400">TANK</span></h2>
+  <!-- WDL PS2 "CHOOSE TANK" & GARAGE MOD BAY OVERLAY -->
+  <div id="garage-overlay" class="wdl-screen z-30 hidden flex flex-col">
+    <div class="wdl-diamond-left"></div>
+    <div class="wdl-watermark">
+      <div class="font-logo italic text-[22vw] leading-none text-blue-300 tracking-tighter">WDL</div>
+      <div class="font-arcade font-bold text-[3vw] tracking-[0.45em] text-blue-200 -mt-2">WORLD DESTRUCTION LEAGUE</div>
+      <div class="font-logo italic text-[9vw] leading-none text-blue-300 tracking-tight">THUNDER TANKS</div>
+    </div>
+
+    <!-- Top Steel Truss Girder -->
+    <div class="wdl-truss relative z-10 shrink-0"></div>
+
+    <!-- Main Choose Tank Stage -->
+    <div class="relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 py-3 sm:py-4 flex flex-col justify-between">
+      <!-- Top Row: WDL Logo (Left) + "Choose Tank" (Right) — Matching Original PS2 Layout! -->
+      <div class="flex items-start justify-between gap-3">
+        <div class="select-none leading-none">
+          <div class="font-logo italic wdl-logo-wdl text-3xl sm:text-5xl leading-none -mb-1">WDL</div>
+          <div class="bg-slate-950/90 border border-slate-500/70 px-2 py-0.5 font-arcade text-[8px] sm:text-[9px] tracking-[0.22em] text-slate-200 uppercase">WORLD DESTRUCTION LEAGUE</div>
+          <div class="font-logo italic wdl-logo-sub text-sm sm:text-xl tracking-wide mt-0.5">THUNDER TANKS</div>
         </div>
-        <button id="garage-back-btn" type="button" class="rounded-xl px-3 py-1.5 bg-slate-900/80 hover:bg-slate-800 border border-white/15 font-arcade font-bold text-xs uppercase text-slate-200 cursor-pointer">
-          ← Back
+        <div class="text-right">
+          <h2 class="font-wdl wdl-header-orange text-xl sm:text-4xl font-bold leading-none">Choose Tank</h2>
+          <div class="mt-1 font-arcade text-[10px] sm:text-xs uppercase tracking-[0.18em] text-sky-300/80">Drag 3D Model to Inspect</div>
+        </div>
+      </div>
+
+      <!-- Center 2-Column Stage: Left = Rotating 3D Tank Turntable, Right = Mod Bay Monitor (where Driver CRT was!) -->
+      <div class="my-2 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+        <!-- LEFT COLUMN: Tank Name + Live 3D Rotating Turntable + Stats -->
+        <div class="md:col-span-7 flex flex-col">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <div class="font-wdl wdl-row-label text-xs sm:text-sm">Tank:</div>
+              <div class="flex items-center gap-2 mt-0.5">
+                <button id="tank-prev-btn" type="button" class="wdl-cycle-btn" aria-label="Previous Tank">◀</button>
+                <span id="tank-title-readout" class="font-wdl text-lg sm:text-2xl font-bold text-amber-300 drop-shadow-[2px_2px_0_#020617] uppercase">M1A1 THUNDER</span>
+                <button id="tank-next-btn" type="button" class="wdl-cycle-btn" aria-label="Next Tank">▶</button>
+              </div>
+            </div>
+            <span id="garage-weapon-readout" class="font-wdl text-[10px] sm:text-xs px-2.5 py-1 rounded bg-slate-950/85 border border-amber-400/50 text-amber-300 uppercase">120MM CANNON</span>
+          </div>
+
+          <!-- Live 3D Rotating Tank Turntable Canvas -->
+          <div class="relative w-full h-48 sm:h-60 my-1">
+            <canvas id="garage-3d-canvas" class="w-full h-full block cursor-grab active:cursor-grabbing"></canvas>
+          </div>
+
+          <!-- Quick 7-Tank Selector Strip -->
+          <div id="tank-class-group" class="grid grid-cols-4 sm:grid-cols-7 gap-1">
+            <button type="button" data-tank="abrams" class="select-pill active rounded py-1.5 px-1 border border-slate-500/50 bg-slate-950/80 font-wdl text-[10px] leading-tight">ABRAMS</button>
+            <button type="button" data-tank="goliath" class="select-pill rounded py-1.5 px-1 border border-slate-500/50 bg-slate-950/80 font-wdl text-[10px] leading-tight">GOLIATH</button>
+            <button type="button" data-tank="rhino" class="select-pill rounded py-1.5 px-1 border border-slate-500/50 bg-slate-950/80 font-wdl text-[10px] leading-tight">RHINO</button>
+            <button type="button" data-tank="mototank" class="select-pill rounded py-1.5 px-1 border border-slate-500/50 bg-slate-950/80 font-wdl text-[10px] leading-tight">MOTO</button>
+            <button type="button" data-tank="hovertank" class="select-pill rounded py-1.5 px-1 border border-slate-500/50 bg-slate-950/80 font-wdl text-[10px] leading-tight">HOVER</button>
+            <button type="button" data-tank="inferno" class="select-pill rounded py-1.5 px-1 border border-slate-500/50 bg-slate-950/80 font-wdl text-[10px] leading-tight">INFERNO</button>
+            <button type="button" data-tank="hornet" class="select-pill rounded py-1.5 px-1 border border-slate-500/50 bg-slate-950/80 font-wdl text-[10px] leading-tight">HORNET</button>
+          </div>
+
+          <!-- Compact Chassis Description & Stat Bars -->
+          <div class="mt-2 bg-slate-950/65 border border-blue-400/25 rounded-lg p-2.5">
+            <div id="tank-desc-readout" class="text-xs text-slate-200 leading-snug">Balanced MBT: Heavy armored battle tank.</div>
+            <div class="mt-2 grid grid-cols-3 gap-2.5 text-[10px] font-wdl uppercase text-slate-300">
+              <div>ARMOR HP <div class="h-2 bg-slate-900 rounded-sm overflow-hidden mt-0.5 border border-white/10"><div id="stat-hp-bar" class="h-full bg-emerald-400" style="width:58%;"></div></div></div>
+              <div>SPEED <div class="h-2 bg-slate-900 rounded-sm overflow-hidden mt-0.5 border border-white/10"><div id="stat-spd-bar" class="h-full bg-sky-400" style="width:54%;"></div></div></div>
+              <div>POWER <div class="h-2 bg-slate-900 rounded-sm overflow-hidden mt-0.5 border border-white/10"><div id="stat-dmg-bar" class="h-full bg-amber-400" style="width:46%;"></div></div></div>
+            </div>
+            <div id="garage-armor-readout" class="mt-1.5 text-[10px] font-wdl text-sky-300 text-right">Front 22% Resist • Rear +32% Crit</div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN: Beveled Steel Mod Bay Monitor (Replacing Original Driver Portrait!) -->
+        <div class="md:col-span-5 flex flex-col">
+          <div class="wdl-monitor-frame rounded-lg overflow-hidden">
+            <div class="wdl-truss" style="height:14px;"></div>
+            <div class="p-3.5 space-y-3">
+              <!-- Slot Budget Header + Pip Bar -->
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <span class="font-wdl text-xs text-slate-300 uppercase">Mod Bay:</span>
+                  <span id="garage-slots-text" class="font-wdl text-xs font-bold uppercase text-emerald-400">SLOTS USED: 0 / 3</span>
+                </div>
+                <div id="garage-slots-bar" class="flex items-center gap-1.5"></div>
+              </div>
+
+              <!-- Gun Mod -->
+              <div>
+                <label for="mod-gun-select" class="block font-wdl text-[11px] uppercase text-amber-300 mb-1">Gun Mod</label>
+                <select id="mod-gun-select" class="wdl-mod-select w-full rounded px-2.5 py-2 font-wdl text-xs">
+                  <option value="stock">Stock Gun [0]</option>
+                  <option value="hydra">Twin Hydra [2]</option>
+                  <option value="mortar">Arc Mortar [2]</option>
+                  <option value="siege">Heavy Siege [3]</option>
+                  <option value="rail">Rail Laser [3]</option>
+                </select>
+                <div id="mod-gun-desc" class="mt-0.5 text-[11px] text-slate-400">Chassis signature weapon</div>
+              </div>
+
+              <!-- Engine Mod -->
+              <div>
+                <label for="mod-engine-select" class="block font-wdl text-[11px] uppercase text-amber-300 mb-1">Engine Mod</label>
+                <select id="mod-engine-select" class="wdl-mod-select w-full rounded px-2.5 py-2 font-wdl text-xs">
+                  <option value="stock">Stock Drive [0]</option>
+                  <option value="gyro">Gyro Stabilizer [1]</option>
+                  <option value="turbo">Turbo Ram [2]</option>
+                  <option value="hover">Hover Kit [3]</option>
+                </select>
+                <div id="mod-engine-desc" class="mt-0.5 text-[11px] text-slate-400">Balanced chassis physics</div>
+              </div>
+
+              <!-- Utility Mod -->
+              <div>
+                <label for="mod-utility-select" class="block font-wdl text-[11px] uppercase text-amber-300 mb-1">Utility [X]</label>
+                <select id="mod-utility-select" class="wdl-mod-select w-full rounded px-2.5 py-2 font-wdl text-xs">
+                  <option value="none">None (Stock) [0]</option>
+                  <option value="overdrive">Overdrive Nitro [1]</option>
+                  <option value="mines">Mine Layer [2]</option>
+                  <option value="armor">Reactive Front [2]</option>
+                  <option value="cloak">Stealth Cloak [3]</option>
+                </select>
+                <div id="mod-utility-desc" class="mt-0.5 text-[11px] text-slate-400">No extra utility module (0 slots)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom PS2-Style Console Legend & Action Buttons -->
+      <div class="pt-2 border-t border-blue-400/20 flex items-center justify-between gap-3">
+        <button id="garage-back-btn" type="button" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-950/80 hover:bg-slate-800 border border-slate-500/60 font-wdl text-xs sm:text-sm text-amber-300 cursor-pointer">
+          <span class="wdl-ps-icon text-emerald-400">△</span> Back
+        </button>
+        <button id="garage-deploy-btn" type="button" class="arcade-btn inline-flex items-center gap-2 rounded-lg px-6 sm:px-8 py-2.5 font-wdl text-sm sm:text-lg font-bold uppercase tracking-wider text-white">
+          <span class="wdl-ps-icon text-sky-400">✕</span> <span>DEPLOY INTO ARENA</span>
         </button>
       </div>
-
-      <!-- 7 Tank Phenotypes -->
-      <div class="font-arcade text-[11px] uppercase tracking-widest text-slate-400 mb-1.5">Chassis Phenotype</div>
-      <div id="tank-class-group" class="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
-        <button type="button" data-tank="abrams" class="select-pill active rounded-xl py-2 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[11px] leading-tight">ABRAMS</button>
-        <button type="button" data-tank="goliath" class="select-pill rounded-xl py-2 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[11px] leading-tight">GOLIATH</button>
-        <button type="button" data-tank="rhino" class="select-pill rounded-xl py-2 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[11px] leading-tight">RHINO</button>
-        <button type="button" data-tank="mototank" class="select-pill rounded-xl py-2 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[11px] leading-tight">MOTO</button>
-        <button type="button" data-tank="hovertank" class="select-pill rounded-xl py-2 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[11px] leading-tight">HOVER</button>
-        <button type="button" data-tank="inferno" class="select-pill rounded-xl py-2 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[11px] leading-tight">INFERNO</button>
-        <button type="button" data-tank="hornet" class="select-pill rounded-xl py-2 px-1 border border-white/15 bg-slate-950/80 font-arcade font-bold text-[11px] leading-tight">HORNET</button>
-      </div>
-
-      <div class="mt-3 rounded-2xl bg-slate-900/80 border border-white/10 p-3">
-        <div class="flex items-center justify-between gap-2 mb-1">
-          <span id="tank-title-readout" class="font-arcade text-sm font-bold text-white uppercase">M1A1 THUNDER</span>
-          <span id="garage-weapon-readout" class="font-arcade text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">120MM CANNON</span>
-        </div>
-        <div id="tank-desc-readout" class="text-xs text-slate-300 leading-snug">Balanced MBT: Heavy armored battle tank.</div>
-
-        <!-- Live Stat Preview Bars -->
-        <div class="mt-3 grid grid-cols-3 gap-2.5 text-[10px] font-arcade uppercase text-slate-400">
-          <div>ARMOR HP <div class="h-2 bg-slate-950 rounded-full overflow-hidden mt-0.5"><div id="stat-hp-bar" class="h-full bg-emerald-400" style="width:58%;"></div></div></div>
-          <div>TOP SPEED <div class="h-2 bg-slate-950 rounded-full overflow-hidden mt-0.5"><div id="stat-spd-bar" class="h-full bg-sky-400" style="width:54%;"></div></div></div>
-          <div>FIREPOWER <div class="h-2 bg-slate-950 rounded-full overflow-hidden mt-0.5"><div id="stat-dmg-bar" class="h-full bg-amber-400" style="width:46%;"></div></div></div>
-        </div>
-        <div id="garage-armor-readout" class="mt-2 text-[11px] font-arcade text-sky-300 text-right">Front 22% Resist • Rear +32% Crit</div>
-      </div>
-
-      <!-- Garage Mod Budget Meter -->
-      <div class="mt-3 rounded-xl bg-slate-900/75 border border-amber-400/25 px-3 py-2">
-        <div class="flex items-center justify-between gap-2 mb-1.5">
-          <span class="font-arcade text-[10px] uppercase tracking-widest text-slate-400">Upgrade Slot Budget</span>
-          <span id="garage-slots-text" class="font-arcade text-xs font-bold uppercase text-emerald-300">SLOTS USED: 0 / 3</span>
-        </div>
-        <div id="garage-slots-bar" class="flex items-center gap-1.5"></div>
-      </div>
-
-      <!-- 3 Chassis Mod Slots -->
-      <div class="mt-2.5 grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <div>
-          <label class="block font-arcade text-[10px] uppercase tracking-wider text-slate-400 mb-1">Gun Mod</label>
-          <select id="mod-gun-select" class="w-full rounded-xl bg-slate-950 border border-white/15 px-2.5 py-2 text-xs font-semibold text-white">
-            <option value="stock">Stock Gun [0]</option>
-            <option value="hydra">Twin Hydra [2]</option>
-            <option value="mortar">Arc Mortar [2]</option>
-            <option value="siege">Heavy Siege [3]</option>
-            <option value="rail">Rail Laser [3]</option>
-          </select>
-        </div>
-        <div>
-          <label class="block font-arcade text-[10px] uppercase tracking-wider text-slate-400 mb-1">Engine Mod</label>
-          <select id="mod-engine-select" class="w-full rounded-xl bg-slate-950 border border-white/15 px-2.5 py-2 text-xs font-semibold text-white">
-            <option value="stock">Stock Drive [0]</option>
-            <option value="gyro">Gyro Stabilizer [1]</option>
-            <option value="turbo">Turbo Ram [2]</option>
-            <option value="hover">Hover Kit [3]</option>
-          </select>
-        </div>
-        <div>
-          <label class="block font-arcade text-[10px] uppercase tracking-wider text-slate-400 mb-1">Utility [X]</label>
-          <select id="mod-utility-select" class="w-full rounded-xl bg-slate-950 border border-white/15 px-2.5 py-2 text-xs font-semibold text-white">
-            <option value="none">None (Stock) [0]</option>
-            <option value="overdrive">Overdrive Nitro [1]</option>
-            <option value="mines">Mine Layer [2]</option>
-            <option value="armor">Reactive Front [2]</option>
-            <option value="cloak">Stealth Cloak [3]</option>
-          </select>
-        </div>
-      </div>
-
-      <button id="garage-deploy-btn" type="button" class="arcade-btn mt-4 w-full rounded-2xl py-3 font-arcade text-xl font-bold uppercase tracking-wider text-white">
-        DEPLOY INTO ARENA
-      </button>
     </div>
   </div>
 
