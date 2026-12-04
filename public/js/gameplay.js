@@ -452,7 +452,7 @@ class ATV {
     const tag = createNameSprite(this.name, this.color); tag.position.set(0, 2.85, 0); this.group.add(tag);
     scene.add(this.group);
 
-    if (currentMapId === 'iron_rail' && graphicsQuality !== 'low' && typeof tryLoadShowcaseModel === 'function') {
+    if (graphicsQuality !== 'low' && typeof tryLoadShowcaseModel === 'function') {
       const procChildren = this.chassisPivot.children.slice();
       const procRider = this.riderPivot;
       const castShadow = graphicsQuality === 'high';

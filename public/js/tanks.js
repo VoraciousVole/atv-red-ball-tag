@@ -622,11 +622,59 @@ function buildTankChassisMesh(atv, loadout) {
   });
 
   // Reactive front armor plate visual if utility mod === 'armor'
+  let armorPlate = null;
   if (loadout.mods && loadout.mods.utility === 'armor') {
-    const plate = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.42, 0.18), steelMat);
-    plate.position.set(0, 0.88, 1.62);
-    plate.rotation.x = -0.22;
-    root.add(plate);
+    armorPlate = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.42, 0.18), steelMat);
+    armorPlate.position.set(0, 0.88, 1.62);
+    armorPlate.rotation.x = -0.22;
+    root.add(armorPlate);
+  }
+
+  // Upgrade procedural fallback to our sculpted Blender .glb tank model with live team camo/stripe skins!
+  if (typeof tryLoadShowcaseModel === 'function') {
+    const procChildren = root.children.slice();
+    const glbUrl = `/models/tank-${cId}.glb`;
+    const castShadow = (typeof graphicsQuality === 'undefined' || graphicsQuality === 'high');
+    tryLoadShowcaseModel(glbUrl, (modelScene) => {
+      if (!atv.chassisPivot) return;
+      const tankModel = modelScene.clone(true);
+      tankModel.traverse((child) => {
+        if (!child.isMesh) return;
+        child.castShadow = castShadow;
+        child.receiveShadow = true;
+        if (child.material) {
+          const mats = Array.isArray(child.material) ? child.material : [child.material];
+          const cloned = mats.map((m) => {
+            const cm = m.clone();
+            if (cm.name === 'Armor_Paint') {
+              cm.map = hullTex;
+              cm.color.setHex(0xffffff);
+              cm.roughness = 0.56;
+              cm.metalness = 0.34;
+              cm.needsUpdate = true;
+            } else if (cm.name === 'Tread_Track') {
+              cm.map = getTankTreadTexture();
+              cm.color.setHex(0xffffff);
+              cm.roughness = 0.92;
+              cm.metalness = 0.18;
+              cm.needsUpdate = true;
+            } else if (cm.name === 'Brake_Light') {
+              atv.brakeLightMat = cm;
+            }
+            return cm;
+          });
+          child.material = Array.isArray(child.material) ? cloned : cloned[0];
+        }
+      });
+      // Hide procedural fallback boxes while keeping cannon mount, energy shield, and reactive armor plate
+      for (let i = 0; i < procChildren.length; i++) {
+        const ch = procChildren[i];
+        if (ch !== atv.gunGroup && ch !== atv.shieldMesh && ch !== armorPlate) {
+          ch.visible = false;
+        }
+      }
+      atv.chassisPivot.add(tankModel);
+    });
   }
 }
 
@@ -645,7 +693,7 @@ const garageTurntable = {
 };
 
 function buildMotoPreviewMesh(root, hexColor) {
-  const bMat = new THREE.MeshStandardMaterial({ color: hexColor, roughness: 0.30, metalness: 0.25 });
+  const bMat = new THREE.MeshStandardMaterial({ map: getTankHullTexture(hexColor), color: 0xffffff, roughness: 0.42, metalness: 0.25 });
   const dMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.2 });
   const rackMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.48, metalness: 0.6 });
   const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.85 });
@@ -759,6 +807,23 @@ function updateGarageTurntableModel(loadout) {
 
   if (loadout.classId === 'mototank') {
     buildMotoPreviewMesh(mockAtv.chassisPivot, hexColor);
+    if (typeof tryLoadShowcaseModel === 'function') {
+      const procChildren = mockAtv.chassisPivot.children.slice();
+      const col = new THREE.Color(hexColor);
+      tryLoadShowcaseModel('/models/raptor-atv.glb', (modelScene) => {
+        if (!mockAtv.chassisPivot.parent) return;
+        const raptor = modelScene.clone(true);
+        raptor.traverse((ch) => {
+          if (ch.isMesh && ch.material) {
+            const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+            const cmats = mats.map((m) => { const c = m.clone(); if (c.name === 'Paint_Body' && c.color) c.color.copy(col); return c; });
+            ch.material = Array.isArray(ch.material) ? cmats : cmats[0];
+          }
+        });
+        procChildren.forEach((ch) => { if (ch !== mockAtv.gunGroup && ch !== mockAtv.shieldMesh) ch.visible = false; });
+        mockAtv.chassisPivot.add(raptor);
+      });
+    }
   } else {
     buildTankChassisMesh(mockAtv, loadout);
   }
