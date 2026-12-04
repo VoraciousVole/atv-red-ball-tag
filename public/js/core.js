@@ -165,12 +165,15 @@ let matchEndDelayTimer = 0;
 let mouseFireDown = false;
 let cameraMode = 'chase'; // 'chase' | 'topdown'
 let hitIndicatorTimer = 0;
+let cameraShake = 0;
+function addCameraShake(amt) { cameraShake = Math.min(1.6, Math.max(cameraShake, amt || 0)); }
 
 const atvs = [];
 let playerATV = null;
 let redBall = null;
 const projectiles = [];
 const explosions = [];
+const wrecks = [];
 const pickups = [];
 const barrels = [];
 const mines = [];
@@ -260,23 +263,23 @@ class SoundEngine {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
     const isRapid = weaponType === 'rapid';
-    const isNuke = weaponType === 'nuke';
-    const dur = isRapid ? 0.10 : (isNuke ? 0.34 : 0.22);
+    const isHeavy = weaponType === 'nuke' || weaponType === 'heavy';
+    const dur = isRapid ? 0.10 : (isHeavy ? 0.38 : 0.22);
     // Low-end cannon punch
     const o = this.ctx.createOscillator(), g = this.ctx.createGain();
-    o.type = isRapid ? 'sawtooth' : 'triangle';
-    o.frequency.setValueAtTime(isNuke ? 120 : (isRapid ? 240 : 170), now);
-    o.frequency.exponentialRampToValueAtTime(isRapid ? 68 : 34, now + dur);
-    g.gain.setValueAtTime(isNuke ? 0.28 : (isRapid ? 0.11 : 0.20), now);
+    o.type = isRapid ? 'sawtooth' : (isHeavy ? 'sine' : 'triangle');
+    o.frequency.setValueAtTime(isHeavy ? 96 : (isRapid ? 240 : 170), now);
+    o.frequency.exponentialRampToValueAtTime(isRapid ? 68 : (isHeavy ? 26 : 36), now + dur);
+    g.gain.setValueAtTime(isHeavy ? 0.32 : (isRapid ? 0.11 : 0.20), now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
     o.connect(g); g.connect(this.ctx.destination); o.start(now); o.stop(now + dur + 0.02);
     // Muzzle blast crack
-    const len = Math.floor(this.ctx.sampleRate * (isRapid ? 0.06 : 0.16));
+    const len = Math.floor(this.ctx.sampleRate * (isRapid ? 0.06 : (isHeavy ? 0.22 : 0.16)));
     const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * (isRapid ? 0.02 : 0.05)));
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (this.ctx.sampleRate * (isRapid ? 0.02 : (isHeavy ? 0.075 : 0.05))));
     const n = this.ctx.createBufferSource(); n.buffer = buf;
-    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = isNuke ? 420 : 900;
-    const ng = this.ctx.createGain(); ng.gain.setValueAtTime(isRapid ? 0.09 : 0.16, now); ng.gain.exponentialRampToValueAtTime(0.001, now + (isRapid ? 0.06 : 0.16));
+    const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = isHeavy ? 360 : 900;
+    const ng = this.ctx.createGain(); ng.gain.setValueAtTime(isRapid ? 0.09 : (isHeavy ? 0.22 : 0.16), now); ng.gain.exponentialRampToValueAtTime(0.001, now + (isRapid ? 0.06 : (isHeavy ? 0.22 : 0.16)));
     n.connect(f); f.connect(ng); ng.connect(this.ctx.destination); n.start(now);
   }
   playExplosion(big) {

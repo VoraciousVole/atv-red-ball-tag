@@ -273,7 +273,7 @@ function sendP2PTick() {
 
 async function syncRoomOnce() {
   if (!mp.active || !mp.roomCode) return;
-  const body = { roomCode: mp.roomCode, playerId: mp.playerId, name: config.playerName };
+  const body = { roomCode: mp.roomCode, playerId: mp.playerId, name: config.playerName, tankClass: config.tankClass, mods: config.mods };
   if (mp.rtcOutQueue.length) { body.rtcOut = mp.rtcOutQueue.splice(0, 20); }
   if (mp.isHost && !matchActive) {
     body.settings = { duration: config.durationMinutes, lives: config.lives, modBudget: config.modBudget, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
@@ -324,7 +324,11 @@ async function syncRoomOnce() {
         if (peerOpen) return;
         let a = atvs.find((x) => x.id === p.id);
         if (!a) {
-          a = new ATV({ id: p.id, name: p.name, color: p.color, hexColor: parseInt(p.color.replace('#', ''), 16), isPlayer: false, isRemote: true, startX: p.x || 0, startZ: p.z || 72 });
+          a = new ATV({
+            id: p.id, name: p.name, color: p.color, hexColor: parseInt(p.color.replace('#', ''), 16),
+            isPlayer: false, isRemote: true, startX: p.x || 0, startZ: p.z || 72,
+            tankClass: p.tankClass || 'abrams', mods: p.mods || null
+          });
           atvs.push(a);
         }
         a.applyNetSnapshot(p);
@@ -361,10 +365,11 @@ function stopSyncLoops() {
 function renderMpRoster() {
   const rEl = document.getElementById('mp-roster');
   rEl.innerHTML = mp.players.map((p) => `
-    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-950/80 border border-white/10">
+    <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-950/85 border border-white/15">
       <span class="w-2 h-2 rounded-full" style="background:${p.color}"></span>
       <span class="font-semibold text-white">${p.name}</span>
-      ${p.id === mp.hostId ? '<span class="text-[9px] font-arcade text-sky-300">HOST</span>' : ''}
+      <span class="text-[9px] font-wdl text-amber-300 uppercase">[${p.tankClass || 'abrams'}]</span>
+      ${p.id === mp.hostId ? '<span class="text-[9px] font-wdl text-sky-300">HOST</span>' : ''}
     </span>`).join('');
   document.getElementById('mp-role-badge').textContent = mp.isHost ? 'HOST' : 'GUEST';
   document.getElementById('mp-wait-note').classList.toggle('hidden', mp.isHost);
@@ -559,6 +564,15 @@ function updateCamera(dt) {
   const desiredLook = new THREE.Vector3(activeTarget.pos.x + sinH * lookAhead, activeTarget.pos.y + lookY, activeTarget.pos.z + cosH * lookAhead);
 
   camera.position.lerp(desiredPos, Math.min(1, dt * (isTopDown ? 6.5 : 8.5)));
+  if (cameraShake > 0.005) {
+    const s = cameraShake * (isTopDown ? 0.65 : 0.42);
+    camera.position.x += (Math.random() - 0.5) * s;
+    camera.position.y += (Math.random() - 0.5) * s * 0.85;
+    camera.position.z += (Math.random() - 0.5) * s;
+    cameraShake = Math.max(0, cameraShake - dt * 2.8);
+  } else {
+    cameraShake = 0;
+  }
   if (!_camLookInit) {
     _camLookTarget.copy(desiredLook);
     _camLookInit = true;
@@ -775,7 +789,7 @@ function setupUI() {
   document.getElementById('mp-create-btn').addEventListener('click', async () => {
     showMpErr(''); config.playerName = document.getElementById('player-name-input').value.trim() || 'Host';
     try {
-      const d = await apiPost('/room/create', { playerId: mp.playerId, name: config.playerName, duration: config.durationMinutes, lives: config.lives, modBudget: config.modBudget, botCount: config.botCount, difficulty: config.difficulty, map: config.map });
+      const d = await apiPost('/room/create', { playerId: mp.playerId, name: config.playerName, tankClass: config.tankClass, mods: config.mods, duration: config.durationMinutes, lives: config.lives, modBudget: config.modBudget, botCount: config.botCount, difficulty: config.difficulty, map: config.map });
       if (!d.ok) { showMpErr(d.error || 'Could not create room.'); return; }
       mp.active = true; mp.roomCode = d.roomCode; mp.hostId = d.hostId; mp.isHost = true; mp.players = d.players;
       document.getElementById('mp-room-code-display').textContent = d.roomCode;
@@ -790,7 +804,7 @@ function setupUI() {
     const code = document.getElementById('mp-code-input').value.trim().toUpperCase();
     if (code.length !== 4) { showMpErr('Enter a 4-character room code.'); return; }
     try {
-      const d = await apiPost('/room/join', { roomCode: code, playerId: mp.playerId, name: config.playerName });
+      const d = await apiPost('/room/join', { roomCode: code, playerId: mp.playerId, name: config.playerName, tankClass: config.tankClass, mods: config.mods });
       if (!d.ok) { showMpErr(d.error || 'Room not found.'); return; }
       mp.active = true; mp.roomCode = d.roomCode; mp.hostId = d.hostId; mp.isHost = (d.hostId === mp.playerId); mp.players = d.players;
       document.getElementById('mp-room-code-display').textContent = d.roomCode;

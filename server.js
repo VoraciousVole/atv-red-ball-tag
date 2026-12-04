@@ -17,9 +17,13 @@ const PLAYER_COLORS = [
   '#06b6d4',
   '#f43f5e'
 ];
-const VALID_MAPS = new Set(['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail']);
+const VALID_MAPS = new Set(['steel_mill', 'pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail']);
 const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
-const VALID_DURATIONS = new Set([1, 5, 10, 15]);
+const VALID_DURATIONS = new Set([1, 3, 5, 10, 15]);
+const VALID_TANKS = new Set(['abrams', 'goliath', 'rhino', 'mototank', 'hovertank', 'inferno', 'hornet']);
+const VALID_GUN_MODS = new Set(['stock', 'hydra', 'mortar', 'siege', 'rail']);
+const VALID_ENG_MODS = new Set(['stock', 'gyro', 'turbo', 'hover']);
+const VALID_UTIL_MODS = new Set(['none', 'overdrive', 'mines', 'armor', 'cloak']);
 const MAX_PLAYERS = 8;
 const MAX_BODY_BYTES = 256 * 1024;
 const PLAYER_TTL_MS = 20_000;
@@ -34,17 +38,38 @@ function sanitizeId(id) {
   return String(id || '').trim().slice(0, 40);
 }
 
+function sanitizeTankClass(tc, fallback = 'abrams') {
+  const s = String(tc || '').trim().toLowerCase();
+  return VALID_TANKS.has(s) ? s : fallback;
+}
+
+function sanitizeMods(input, fallback = { gun: 'stock', engine: 'stock', utility: 'none' }) {
+  const m = (input && typeof input === 'object') ? input : fallback;
+  const g = String(m.gun || 'stock');
+  const e = String(m.engine || 'stock');
+  const u = String(m.utility || 'none');
+  return {
+    gun: VALID_GUN_MODS.has(g) ? g : 'stock',
+    engine: VALID_ENG_MODS.has(e) ? e : 'stock',
+    utility: VALID_UTIL_MODS.has(u) ? u : 'none'
+  };
+}
+
 function sanitizeSettings(input = {}, base = {}) {
   const durationNum = Number(input.duration ?? base.duration ?? 5);
+  const livesNum = Number(input.lives ?? base.lives ?? 3);
+  const modBudgetNum = Number(input.modBudget ?? base.modBudget ?? 3);
   const botCountNum = Number(input.botCount ?? base.botCount ?? 3);
   const difficulty = String(input.difficulty ?? base.difficulty ?? 'medium');
-  const map = String(input.map ?? base.map ?? 'pine_valley');
+  const map = String(input.map ?? base.map ?? 'steel_mill');
 
   return {
     duration: VALID_DURATIONS.has(durationNum) ? durationNum : 5,
+    lives: Number.isFinite(livesNum) ? Math.max(1, Math.min(9, Math.round(livesNum))) : 3,
+    modBudget: Number.isFinite(modBudgetNum) ? Math.max(0, Math.min(5, Math.round(modBudgetNum))) : 3,
     botCount: Number.isFinite(botCountNum) ? Math.max(0, Math.min(6, Math.round(botCountNum))) : 3,
     difficulty: VALID_DIFFICULTIES.has(difficulty) ? difficulty : 'medium',
-    map: VALID_MAPS.has(map) ? map : 'pine_valley'
+    map: VALID_MAPS.has(map) ? map : 'steel_mill'
   };
 }
 
@@ -73,6 +98,8 @@ function serializePlayers(room) {
     id: p.id,
     name: p.name,
     color: p.color,
+    tankClass: p.tankClass || 'abrams',
+    mods: p.mods || { gun: 'stock', engine: 'stock', utility: 'none' },
     x: p.x,
     y: p.y,
     z: p.z,
@@ -119,18 +146,20 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
     }
   }
 
-  function createRoom({ playerId, name, duration, botCount, difficulty, map }) {
+  function createRoom({ playerId, name, duration, lives, modBudget, botCount, difficulty, map, tankClass, mods }) {
     const pid = sanitizeId(playerId);
     if (!pid) return { statusCode: 400, body: { ok: false, error: 'Missing playerId.' } };
 
     const now = Date.now();
     const roomCode = generateRoomCode(rooms);
-    const settings = sanitizeSettings({ duration, botCount, difficulty, map });
+    const settings = sanitizeSettings({ duration, lives, modBudget, botCount, difficulty, map });
     const players = new Map();
     players.set(pid, {
       id: pid,
       name: sanitizeName(name, 'Host'),
       color: PLAYER_COLORS[0],
+      tankClass: sanitizeTankClass(tankClass),
+      mods: sanitizeMods(mods),
       x: 0,
       y: 0,
       z: 72,
@@ -170,7 +199,7 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
     };
   }
 
-  function joinRoom({ roomCode, playerId, name }) {
+  function joinRoom({ roomCode, playerId, name, tankClass, mods }) {
     const code = String(roomCode || '').trim().toUpperCase();
     const pid = sanitizeId(playerId);
     if (code.length !== 4 || !pid) {
@@ -186,6 +215,8 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
     const existing = room.players.get(pid);
     if (existing) {
       existing.name = sanitizeName(name, existing.name);
+      if (tankClass) existing.tankClass = sanitizeTankClass(tankClass, existing.tankClass);
+      if (mods) existing.mods = sanitizeMods(mods, existing.mods);
       existing.lastSeen = now;
     } else {
       if (room.players.size >= MAX_PLAYERS) {
@@ -195,6 +226,8 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
         id: pid,
         name: sanitizeName(name, 'Rider'),
         color: pickColor(room.players),
+        tankClass: sanitizeTankClass(tankClass),
+        mods: sanitizeMods(mods),
         x: 0,
         y: 0,
         z: 72,
@@ -276,7 +309,7 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
     };
   }
 
-  function syncRoom({ roomCode, playerId, name, rtcOut, settings, self, hostState, claim }) {
+  function syncRoom({ roomCode, playerId, name, tankClass, mods, rtcOut, settings, self, hostState, claim }) {
     const code = String(roomCode || '').trim().toUpperCase();
     const pid = sanitizeId(playerId);
     if (code.length !== 4 || !pid) {
@@ -298,6 +331,8 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
         id: pid,
         name: sanitizeName(name, 'Rider'),
         color: pickColor(room.players),
+        tankClass: sanitizeTankClass(tankClass),
+        mods: sanitizeMods(mods),
         x: 0,
         y: 0,
         z: 72,
@@ -313,6 +348,8 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
       room.players.set(pid, player);
     } else {
       if (name) player.name = sanitizeName(name, player.name);
+      if (tankClass) player.tankClass = sanitizeTankClass(tankClass, player.tankClass);
+      if (mods) player.mods = sanitizeMods(mods, player.mods);
       player.lastSeen = now;
     }
 

@@ -546,4 +546,50 @@ function buildDesertDunesFeatures() {
       worldGroup.add(fg);
     });
   });
+
+  // 5. Gritty WDL Desert Fortress Outposts, Watchtowers & Tactical Concrete Cover
+  const bunkerMat = new THREE.MeshStandardMaterial({
+    map: typeof getConcreteBunkerTexture === 'function' ? getConcreteBunkerTexture() : null,
+    color: 0xd4a373, roughness: 0.92, metalness: 0.06
+  });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.65, metalness: 0.55 });
+  const barrierMat = new THREE.MeshStandardMaterial({ color: 0x6b5b4b, roughness: 0.94 });
+
+  // 4 Desert Outpost Watchtowers & Bunker Walls
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * Math.PI * 2 + 0.78;
+    const bx = Math.cos(ang) * 112, bz = Math.sin(ang) * 112;
+    const by = getBaseTerrainHeight(bx, bz);
+    const g = new THREE.Group(); g.position.set(bx, by, bz); g.rotation.y = -ang;
+    const bkr = new THREE.Mesh(new THREE.BoxGeometry(10, 5.2, 10), bunkerMat); bkr.position.y = 2.5; bkr.castShadow = true; bkr.receiveShadow = true; g.add(bkr);
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(3.4, 15, 3.4), steelMat); tower.position.set(0, 10, 0); tower.castShadow = true; g.add(tower);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.2, 5.6), bunkerMat); cab.position.set(0, 18.2, 0); g.add(cab);
+    worldGroup.add(g);
+    boxObstacles.push({ x: bx, z: bz, hw: 5.5, hd: 5.5 });
+  }
+
+  // 6 Concrete Jersey Barrier Cover Clusters in the mid-combat ring
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2 + 0.25;
+    const cx = Math.cos(ang) * 54, cz = Math.sin(ang) * 54;
+    const cy = getBaseTerrainHeight(cx, cz);
+    const cg = new THREE.Group(); cg.position.set(cx, cy, cz); cg.rotation.y = -ang;
+    [-3.6, 0, 3.6].forEach((oz) => {
+      const b = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.45, 2.7, 4), barrierMat);
+      b.rotation.y = Math.PI * 0.25; b.position.set(0, 1.3, oz); b.castShadow = true; cg.add(b);
+    });
+    worldGroup.add(cg);
+    boxObstacles.push({ x: cx, z: cz, hw: 2.0, hd: 5.2 });
+  }
+
+  if (typeof getWdlBillboardTexture === 'function') {
+    [{ x: -132, z: 0, ry: Math.PI * 0.5, l1: 'WDL', l2: 'DESERT FORTRESS', acc: '#f97316' }, { x: 132, z: 0, ry: -Math.PI * 0.5, l1: 'DANGER', l2: 'TANK COMBAT ZONE', acc: '#facc15' }].forEach((bb) => {
+      const by = getBaseTerrainHeight(bb.x, bb.z);
+      const g = new THREE.Group(); g.position.set(bb.x, by, bb.z); g.rotation.y = bb.ry;
+      [-5.5, 5.5].forEach((lx) => { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.8, 17, 0.8), steelMat); leg.position.set(lx, 8.5, 0); g.add(leg); });
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(17, 8.5, 0.8), new THREE.MeshStandardMaterial({ map: getWdlBillboardTexture(bb.l1, bb.l2, bb.acc), roughness: 0.65 }));
+      sign.position.set(0, 16.5, 0.4); g.add(sign);
+      worldGroup.add(g);
+    });
+  }
 }

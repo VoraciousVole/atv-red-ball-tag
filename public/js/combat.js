@@ -26,6 +26,7 @@ function clearCombatEntities() {
   }
   projectiles.length = 0;
   explosions.length = 0;
+  wrecks.length = 0;
   pickups.length = 0;
   barrels.length = 0;
   mines.length = 0;
@@ -222,6 +223,86 @@ function updateExplosions(dt) {
     e.mesh.scale.setScalar(sc);
     e.mat.opacity = (1 - t) * 0.82;
   }
+}
+
+// ---- Smoking Charred Tank Wrecks ----
+function spawnTankWreck(atv) {
+  const grp = ensureCombatGroup();
+  if (!grp || !atv) return;
+  const sc = (atv.loadout && atv.loadout.scale) || 1.2;
+  const wGrp = new THREE.Group();
+  wGrp.position.set(atv.pos.x, getTerrainHeight(atv.pos.x, atv.pos.z), atv.pos.z);
+  wGrp.rotation.y = atv.heading;
+  wGrp.scale.setScalar(sc);
+
+  const charMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.96, metalness: 0.25 });
+  const emberMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.62, 2.8), charMat);
+  hull.position.set(0, 0.52, 0); hull.rotation.z = (Math.random() - 0.5) * 0.28; wGrp.add(hull);
+  const turret = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.45, 1.4), charMat);
+  turret.position.set((Math.random() - 0.5) * 0.4, 1.05, -0.1);
+  turret.rotation.set(0.18, (Math.random() - 0.5) * 0.9, 0.22);
+  wGrp.add(turret);
+  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), emberMat);
+  glow.position.set(0, 0.85, 0); wGrp.add(glow);
+
+  grp.add(wGrp);
+  wrecks.push({ mesh: wGrp, x: atv.pos.x, y: wGrp.position.y, z: atv.pos.z, sc, life: 0, maxLife: 2.6, smokeTimer: 0 });
+}
+
+function updateWrecks(dt) {
+  for (let i = wrecks.length - 1; i >= 0; i--) {
+    const w = wrecks[i];
+    w.life += dt;
+    if (w.life >= w.maxLife) {
+      if (w.mesh.parent) w.mesh.parent.remove(w.mesh);
+      wrecks.splice(i, 1);
+      continue;
+    }
+    w.smokeTimer -= dt;
+    if (w.smokeTimer <= 0) {
+      w.smokeTimer = 0.11;
+      const isFlame = Math.random() < 0.35;
+      spawnParticle(
+        w.x + (Math.random() - 0.5) * 1.2 * w.sc,
+        w.y + 0.9 * w.sc,
+        w.z + (Math.random() - 0.5) * 1.2 * w.sc,
+        (Math.random() - 0.5) * 2.0,
+        4.5 + Math.random() * 2.5,
+        (Math.random() - 0.5) * 2.0,
+        isFlame ? 0xff6b00 : 0x18181b,
+        (isFlame ? 0.65 : 1.05) * Math.min(1.4, w.sc)
+      );
+    }
+  }
+}
+
+let _damageFlashTimer = 0;
+function flashDamageVignette(hitZone) {
+  const el = document.getElementById('damage-vignette');
+  if (!el) return;
+  const isFrontBlock = hitZone === 'front';
+  el.style.boxShadow = isFrontBlock
+    ? 'inset 0 0 80px 18px rgba(56, 189, 248, 0.55)'
+    : 'inset 0 0 110px 28px rgba(220, 38, 38, 0.72)';
+  el.style.opacity = '1';
+  _damageFlashTimer = 0.28;
+}
+
+function updateTargetLockReticle() {
+  const ret = document.getElementById('aim-reticle');
+  if (!ret || !playerATV || !playerATV.alive || playerATV.respawnTimer > 0 || cameraMode === 'topdown') return;
+  const fx = Math.sin(playerATV.heading), fz = Math.cos(playerATV.heading);
+  let locked = false;
+  for (let i = 0; i < atvs.length; i++) {
+    const t = atvs[i];
+    if (t === playerATV || !t.alive || t.respawnTimer > 0 || t.cloakTimer > 0) continue;
+    const dx = t.pos.x - playerATV.pos.x, dz = t.pos.z - playerATV.pos.z;
+    const hd = Math.hypot(dx, dz);
+    if (hd < 4 || hd > 135) continue;
+    if ((dx * fx + dz * fz) / hd > 0.965) { locked = true; break; }
+  }
+  ret.classList.toggle('reticle-locked', locked);
 }
 
 // ---- Active Utility Abilities ([E] / UTIL Button) ----
@@ -462,7 +543,13 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
   if (atv.isPlayer || !playerATV || atv.pos.distanceTo(playerATV.pos) < 95) {
     if (def.ignoreFrontArmor) sound.playFlame();
     else if (def.bounces) sound.playLaser();
-    else sound.playCannon(wId === 'standard' && def.cooldown < 0.3 ? 'rapid' : wId);
+    else {
+      const sndKind = wId !== 'standard' ? wId : (def.cooldown < 0.3 ? 'rapid' : (def.damage >= 38 ? 'heavy' : 'standard'));
+      sound.playCannon(sndKind);
+    }
+  }
+  if (atv.isPlayer && typeof addCameraShake === 'function') {
+    addCameraShake(def.damage >= 38 ? 0.36 : (def.cooldown < 0.25 ? 0.06 : 0.16));
   }
 
   if (!fromNet && wId !== 'standard') {
@@ -608,12 +695,16 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
     else if (hitZone === 'side') showHitIndicator(`DIRECT HIT -${dmg}`, 'bg-white/20 border-white/50 text-white');
   } else if (target.isPlayer) {
     sound.playHit(isFatal, hitZone);
+    if (typeof addCameraShake === 'function') addCameraShake(hitZone === 'rear' ? 0.78 : (hitZone === 'front' ? 0.28 : 0.48));
+    flashDamageVignette(hitZone);
     if (hitZone === 'rear') showHitIndicator(`REAR HIT! -${dmg}`, 'bg-red-600/50 border-red-300 text-red-100');
     else if (hitZone === 'front' && !ignoreFrontArmor) showHitIndicator(`ARMOR BLOCK -${dmg}`, 'bg-sky-500/30 border-sky-300 text-sky-100');
   }
 
   if (isFatal) {
     spawnExplosion(target.pos.x, target.pos.y + 1.4, target.pos.z, 10.5, 0xff5500, true);
+    spawnTankWreck(target);
+    if (target.isPlayer && typeof addCameraShake === 'function') addCameraShake(1.15);
     target.deaths += 1;
     target.lives = Math.max(0, target.lives - 1);
     if (attacker && attacker !== target) {
@@ -1068,10 +1159,18 @@ function updateVehicleRamming() {
 function updateCombatSystem(dt) {
   updateProjectiles(dt);
   updateExplosions(dt);
+  updateWrecks(dt);
   updatePickups(dt);
   updateBarrels(dt);
   updateMines(dt);
   updateVehicleRamming();
+  updateTargetLockReticle();
+
+  if (_damageFlashTimer > 0) {
+    _damageFlashTimer = Math.max(0, _damageFlashTimer - dt);
+    const dv = document.getElementById('damage-vignette');
+    if (dv) dv.style.opacity = (_damageFlashTimer / 0.28).toFixed(2);
+  }
 
   if (matchEndDelayTimer > 0) {
     matchEndDelayTimer -= dt;

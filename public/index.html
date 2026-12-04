@@ -13,123 +13,137 @@
 <body class="text-slate-100">
   <canvas id="game-canvas"></canvas>
 
-  <!-- IN-GAME HUD -->
+  <!-- IN-GAME WDL PS2 HUD -->
   <div id="hud-layer" class="fixed inset-0 pointer-events-none z-10 hidden">
-    <!-- Subtle Forward Cannon Aiming Reticle & Directional Hit Feedback -->
-    <div id="aim-reticle" class="fixed left-1/2 top-[43%] -translate-x-1/2 -translate-y-1/2 pointer-events-none opacity-65">
-      <div class="w-8 h-8 rounded-full border-2 border-amber-300/80 flex items-center justify-center shadow-[0_0_8px_rgba(251,191,36,0.45)]">
-        <div class="w-1.5 h-1.5 rounded-full bg-red-400"></div>
+    <!-- Directional Hit / Front-Armor Block Vignette -->
+    <div id="damage-vignette" class="fixed inset-0 pointer-events-none opacity-0"></div>
+
+    <!-- Dynamic Forward Cannon Target-Lock Reticle & Hit Feedback -->
+    <div id="aim-reticle" class="wdl-reticle fixed left-1/2 top-[43%] -translate-x-1/2 -translate-y-1/2 pointer-events-none">
+      <div class="wdl-reticle-ring w-10 h-10 rounded-full border-2 border-amber-300/75 flex items-center justify-center">
+        <div class="wdl-reticle-dot w-1.5 h-1.5 rounded-full bg-amber-300"></div>
       </div>
     </div>
     <div class="fixed left-1/2 top-[50%] -translate-x-1/2 pointer-events-none">
       <div id="hit-indicator" class="hidden"></div>
     </div>
 
-    <!-- Top-Left Leaderboard (minimizable via HUD toggle) -->
-    <div id="hud-leaderboard-card" class="fixed top-2.5 left-2.5 glass-panel rounded-2xl p-2 w-48 sm:w-60">
-      <div class="flex items-center justify-between border-b border-white/10 pb-1 mb-1 gap-1">
-        <span class="font-arcade text-[10px] sm:text-[11px] uppercase tracking-widest text-amber-300 font-bold">Combat Standings</span>
+    <!-- Top-Left WDL Combat Standings (toggleable via ☰ HUD) -->
+    <div id="hud-leaderboard-card" class="wdl-hud-panel fixed top-2.5 left-2.5 rounded-lg p-2 w-48 sm:w-60">
+      <div class="flex items-center justify-between border-b border-amber-400/25 pb-1 mb-1 gap-1">
+        <span class="font-wdl text-[10px] uppercase text-amber-300 font-bold">Standings</span>
         <div class="flex items-center gap-1">
-          <span id="hud-net-badge" class="hidden text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">⚡ P2P</span>
-          <span id="hud-diff-tag" class="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-white/10 text-slate-300">MED</span>
+          <span id="hud-net-badge" class="hidden text-[9px] font-wdl px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">⚡ P2P</span>
+          <span id="hud-diff-tag" class="text-[9px] font-wdl uppercase px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-white/10">MED</span>
         </div>
       </div>
       <div id="leaderboard-list" class="space-y-1 text-xs"></div>
     </div>
 
-    <!-- Top-Center Timer, Status, Shield & Kill Feed -->
+    <!-- Top-Center WDL Steel Timer, Status, Shield & Kill Feed -->
     <div class="fixed top-2.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1">
-      <div class="glass-panel rounded-2xl px-3.5 py-1.5 flex items-center gap-2.5">
+      <div class="wdl-hud-panel rounded-lg px-3.5 py-1.5 flex items-center gap-2.5">
         <div class="text-center">
-          <div class="text-[9px] uppercase tracking-widest text-slate-400 font-bold leading-none">Time</div>
-          <div id="hud-timer" class="font-arcade text-xl sm:text-2xl font-bold tracking-wider text-white leading-tight">05:00</div>
+          <div class="text-[8px] font-wdl uppercase text-slate-400 leading-none">Time</div>
+          <div id="hud-timer" class="font-wdl text-lg sm:text-xl font-bold tracking-wider text-amber-300 leading-tight">05:00</div>
         </div>
-        <div class="h-6 w-px bg-white/15"></div>
-        <div id="status-banner" class="font-arcade text-xs sm:text-sm font-bold uppercase tracking-wide px-2.5 py-0.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 whitespace-nowrap">
+        <div class="h-6 w-px bg-amber-400/25"></div>
+        <div id="status-banner" class="font-wdl text-[10px] sm:text-xs font-bold uppercase px-2 py-0.5 rounded bg-slate-950/80 border border-sky-400/40 text-sky-300 whitespace-nowrap">
           4 TANKS ALIVE
         </div>
       </div>
-      <div id="immunity-wrap" class="hidden glass-panel rounded-full px-3 py-0.5 flex items-center gap-2 border border-cyan-400/50">
-        <span id="immunity-label" class="font-arcade text-[10px] font-bold uppercase text-cyan-300">Spawn Shield</span>
-        <div class="w-20 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+      <div id="immunity-wrap" class="hidden wdl-hud-panel rounded-full px-3 py-0.5 flex items-center gap-2 border border-cyan-400/60">
+        <span id="immunity-label" class="font-wdl text-[9px] font-bold uppercase text-cyan-300">Spawn Shield</span>
+        <div class="w-20 h-1.5 bg-slate-950 rounded-full overflow-hidden">
           <div id="immunity-bar" class="h-full bg-gradient-to-r from-cyan-400 to-sky-300" style="width:100%;"></div>
         </div>
-        <span id="immunity-text" class="font-arcade text-[11px] font-bold text-white">2.5s</span>
+        <span id="immunity-text" class="font-wdl text-[10px] font-bold text-white">2.5s</span>
       </div>
-      <div id="tipped-banner" class="hidden rounded-xl px-3.5 py-1 bg-red-600/90 border border-red-300 font-arcade text-xs font-bold uppercase tracking-wider text-white shadow-lg">
+      <div id="tipped-banner" class="hidden rounded px-3.5 py-1 bg-red-600/95 border-2 border-amber-300 font-wdl text-xs font-bold uppercase text-white shadow-lg">
         WIPED OUT! Press [R] to Recover
       </div>
       <div id="kill-feed" class="mt-0.5 flex flex-col items-center gap-1"></div>
     </div>
 
-    <!-- Top-Right Collapsible HUD Drawer -->
+    <!-- Top-Right Collapsible WDL HUD Drawer (All Controls Toggleable!) -->
     <div class="fixed top-2.5 right-2.5 flex flex-col items-end gap-1.5 pointer-events-auto z-30">
-      <button id="toggle-hud-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-sky-300 cursor-pointer">☰ HUD</button>
+      <button id="toggle-hud-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-amber-300 cursor-pointer">☰ HUD</button>
       <div id="hud-menu-drawer" class="flex flex-col items-end gap-1.5">
-        <button id="toggle-cam-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-sky-300 cursor-pointer">📷 Chase Cam</button>
-        <button id="toggle-minimap-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-emerald-300 cursor-pointer">🗺️ Hide Map</button>
-        <button id="reset-atv-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-amber-300 cursor-pointer">[R] Reset</button>
-        <button id="hud-fs-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-sky-300 cursor-pointer">⛶ Fullscreen</button>
+        <button id="toggle-cam-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-sky-300 cursor-pointer">📷 Chase Cam</button>
+        <button id="toggle-minimap-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-emerald-300 cursor-pointer">🗺️ Hide Map</button>
+        <button id="reset-atv-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-amber-300 cursor-pointer">[R] Reset</button>
+        <button id="hud-fs-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-sky-300 cursor-pointer">⛶ Fullscreen</button>
         <div class="flex items-center gap-1.5">
-          <button id="mute-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-slate-200 cursor-pointer">🔊</button>
-          <button id="quit-btn" type="button" class="glass-panel hover:bg-slate-800/90 rounded-xl px-2.5 py-1.5 text-xs font-arcade font-bold uppercase text-slate-200 cursor-pointer">Lobby</button>
+          <button id="mute-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-slate-200 cursor-pointer">🔊</button>
+          <button id="quit-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-slate-200 cursor-pointer">Lobby</button>
         </div>
       </div>
     </div>
 
-    <!-- Bottom-Left Combat Dashboard (HP, Lives, Weapon, Reload, Speed) -->
-    <div id="hud-speed-card" class="fixed bottom-3 left-3 glass-panel rounded-2xl p-2.5 sm:p-3 w-56 sm:w-72">
-      <!-- Health & Lives -->
-      <div class="flex items-center justify-between mb-1">
-        <div class="flex items-center gap-2">
+    <!-- Bottom-Left WDL PS2 Steel Combat Gauge (Curved HP Arc + Weapon/Util/Speed — toggleable via ☰ HUD) -->
+    <div id="hud-speed-card" class="wdl-hud-panel fixed bottom-3 left-3 rounded-xl p-2.5 w-60 sm:w-76 flex items-center gap-2.5">
+      <!-- Iconic Curved WDL Armor/HP Arc Gauge -->
+      <div class="relative w-12 h-24 shrink-0 flex items-center justify-center">
+        <svg viewBox="0 0 54 104" class="w-full h-full">
+          <defs>
+            <linearGradient id="wdlHpGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#22c55e" />
+              <stop offset="55%" stop-color="#eab308" />
+              <stop offset="100%" stop-color="#ef4444" />
+            </linearGradient>
+          </defs>
+          <path d="M 46 8 A 44 44 0 0 0 46 96" fill="none" stroke="#1e293b" stroke-width="11" stroke-linecap="round" />
+          <path id="hud-hp-arc" d="M 46 8 A 44 44 0 0 0 46 96" fill="none" stroke="url(#wdlHpGrad)" stroke-width="8" stroke-linecap="round" stroke-dasharray="138" stroke-dashoffset="0" />
+        </svg>
+        <div class="absolute right-0 text-right leading-none">
+          <div id="hud-speed" class="font-wdl text-base sm:text-lg font-bold text-white">0</div>
+          <div class="font-wdl text-[8px] text-amber-300">MPH</div>
+        </div>
+      </div>
+
+      <!-- Right Side of Gauge Pod: HP, Lives, Weapon, Utility -->
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between gap-1 mb-1">
           <span id="hud-lives-text" class="font-arcade text-sm font-bold text-rose-400 tracking-wider">♥♥♥</span>
-          <span id="hud-kills-text" class="font-arcade text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-amber-200">0 KILLS</span>
+          <span id="hud-kills-text" class="font-wdl text-[9px] px-1.5 py-0.5 rounded bg-slate-950 border border-amber-400/50 text-amber-300">0 KILLS</span>
+          <span id="hud-hp-text" class="font-wdl text-[10px] text-emerald-400">100/100</span>
         </div>
-        <span id="hud-hp-text" class="font-arcade text-xs font-bold text-emerald-300">100/100</span>
-      </div>
-      <div class="w-full h-2.5 bg-slate-900/90 rounded-full overflow-hidden border border-white/15 mb-2">
-        <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-emerald-500 to-green-400" style="width:100%;"></div>
-      </div>
-
-      <!-- Weapon & Reload -->
-      <div class="flex items-center justify-between mb-1">
-        <span id="hud-weapon-name" class="font-arcade text-xs font-bold uppercase text-amber-200">120MM CANNON</span>
-        <span id="hud-weapon-ammo" class="font-arcade text-xs font-bold text-white">∞</span>
-      </div>
-      <div class="w-full h-1.5 bg-slate-900/90 rounded-full overflow-hidden border border-white/10 mb-1.5">
-        <div id="hud-reload-bar" class="h-full bg-gradient-to-r from-amber-500 to-yellow-300" style="width:100%;"></div>
-      </div>
-
-      <!-- Active Utility Readiness -->
-      <div class="flex items-center justify-between mb-0.5">
-        <span id="hud-util-name" class="font-arcade text-[10px] font-bold uppercase text-sky-300">[X] OVERDRIVE READY</span>
-      </div>
-      <div class="w-full h-1.5 bg-slate-900/90 rounded-full overflow-hidden border border-white/10 mb-2">
-        <div id="hud-util-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-300" style="width:100%;"></div>
-      </div>
-
-      <!-- Speed & Terrain Badges -->
-      <div class="flex items-baseline justify-between">
-        <div>
-          <span id="hud-speed" class="font-arcade text-xl sm:text-2xl font-bold text-white">0</span>
-          <span class="text-[11px] font-bold text-slate-400 ml-1">MPH</span>
+        <div class="w-full h-1.5 bg-slate-950 rounded-sm overflow-hidden border border-white/10 mb-1.5">
+          <div id="hud-hp-bar" class="h-full bg-gradient-to-r from-emerald-500 to-green-400" style="width:100%;"></div>
         </div>
-        <div class="flex items-center gap-1">
-          <span id="hud-water-badge" class="hidden font-arcade text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/50 text-cyan-200">WATER</span>
-          <span id="hud-ice-badge" class="hidden font-arcade text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-400/25 border border-sky-200/60 text-sky-100">ICE</span>
-          <span id="hud-drift-badge" class="hidden font-arcade text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-orange-500/25 border border-orange-400/50 text-orange-300">DRIFT</span>
+
+        <div class="flex items-center justify-between gap-1 mb-0.5">
+          <span id="hud-weapon-name" class="font-wdl text-[10px] uppercase text-amber-300 truncate">120MM CANNON</span>
+          <span id="hud-weapon-ammo" class="font-wdl text-[10px] text-white shrink-0">∞</span>
         </div>
-      </div>
-      <div class="hidden sm:block mt-1 text-[10px] text-slate-400 font-semibold">
-        WASD Drive • <span class="text-amber-300">SPACE/Click</span> Fire • <span class="text-sky-300">X</span> Util • <span class="text-sky-300">C</span> Top-Down • Q/E Strafe
+        <div class="w-full h-1.5 bg-slate-950 rounded-sm overflow-hidden border border-white/10 mb-1.5">
+          <div id="hud-reload-bar" class="h-full bg-gradient-to-r from-amber-500 to-yellow-300" style="width:100%;"></div>
+        </div>
+
+        <div class="flex items-center justify-between mb-0.5">
+          <span id="hud-util-name" class="font-wdl text-[9px] uppercase text-sky-300 truncate">NO UTILITY (STOCK)</span>
+        </div>
+        <div class="w-full h-1.5 bg-slate-950 rounded-sm overflow-hidden border border-white/10">
+          <div id="hud-util-bar" class="h-full bg-gradient-to-r from-sky-500 to-cyan-300" style="width:0%;"></div>
+        </div>
+
+        <div class="mt-1 flex items-center justify-between gap-1">
+          <div class="hidden sm:block text-[9px] font-arcade text-slate-400 truncate">WASD • SPACE Fire • X Util • C Cam</div>
+          <div class="flex items-center gap-1">
+            <span id="hud-water-badge" class="hidden font-wdl text-[8px] px-1 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/50 text-cyan-200">H2O</span>
+            <span id="hud-ice-badge" class="hidden font-wdl text-[8px] px-1 py-0.5 rounded bg-sky-400/25 border border-sky-200/60 text-sky-100">ICE</span>
+            <span id="hud-drift-badge" class="hidden font-wdl text-[8px] px-1 py-0.5 rounded bg-orange-500/25 border border-orange-400/50 text-orange-300">DRIFT</span>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div id="minimap-container" class="fixed bottom-3 right-3 glass-panel rounded-full p-2 flex flex-col items-center">
-      <div class="relative w-[124px] h-[124px] sm:w-[156px] sm:h-[156px] rounded-full overflow-hidden border-2 border-amber-400/40 bg-slate-950/90">
+    <!-- Bottom-Right Riveted WDL Steel Circular Radar (toggleable via 🗺️ Hide Map) -->
+    <div id="minimap-container" class="wdl-radar-bezel fixed bottom-3 right-3 rounded-full p-2 flex flex-col items-center">
+      <div class="relative w-[124px] h-[124px] sm:w-[152px] sm:h-[152px] rounded-full overflow-hidden border-2 border-slate-400/70 bg-slate-950/90 shadow-[inset_0_0_18px_rgba(0,0,0,0.85)]">
         <canvas id="minimap-canvas" width="160" height="160" class="w-full h-full block"></canvas>
       </div>
-      <div id="radar-size-label" class="mt-1 font-arcade text-[10px] uppercase tracking-widest text-slate-400">500m Radar</div>
+      <div id="radar-size-label" class="mt-1 font-wdl text-[9px] uppercase text-amber-300/90">500m Radar</div>
     </div>
 
     <!-- DUAL-THUMB MOBILE CONTROLS (Left: Analog Drive Thumbstick, Right: FIRE / UTIL / CAM / DRIFT / FLIP) -->

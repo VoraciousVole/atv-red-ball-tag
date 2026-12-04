@@ -611,6 +611,52 @@ function buildFrozenBasinDetails(rand) {
   }
 }
 
+function buildFrozenWdlOutpost() {
+  const bunkerMat = new THREE.MeshStandardMaterial({
+    map: typeof getConcreteBunkerTexture === 'function' ? getConcreteBunkerTexture() : null,
+    color: 0xb8c7d9, roughness: 0.9, metalness: 0.1
+  });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.55, metalness: 0.65 });
+  const dishMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45, metalness: 0.4 });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+
+  // 2 Towering Arctic Radar Towers overlooking the ice basin
+  [{ x: 112, z: -92 }, { x: -118, z: 96 }].forEach((rt) => {
+    const ry = getBaseTerrainHeight(rt.x, rt.z);
+    const g = new THREE.Group(); g.position.set(rt.x, ry, rt.z);
+    const base = new THREE.Mesh(new THREE.BoxGeometry(10, 6.5, 10), bunkerMat); base.position.y = 3.2; base.castShadow = true; g.add(base);
+    const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 1.1, 14, 8), steelMat); mast.position.y = 13; g.add(mast);
+    const dish = new THREE.Mesh(new THREE.ConeGeometry(4.8, 2.2, 12, 1, true), dishMat);
+    dish.position.set(0, 19, 1.4); dish.rotation.x = Math.PI * 0.62; g.add(dish);
+    const light = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), beaconMat); light.position.y = 21.2; g.add(light);
+    worldGroup.add(g);
+    boxObstacles.push({ x: rt.x, z: rt.z, hw: 5.4, hd: 5.4 });
+  });
+
+  // 6 Tactical Concrete Snow-Drifted Cover Bunkers around the combat ring
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2 + 0.45;
+    const cx = Math.cos(ang) * 58, cz = Math.sin(ang) * 58;
+    const cy = getBaseTerrainHeight(cx, cz);
+    const bg = new THREE.Group(); bg.position.set(cx, cy, cz); bg.rotation.y = -ang;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(2.2, 3.2, 10.5), bunkerMat); wall.position.y = 1.5; wall.castShadow = true; wall.receiveShadow = true; bg.add(wall);
+    worldGroup.add(bg);
+    boxObstacles.push({ x: cx, z: cz, hw: 1.6, hd: 5.5 });
+  }
+
+  // 2 WDL Arctic Sponsor Billboards
+  if (typeof getWdlBillboardTexture === 'function') {
+    [{ x: 0, z: -136, ry: 0, l1: 'WDL', l2: 'ARCTIC OUTPOST', acc: '#38bdf8' }, { x: 0, z: 136, ry: Math.PI, l1: 'FROZEN', l2: 'THUNDER TANKS', acc: '#facc15' }].forEach((bb) => {
+      const by = getBaseTerrainHeight(bb.x, bb.z);
+      const g = new THREE.Group(); g.position.set(bb.x, by, bb.z); g.rotation.y = bb.ry;
+      [-5.5, 5.5].forEach((lx) => { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.8, 16, 0.8), steelMat); leg.position.set(lx, 8, 0); g.add(leg); });
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(17, 8.5, 0.8), new THREE.MeshStandardMaterial({ map: getWdlBillboardTexture(bb.l1, bb.l2, bb.acc), roughness: 0.6 }));
+      sign.position.set(0, 15.5, 0.4); g.add(sign);
+      worldGroup.add(g);
+    });
+  }
+}
+
 function buildFrozenBasinFeatures() {
   cabinSmokePuffs = [];
   const iceMat = new THREE.MeshStandardMaterial({
@@ -634,4 +680,5 @@ function buildFrozenBasinFeatures() {
   });
   buildSantasWorkshop();
   buildFrozenIgloos();
+  buildFrozenWdlOutpost();
 }

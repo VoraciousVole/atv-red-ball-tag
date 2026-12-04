@@ -1372,10 +1372,14 @@ function updateHUD() {
 
     const hpPct = Math.max(0, Math.min(100, Math.round((playerATV.hp / (playerATV.maxHp || MAX_HP)) * 100)));
     const hpBar = document.getElementById('hud-hp-bar');
+    const hpArc = document.getElementById('hud-hp-arc');
     const hpVal = document.getElementById('hud-hp-text');
     if (hpBar) {
       hpBar.style.width = `${hpPct}%`;
       hpBar.className = `h-full transition-all duration-100 ${hpPct > 55 ? 'bg-gradient-to-r from-emerald-500 to-green-400' : (hpPct > 25 ? 'bg-gradient-to-r from-amber-500 to-yellow-400' : 'bg-gradient-to-r from-red-600 to-rose-400')}`;
+    }
+    if (hpArc) {
+      hpArc.setAttribute('stroke-dashoffset', String(Math.round(138 * (1 - hpPct / 100))));
     }
     if (hpVal) hpVal.textContent = `${Math.round(playerATV.hp)}/${playerATV.maxHp || MAX_HP}`;
 
