@@ -221,6 +221,17 @@ class SoundEngine {
     this.compressor.attack.value = 0.004;
     this.compressor.release.value = 0.14;
 
+    // Warm soft-clip saturation bus for gritty mechanical/ballistic punch (eliminates clean "pong" tones)
+    this.satDrive = this.ctx.createWaveShaper();
+    const curve = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) {
+      const x = (i * 2) / 1024 - 1;
+      curve[i] = Math.tanh(x * 2.4);
+    }
+    this.satDrive.curve = curve;
+    this.satDrive.oversample = '2x';
+    this.satDrive.connect(this.compressor);
+
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : 0.92;
     this.compressor.connect(this.masterGain);
@@ -331,12 +342,12 @@ class SoundEngine {
     return true;
   }
 
-  _attenuate(dist) {
-    if (typeof dist !== 'number' || dist <= 0) return { gain: 1.0, lpf: 14000 };
-    if (dist > 135) return { gain: 0, lpf: 600 };
-    const norm = Math.max(0, Math.min(1, dist / 135));
-    const gain = Math.pow(1 - norm, 1.55);
-    const lpf = Math.max(550, 14000 * Math.pow(1 - norm, 2.2));
+  _attenuate(dist, isRemoteSource) {
+    if (typeof dist !== 'number' || dist <= 0) return { gain: isRemoteSource ? 0.72 : 1.0, lpf: 12000 };
+    if (dist > 130) return { gain: 0, lpf: 500 };
+    const norm = Math.max(0, Math.min(1, dist / 130));
+    const gain = Math.pow(1 - norm, 1.7) * (isRemoteSource ? 0.72 : 1.0);
+    const lpf = Math.max(480, 10500 * Math.pow(1 - norm, 2.5));
     return { gain, lpf };
   }
 
@@ -451,24 +462,24 @@ class SoundEngine {
     let modVol = 0;
     if (overdrive) {
       modFreq = 460 + spd * 540;
-      modVol = 0.042;
+      modVol = 0.040;
     } else if (engMod === 'turbo') {
       modFreq = 520 + spd * 780 + throttle * 160;
-      modVol = 0.008 + Math.min(1, spd) * 0.026;
+      modVol = 0.007 + Math.min(1, spd) * 0.022;
     } else if (engMod === 'gyro') {
       modFreq = 360 + steer * 340 + spd * 120;
-      modVol = 0.006 + steer * 0.024;
+      modVol = 0.005 + steer * 0.020;
     } else if (isHover) {
       modFreq = 240 + spd * 180 + strafe * 140;
-      modVol = 0.012 + (spd + strafe) * 0.014;
+      modVol = 0.011 + (spd + strafe) * 0.013;
     }
     e.modOsc.frequency.setTargetAtTime(modFreq, now, 0.06);
     e.modFilter.frequency.setTargetAtTime(modFreq * 1.15, now, 0.06);
     e.modGain.gain.setTargetAtTime(modVol, now, 0.07);
   }
 
-  // Helper: play a shaped noise burst routed through the master compressor
-  _noiseBurst(startTime, dur, filterType, freqStart, freqEnd, q, gainPeak, distAtten, useGrit) {
+  // Helper: play a shaped noise burst routed through saturation + master compressor
+  _noiseBurst(startTime, dur, filterType, freqStart, freqEnd, q, gainPeak, distAtten, useGrit, rawClean) {
     const ctx = this.ctx;
     const src = ctx.createBufferSource();
     src.buffer = useGrit ? this.gritBuf : this.whiteBuf;
@@ -490,12 +501,12 @@ class SoundEngine {
 
     src.connect(filt);
     filt.connect(g);
-    g.connect(this.compressor);
+    g.connect(rawClean ? this.compressor : this.satDrive);
     src.start(startTime, offset, dur + 0.02);
   }
 
-  // Helper: play a pitch-swept oscillator routed through the master compressor
-  _toneSweep(startTime, dur, type, freqStart, freqEnd, gainPeak, distAtten, lpfFreq) {
+  // Helper: play a pitch-swept oscillator routed through saturation or clean bus
+  _toneSweep(startTime, dur, type, freqStart, freqEnd, gainPeak, distAtten, lpfFreq, useSat) {
     const ctx = this.ctx;
     const o = ctx.createOscillator();
     o.type = type;
@@ -509,6 +520,7 @@ class SoundEngine {
     g.gain.setValueAtTime(peak, startTime);
     g.gain.exponentialRampToValueAtTime(0.0008, startTime + dur);
 
+    const dest = useSat ? this.satDrive : this.compressor;
     if (lpfFreq || distAtten.lpf < 12000) {
       const f = ctx.createBiquadFilter();
       f.type = 'lowpass';
@@ -518,7 +530,7 @@ class SoundEngine {
     } else {
       o.connect(g);
     }
-    g.connect(this.compressor);
+    g.connect(dest);
     o.start(startTime);
     o.stop(startTime + dur + 0.02);
   }
@@ -526,7 +538,7 @@ class SoundEngine {
   playWeaponShot(opts) {
     if (!this.ctx || this.muted) return;
     const o = opts || {};
-    const att = this._attenuate(o.dist);
+    const att = this._attenuate(o.dist, !o.isPlayer);
     if (att.gain < 0.03) return;
 
     const wId = o.weaponId || 'standard';
@@ -534,126 +546,125 @@ class SoundEngine {
     const gunMod = o.gunMod || 'stock';
     const classId = o.classId || 'abrams';
     const tag = o.isPlayer ? 'shot_p' : ('shot_ai_' + (wId === 'standard' ? classId : wId));
-    const minGap = def.ignoreFrontArmor ? 55 : (def.cooldown && def.cooldown < 0.3 ? 45 : 35);
+    const minGap = def.ignoreFrontArmor ? 60 : (def.cooldown && def.cooldown < 0.3 ? 52 : 42);
     if (!this._canPlay(tag, minGap)) return;
 
     const now = this.ctx.currentTime;
-    const jit = 0.94 + Math.random() * 0.12; // subtle organic pitch variation
+    const jit = 0.93 + Math.random() * 0.14;
 
-    // 1. Arena pickup weapons first
+    // 1. Arena pickup weapons
     if (wId === 'nuke') {
-      // Colossal Mega Mortar: hollow tube thoomp + sub-bass shockwave + eerie launch whistle
-      this._toneSweep(now, 0.52, 'sine', 96 * jit, 20, 0.38, att);
-      this._noiseBurst(now, 0.44, 'lowpass', 720, 110, 1.4, 0.32, att, true);
-      this._toneSweep(now + 0.02, 0.36, 'triangle', 420 * jit, 780 * jit, 0.08, att);
+      // Colossal Mega Mortar: cavernous steel tube THOOMP + sub-bass shockwave + gritty blast tail
+      this._toneSweep(now, 0.48, 'sine', 88 * jit, 20, 0.36, att, 240, true);
+      this._noiseBurst(now, 0.44, 'lowpass', 620, 85, 1.3, 0.34, att, true);
+      this._noiseBurst(now, 0.16, 'bandpass', 320 * jit, 110, 2.2, 0.24, att, true);
       return;
     }
     if (wId === 'spread') {
-      // Triple Shot: fat triple-chamber scatter cannon blast
-      this._toneSweep(now, 0.24, 'triangle', 165 * jit, 38, 0.26, att);
-      this._noiseBurst(now, 0.20, 'bandpass', 1100, 260, 0.9, 0.25, att, false);
-      this._noiseBurst(now + 0.022, 0.16, 'bandpass', 1500, 420, 1.1, 0.16, att, false);
+      // Triple Shot: heavy triple-chamber scatter blast
+      this._toneSweep(now, 0.22, 'sine', 130 * jit, 32, 0.28, att, 340, true);
+      this._noiseBurst(now, 0.22, 'bandpass', 950, 190, 0.9, 0.28, att, true);
+      this._noiseBurst(now + 0.018, 0.14, 'highpass', 1400, 520, 0.9, 0.14, att, false);
       return;
     }
     if (wId === 'rapid') {
-      // Autocannon pickup: tight high-RPM metallic rotary bark
-      this._toneSweep(now, 0.09, 'sawtooth', 260 * jit, 74, 0.15, att, 1800);
-      this._noiseBurst(now, 0.07, 'bandpass', 1800, 620, 1.6, 0.14, att, false);
+      // Autocannon pickup: gritty high-RPM percussive gunpowder bark + bolt clack
+      this._toneSweep(now, 0.075, 'sine', 135 * jit, 48, 0.18, att, 320, true);
+      this._noiseBurst(now, 0.065, 'bandpass', 1350 * jit, 380, 1.3, 0.19, att, false);
+      this._noiseBurst(now, 0.03, 'highpass', 2600, 1800, 1.0, 0.08, att, false);
       return;
     }
 
     // 2. Gun Mods that transform the weapon acoustics
     if (gunMod === 'mortar') {
-      // Arc Mortar: deep hollow tube THOOMP + rising whistling arc
-      this._toneSweep(now, 0.32, 'sine', 135 * jit, 34, 0.32, att);
-      this._noiseBurst(now, 0.24, 'bandpass', 480, 140, 2.2, 0.26, att, true);
-      this._toneSweep(now + 0.03, 0.26, 'sine', 520 * jit, 860 * jit, 0.055, att);
+      // Arc Mortar: deep hollow steel tube THOOMP + pressurized air burst (no cartoony whistle)
+      this._toneSweep(now, 0.28, 'sine', 105 * jit, 28, 0.32, att, 260, true);
+      this._noiseBurst(now, 0.26, 'bandpass', 380 * jit, 110, 2.4, 0.30, att, true);
+      this._noiseBurst(now + 0.02, 0.18, 'lowpass', 920, 220, 0.9, 0.15, att, false);
       return;
     }
     if (gunMod === 'rail') {
-      // Rail Laser mod: supersonic crack + electric capacitor discharge
-      this._toneSweep(now, 0.20, 'sawtooth', 1650 * jit, 185, 0.17, att, 4800);
-      this._toneSweep(now, 0.16, 'sine', 190 * jit, 42, 0.22, att);
-      this._noiseBurst(now, 0.12, 'highpass', 2400, 900, 1.2, 0.15, att, false);
+      // Rail Laser mod: supersonic whip-crack + heavy capacitor thump + crackling ionized air
+      this._noiseBurst(now, 0.055, 'highpass', 2200, 700, 1.1, 0.24, att, false);
+      this._toneSweep(now, 0.20, 'sine', 150 * jit, 32, 0.28, att, 360, true);
+      this._noiseBurst(now + 0.01, 0.18, 'bandpass', 1650 * jit, 340, 2.2, 0.20, att, true);
       return;
     }
 
-    // Heavy Siege mod deepens pitch, extends tail, and adds breech slam
     const isSiegeMod = (gunMod === 'siege');
     const isHydraMod = (gunMod === 'hydra');
-    const siegePitch = isSiegeMod ? 0.78 : 1.0;
-    const siegeDur = isSiegeMod ? 1.32 : 1.0;
+    const siegePitch = isSiegeMod ? 0.80 : 1.0;
+    const siegeDur = isSiegeMod ? 1.30 : 1.0;
     const siegeGain = isSiegeMod ? 1.22 : 1.0;
 
-    // Helper to trigger chassis weapon once (or twin-staggered for Twin Hydra!)
     const fireOnce = (t0, gScale, pScale) => {
       const pm = jit * siegePitch * pScale;
       const gm = siegeGain * gScale;
 
       if (def.ignoreFrontArmor || classId === 'inferno') {
-        // Inferno Flamethrower: pressurized turbulent fire roar + crackle
-        this._noiseBurst(t0, 0.14 * siegeDur, 'bandpass', 780 * pm, 320 * pm, 1.1, 0.16 * gm, att, true);
-        this._noiseBurst(t0, 0.09 * siegeDur, 'highpass', 2200, 1200, 0.8, 0.07 * gm, att, false);
-        this._toneSweep(t0, 0.11, 'triangle', 120 * pm, 65, 0.09 * gm, att, 400);
+        // Inferno Flamethrower: roaring pressurized fire jet + propane ignition thump
+        this._noiseBurst(t0, 0.15 * siegeDur, 'bandpass', 720 * pm, 260 * pm, 1.0, 0.19 * gm, att, true);
+        this._noiseBurst(t0, 0.09 * siegeDur, 'highpass', 2100, 1100, 0.8, 0.07 * gm, att, false);
+        this._toneSweep(t0, 0.10, 'sine', 95 * pm, 48, 0.10 * gm, att, 240, true);
         return;
       }
 
       if (def.homing > 0 || classId === 'hornet') {
-        // Hornet Homing Salvo: dual staggered missile tube pop + rocket motor fwoosh
+        // Hornet Homing Salvo: dual staggered missile pod pop + roaring rocket propellant fwoosh (zero pong bloop!)
         for (let m = 0; m < 2; m++) {
-          const mt = t0 + m * 0.055;
-          this._toneSweep(mt, 0.11, 'triangle', 260 * pm, 90, 0.14 * gm, att);
-          this._noiseBurst(mt + 0.015, 0.24 * siegeDur, 'bandpass', 1700 * pm, 540, 1.5, 0.14 * gm, att, false);
+          const mt = t0 + m * 0.06;
+          this._toneSweep(mt, 0.085, 'sine', 96 * pm, 36, 0.16 * gm, att, 220, true);
+          this._noiseBurst(mt, 0.045, 'bandpass', 900 * pm, 320, 1.5, 0.14 * gm, att, true);
+          this._noiseBurst(mt + 0.015, 0.26 * siegeDur, 'bandpass', 1600 * pm, 460, 1.1, 0.17 * gm, att, false);
         }
         return;
       }
 
       if (classId === 'goliath') {
-        // Goliath Siege Howitzer: colossal artillery boom + sub-bass drop + heavy steel recoil clunk
-        this._toneSweep(t0, 0.46 * siegeDur, 'sine', 92 * pm, 21, 0.36 * gm, att);
-        this._noiseBurst(t0, 0.40 * siegeDur, 'lowpass', 640 * pm, 95, 1.1, 0.30 * gm, att, true);
-        this._noiseBurst(t0, 0.10, 'bandpass', 1400, 500, 1.4, 0.16 * gm, att, false);
-        this._toneSweep(t0 + 0.08, 0.12, 'square', 110 * pm, 58, 0.07 * gm, att, 340);
+        // Goliath Siege Howitzer: earth-shaking artillery boom + long rumbling tail + steel breech slam
+        this._toneSweep(t0, 0.48 * siegeDur, 'sine', 82 * pm, 19, 0.38 * gm, att, 220, true);
+        this._noiseBurst(t0, 0.44 * siegeDur, 'lowpass', 580 * pm, 82, 1.1, 0.34 * gm, att, true);
+        this._noiseBurst(t0, 0.11, 'bandpass', 1250, 380, 1.3, 0.20 * gm, att, false);
+        this._noiseBurst(t0 + 0.07, 0.09, 'bandpass', 420, 160, 2.4, 0.12 * gm, att, true);
         return;
       }
 
       if (classId === 'rhino') {
-        // Rhino HV Rail Cannon: supersonic rail crack + magnetic discharge + heavy recoil thud
-        this._toneSweep(t0, 0.22 * siegeDur, 'sawtooth', 1420 * pm, 160, 0.16 * gm, att, 4400);
-        this._toneSweep(t0, 0.24 * siegeDur, 'sine', 165 * pm, 34, 0.28 * gm, att);
-        this._noiseBurst(t0, 0.15 * siegeDur, 'bandpass', 2200 * pm, 480, 1.3, 0.20 * gm, att, false);
+        // Rhino HV Rail Cannon: supersonic ballistic crack + heavy armor recoil boom + ionized hiss
+        this._noiseBurst(t0, 0.06, 'highpass', 1900, 620, 1.0, 0.24 * gm, att, false);
+        this._toneSweep(t0, 0.25 * siegeDur, 'sine', 142 * pm, 30, 0.32 * gm, att, 340, true);
+        this._noiseBurst(t0 + 0.01, 0.22 * siegeDur, 'bandpass', 1300 * pm, 280, 1.8, 0.22 * gm, att, true);
         return;
       }
 
       if (classId === 'hovertank') {
-        // HoverTank Plasma Bolter: resonant plasma chirp + warm energy thump
-        this._toneSweep(t0, 0.17 * siegeDur, 'sawtooth', 840 * pm, 210, 0.14 * gm, att, 2800);
-        this._toneSweep(t0, 0.15 * siegeDur, 'sine', 240 * pm, 64, 0.16 * gm, att);
-        this._noiseBurst(t0, 0.09, 'bandpass', 2600, 900, 2.0, 0.09 * gm, att, false);
+        // HoverTank Plasma Bolter: deep electromagnetic thwump + crackling plasma discharge (gritty, not pew-pew)
+        this._toneSweep(t0, 0.18 * siegeDur, 'sine', 132 * pm, 36, 0.24 * gm, att, 300, true);
+        this._noiseBurst(t0, 0.14 * siegeDur, 'bandpass', 1480 * pm, 360, 2.4, 0.19 * gm, att, true);
+        this._noiseBurst(t0, 0.06, 'highpass', 2400, 950, 1.1, 0.10 * gm, att, false);
         return;
       }
 
       if (classId === 'mototank') {
-        // MotoTank Twin Autoguns: rapid staccato double-tap mechanical dak-dak
+        // MotoTank Twin Autoguns: rapid mechanical dak-dak gunpowder pops + crisp bolt clacks
         for (let b = 0; b < 2; b++) {
-          const bt = t0 + b * 0.036;
-          this._toneSweep(bt, 0.075, 'sawtooth', 290 * pm * (1 + b * 0.05), 82, 0.11 * gm, att, 1600);
-          this._noiseBurst(bt, 0.055, 'bandpass', 1900, 720, 1.6, 0.11 * gm, att, false);
+          const bt = t0 + b * 0.038;
+          this._toneSweep(bt, 0.065, 'sine', 128 * pm * (1 + b * 0.04), 46, 0.16 * gm, att, 300, true);
+          this._noiseBurst(bt, 0.06, 'bandpass', 1450 * pm, 420, 1.4, 0.17 * gm, att, false);
+          this._noiseBurst(bt, 0.025, 'highpass', 2800, 1600, 1.0, 0.07 * gm, att, false);
         }
         return;
       }
 
-      // Default: Abrams M1A1 120mm Cannon — crisp balanced MBT punch + breech crack
-      this._toneSweep(t0, 0.26 * siegeDur, 'triangle', 162 * pm, 34, 0.27 * gm, att);
-      this._toneSweep(t0, 0.18 * siegeDur, 'sine', 110 * pm, 28, 0.22 * gm, att);
-      this._noiseBurst(t0, 0.20 * siegeDur, 'bandpass', 1050 * pm, 220, 1.1, 0.22 * gm, att, false);
-      this._noiseBurst(t0 + 0.02, 0.06, 'highpass', 3200, 2200, 1.0, 0.06 * gm, att, false);
+      // Default: Abrams M1A1 120mm Cannon — crisp balanced MBT boom + muzzle crack + breech clank
+      this._toneSweep(t0, 0.28 * siegeDur, 'sine', 126 * pm, 28, 0.32 * gm, att, 320, true);
+      this._noiseBurst(t0, 0.22 * siegeDur, 'bandpass', 920 * pm, 180, 1.1, 0.26 * gm, att, true);
+      this._noiseBurst(t0, 0.07, 'highpass', 1800, 680, 1.0, 0.13 * gm, att, false);
     };
 
     if (isHydraMod && classId !== 'mototank' && classId !== 'hornet' && classId !== 'inferno') {
-      // Twin Hydra mod: tight twin-barrel staggered volley!
-      fireOnce(now, 0.78, 1.08);
-      fireOnce(now + 0.042, 0.72, 1.14);
+      fireOnce(now, 0.80, 1.06);
+      fireOnce(now + 0.044, 0.74, 1.12);
     } else {
       fireOnce(now, 1.0, 1.0);
     }
@@ -662,7 +673,7 @@ class SoundEngine {
   playImpact(opts) {
     if (!this.ctx || this.muted) return;
     const o = opts || {};
-    const att = this._attenuate(o.dist);
+    const att = this._attenuate(o.dist, o.dist > 0);
     if (att.gain < 0.03) return;
 
     const hitZone = o.hitZone || null;
@@ -671,14 +682,13 @@ class SoundEngine {
     const isTerrain = !!o.isTerrain;
     const splash = o.splashRadius || 5;
     const tag = isTerrain ? 'imp_terr' : ('imp_' + (hitZone || 'splash'));
-    if (!this._canPlay(tag, isFlame ? 75 : 40)) return;
+    if (!this._canPlay(tag, isFlame ? 75 : 48)) return;
 
     const now = this.ctx.currentTime;
-    const jit = 0.93 + Math.random() * 0.14;
+    const jit = 0.92 + Math.random() * 0.16;
 
     if (isFlame) {
-      // Thermal armor sear/sizzle
-      this._noiseBurst(now, 0.13, 'highpass', 2400 * jit, 900, 1.2, 0.13, att, false);
+      this._noiseBurst(now, 0.13, 'highpass', 2200 * jit, 850, 1.1, 0.13, att, false);
       return;
     }
 
@@ -686,85 +696,79 @@ class SoundEngine {
       // Ground / wall impact thump scaled by shell splash radius
       const heavy = splash >= 9.5;
       const dur = heavy ? 0.34 : (splash <= 3.6 ? 0.11 : 0.20);
-      this._toneSweep(now, dur, 'sine', (heavy ? 84 : 125) * jit, 24, heavy ? 0.24 : 0.14, att);
-      this._noiseBurst(now, dur * 0.9, 'lowpass', heavy ? 480 : 620, 95, 1.0, heavy ? 0.20 : 0.12, att, true);
+      this._toneSweep(now, dur, 'sine', (heavy ? 82 : 112) * jit, 22, heavy ? 0.24 : 0.14, att, 240, true);
+      this._noiseBurst(now, dur * 0.9, 'lowpass', heavy ? 460 : 580, 90, 1.0, heavy ? 0.22 : 0.13, att, true);
       return;
     }
 
     if (hitZone === 'front') {
-      // Front Armor Block: metallic steel CLANG / deflection ring + dull thud
-      this._toneSweep(now, 0.16, 'triangle', 740 * jit, 520 * jit, 0.14, att);
-      this._toneSweep(now, 0.22, 'sine', 1180 * jit, 960 * jit, 0.10, att);
-      this._toneSweep(now, 0.11, 'sine', 145 * jit, 52, 0.18, att);
-      this._noiseBurst(now, 0.08, 'bandpass', 2100, 900, 2.2, 0.11, att, false);
+      // Front Armor Block: heavy dull steel THUNK + brief damped metallic clank (no pong boop!)
+      this._toneSweep(now, 0.12, 'sine', 128 * jit, 42, 0.22, att, 280, true);
+      this._noiseBurst(now, 0.085, 'bandpass', 1850 * jit, 780, 3.2, 0.18, att, false);
+      this._noiseBurst(now, 0.055, 'highpass', 2600, 1400, 1.5, 0.09, att, false);
     } else if (hitZone === 'rear') {
-      // Rear Critical Hit: devastating armor-piercing CRACK + heavy crunch + crisp crit snap
-      this._toneSweep(now, 0.24, 'sine', 130 * jit, 28, 0.28, att);
-      this._noiseBurst(now, 0.20, 'bandpass', 1400, 240, 1.1, 0.24, att, true);
-      this._toneSweep(now, 0.13, 'square', 980 * jit, 580 * jit, 0.13, att, 3600);
-      this._toneSweep(now + 0.03, 0.11, 'triangle', 1320 * jit, 880 * jit, 0.10, att);
+      // Rear Critical Hit: brutal armor-shredding CRACK-CRUNCH + heavy sub-slam
+      this._toneSweep(now, 0.26, 'sine', 118 * jit, 24, 0.32, att, 260, true);
+      this._noiseBurst(now, 0.24, 'bandpass', 1250 * jit, 190, 1.0, 0.28, att, true);
+      this._noiseBurst(now, 0.09, 'highpass', 2100, 680, 1.2, 0.18, att, false);
     } else {
-      // Side / direct hull hit: solid steel-piercing crunch + thud
-      this._toneSweep(now, 0.18, 'triangle', 155 * jit, 38, 0.22, att);
-      this._noiseBurst(now, 0.14, 'bandpass', 960, 260, 1.2, 0.18, att, true);
-      this._toneSweep(now, 0.09, 'square', 520 * jit, 240, 0.09, att, 2200);
+      // Side / direct hull hit: solid steel-piercing crunch + heavy thud
+      this._toneSweep(now, 0.18, 'sine', 124 * jit, 32, 0.25, att, 280, true);
+      this._noiseBurst(now, 0.16, 'bandpass', 920 * jit, 210, 1.1, 0.22, att, true);
     }
 
     if (isFatal) {
-      // Extra kill-confirm metallic shatter + low crunch
-      this._toneSweep(now + 0.02, 0.28, 'sawtooth', 420 * jit, 95, 0.16, att, 1800);
-      this._noiseBurst(now + 0.03, 0.26, 'bandpass', 1800, 360, 1.4, 0.18, att, false);
+      // Kill-confirm collapsing metal crunch
+      this._noiseBurst(now + 0.02, 0.28, 'bandpass', 1500, 260, 1.2, 0.22, att, true);
+      this._toneSweep(now + 0.02, 0.24, 'sine', 96 * jit, 26, 0.20, att, 240, true);
     }
   }
 
-  playRicochet(dist, isEnergy) {
+  playRicochet(dist) {
     if (!this.ctx || this.muted) return;
-    const att = this._attenuate(dist);
-    if (att.gain < 0.04 || !this._canPlay('ricochet', 45)) return;
+    const att = this._attenuate(dist, dist > 0);
+    if (att.gain < 0.05 || !this._canPlay('ricochet', 65)) return;
     const now = this.ctx.currentTime;
     const jit = 0.90 + Math.random() * 0.20;
-    // Classic metallic P-ZING ricochet whine
-    this._toneSweep(now, 0.19, isEnergy ? 'sawtooth' : 'sine', 1950 * jit, 620 * jit, 0.14, att, 5200);
-    this._toneSweep(now + 0.015, 0.14, 'triangle', 2700 * jit, 1150 * jit, 0.08, att, 6000);
-    this._noiseBurst(now, 0.05, 'highpass', 3000, 1800, 1.2, 0.08, att, false);
+    // Short, subtle, noise-blended metallic glancing tink (not a Pong sine sweep)
+    this._noiseBurst(now, 0.075, 'bandpass', 2600 * jit, 1100, 4.5, 0.11, att, false);
+    this._noiseBurst(now, 0.04, 'highpass', 3200, 1800, 1.5, 0.06, att, false);
   }
 
   playRamImpact(intensity, isTurboRam, dist) {
     if (!this.ctx || this.muted) return;
-    const att = this._attenuate(dist);
-    if (att.gain < 0.04 || !this._canPlay('ram', 110)) return;
+    const att = this._attenuate(dist, dist > 0);
+    if (att.gain < 0.04 || !this._canPlay('ram', 120)) return;
     const now = this.ctx.currentTime;
     const scale = Math.min(1.3, Math.max(0.45, (intensity || 20) / 28));
     const jit = 0.92 + Math.random() * 0.16;
-    // Heavy steel-on-steel ramming crunch + chassis clang
-    this._toneSweep(now, 0.24, 'sine', 118 * jit, 26, 0.28 * scale * (isTurboRam ? 1.25 : 1.0), att);
-    this._noiseBurst(now, 0.22, 'bandpass', isTurboRam ? 1200 : 820, 190, 1.2, 0.24 * scale, att, true);
-    this._toneSweep(now, 0.15, 'triangle', 540 * jit, 290 * jit, 0.12 * scale, att);
+    // Heavy steel-on-steel ramming crunch + chassis groan
+    this._toneSweep(now, 0.24, 'sine', 108 * jit, 24, 0.30 * scale * (isTurboRam ? 1.25 : 1.0), att, 260, true);
+    this._noiseBurst(now, 0.24, 'bandpass', isTurboRam ? 1100 : 760, 170, 1.2, 0.26 * scale, att, true);
     if (isTurboRam) {
-      // Extra metallic screech on Turbo Ram / Overdrive slam
-      this._toneSweep(now + 0.02, 0.18, 'sawtooth', 880 * jit, 260, 0.11, att, 2800);
+      this._noiseBurst(now + 0.015, 0.16, 'bandpass', 1800 * jit, 520, 2.2, 0.16 * scale, att, false);
     }
   }
 
   playExplosion(big, dist) {
     if (!this.ctx || this.muted) return;
-    const att = this._attenuate(dist);
+    const att = this._attenuate(dist, dist > 12);
     if (att.gain < 0.03) return;
-    if (!this._canPlay(big ? 'exp_big' : 'exp_sm', big ? 60 : 45)) return;
+    if (!this._canPlay(big ? 'exp_big' : 'exp_sm', big ? 65 : 50)) return;
 
     const now = this.ctx.currentTime;
-    const dur = big ? 0.68 : 0.32;
+    const dur = big ? 0.72 : 0.32;
     const jit = 0.92 + Math.random() * 0.16;
 
     // Sub-bass shockwave
-    this._toneSweep(now, dur * 0.85, 'sine', (big ? 86 : 120) * jit, 19, big ? 0.34 : 0.18, att);
+    this._toneSweep(now, dur * 0.85, 'sine', (big ? 82 : 108) * jit, 18, big ? 0.36 : 0.20, att, 220, true);
     // Roaring explosion body
-    this._noiseBurst(now, dur, 'lowpass', big ? 620 : 760, 80, 1.1, big ? 0.34 : 0.19, att, true);
+    this._noiseBurst(now, dur, 'lowpass', big ? 580 : 720, 75, 1.1, big ? 0.36 : 0.21, att, true);
 
     if (big) {
       // Secondary crackling fire debris + collapsing steel groan for tank kills / mega blasts
-      this._noiseBurst(now + 0.08, 0.52, 'bandpass', 1450, 320, 1.4, 0.18, att, false);
-      this._toneSweep(now + 0.06, 0.42, 'sawtooth', 165 * jit, 48, 0.10, att, 420);
+      this._noiseBurst(now + 0.08, 0.54, 'bandpass', 1350, 280, 1.3, 0.20, att, false);
+      this._toneSweep(now + 0.06, 0.42, 'sawtooth', 120 * jit, 38, 0.10, att, 300, true);
     }
   }
 
@@ -779,40 +783,40 @@ class SoundEngine {
   playOverdrive() {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    const att = { gain: 1.0, lpf: 14000 };
+    const att = { gain: 1.0, lpf: 12000 };
     // Rising turbo afterburner spool + ignition punch
-    this._toneSweep(now, 0.42, 'sawtooth', 180, 920, 0.14, att, 3200);
-    this._toneSweep(now, 0.25, 'sine', 95, 220, 0.18, att);
-    this._noiseBurst(now, 0.38, 'bandpass', 500, 2200, 1.2, 0.18, att, false);
+    this._toneSweep(now, 0.38, 'sawtooth', 140, 560, 0.11, att, 1800, true);
+    this._toneSweep(now, 0.24, 'sine', 90, 190, 0.18, att, 300, true);
+    this._noiseBurst(now, 0.38, 'bandpass', 480, 2000, 1.2, 0.20, att, false);
   }
 
   playCloak() {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    const att = { gain: 1.0, lpf: 14000 };
-    // Sci-fi stealth phase-shift shimmer downward sweep
-    this._toneSweep(now, 0.34, 'sine', 1120, 240, 0.13, att);
-    this._toneSweep(now + 0.03, 0.32, 'triangle', 1680, 360, 0.08, att);
-    this._noiseBurst(now, 0.26, 'bandpass', 2400, 620, 2.6, 0.09, att, false);
+    const att = { gain: 1.0, lpf: 12000 };
+    // Subtle phase-shift air shimmer
+    this._noiseBurst(now, 0.28, 'bandpass', 2200, 480, 2.8, 0.13, att, false, true);
+    this._toneSweep(now, 0.28, 'sine', 520, 180, 0.07, att, 1200, false);
   }
 
   playMine() {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    const att = { gain: 1.0, lpf: 14000 };
-    // Heavy metallic mine drop clunk + two-tone proximity arming chirp
-    this._toneSweep(now, 0.09, 'sine', 150, 52, 0.18, att);
-    this._toneSweep(now + 0.05, 0.06, 'square', 440, 440, 0.09, att, 2400);
-    this._toneSweep(now + 0.12, 0.09, 'square', 680, 680, 0.10, att, 2800);
+    const att = { gain: 1.0, lpf: 12000 };
+    // Heavy metallic mine drop clunk + subtle mechanical arming click
+    this._toneSweep(now, 0.09, 'sine', 120, 44, 0.20, att, 260, true);
+    this._noiseBurst(now, 0.07, 'bandpass', 900, 320, 1.6, 0.14, att, true);
+    this._toneSweep(now + 0.08, 0.05, 'triangle', 620, 620, 0.06, att, 1800, false);
   }
 
   playBounce(intensity) {
     if (!this.ctx || this.muted) return;
     const now = this.ctx.currentTime;
-    const att = { gain: 1.0, lpf: 14000 };
+    const att = { gain: 1.0, lpf: 12000 };
     const v = Math.min(0.22, Math.max(0.04, intensity * 0.014));
-    this._toneSweep(now, 0.16, 'sine', 135 + intensity * 3.5, 44, v, att);
-    if (intensity > 6) this._noiseBurst(now, 0.09, 'lowpass', 420, 140, 1.0, v * 0.65, att, true);
+    // Heavy suspension thud instead of Pong sine bloop
+    this._toneSweep(now, 0.14, 'sine', 92 + Math.min(35, intensity * 2.0), 30, v, att, 220, true);
+    this._noiseBurst(now, 0.11, 'lowpass', 380, 110, 1.0, v * 0.85, att, true);
   }
 
   playPickup() {

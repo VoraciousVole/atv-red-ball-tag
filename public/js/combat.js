@@ -226,29 +226,114 @@ function updateExplosions(dt) {
   }
 }
 
-// ---- Smoking Charred Tank Wrecks ----
+// ---- Smoking Charred Tank Wrecks (Identifiable Burned-Out Husks) ----
 function spawnTankWreck(atv) {
   const grp = ensureCombatGroup();
   if (!grp || !atv) return;
   const sc = (atv.loadout && atv.loadout.scale) || 1.2;
-  const wGrp = new THREE.Group();
-  wGrp.position.set(atv.pos.x, getTerrainHeight(atv.pos.x, atv.pos.z), atv.pos.z);
-  wGrp.rotation.y = atv.heading;
-  wGrp.scale.setScalar(sc);
+  const baseY = getTerrainHeight(atv.pos.x, atv.pos.z);
 
-  const charMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.96, metalness: 0.25 });
-  const emberMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.62, 2.8), charMat);
-  hull.position.set(0, 0.52, 0); hull.rotation.z = (Math.random() - 0.5) * 0.28; wGrp.add(hull);
-  const turret = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.45, 1.4), charMat);
-  turret.position.set((Math.random() - 0.5) * 0.4, 1.05, -0.1);
-  turret.rotation.set(0.18, (Math.random() - 0.5) * 0.9, 0.22);
-  wGrp.add(turret);
-  const glow = new THREE.Mesh(new THREE.SphereGeometry(0.45, 8, 8), emberMat);
-  glow.position.set(0, 0.85, 0); wGrp.add(glow);
+  const wGrp = new THREE.Group();
+  wGrp.position.set(atv.pos.x, baseY, atv.pos.z);
+  wGrp.rotation.y = atv.heading;
+
+  const disposeMats = [];
+  const disposeGeos = [];
+  const sootColor = new THREE.Color(0x16161a);
+  const emberTint = new THREE.Color(0x3b1200);
+
+  if (atv.chassisPivot) {
+    const husk = atv.chassisPivot.clone(true);
+    // Reset live transform offsets and collapse/sink the hull into the crater
+    husk.position.set(0, -0.22 * sc, 0);
+    husk.rotation.set(
+      (Math.random() - 0.5) * 0.16,
+      (Math.random() - 0.5) * 0.12,
+      (Math.random() < 0.5 ? 1 : -1) * (0.12 + Math.random() * 0.14)
+    );
+    husk.scale.set(sc * 1.03, sc * 0.80, sc * 1.02);
+
+    const toRemove = [];
+    husk.traverse((node) => {
+      if (node.isSprite || node.isLight) {
+        toRemove.push(node);
+        return;
+      }
+      if (!node.isMesh) return;
+      // Hide muzzle flashes / transparent energy glow shells on the dead husk
+      if (node.material && !Array.isArray(node.material)) {
+        if (node.material.blending === THREE.AdditiveBlending || (node.material.transparent && node.material.opacity < 0.85)) {
+          node.visible = false;
+          return;
+        }
+      }
+      node.visible = true;
+      node.castShadow = false;
+      node.receiveShadow = true;
+
+      const charOne = (srcMat) => {
+        const m = new THREE.MeshStandardMaterial({
+          color: sootColor.clone(),
+          map: (srcMat && srcMat.map) ? srcMat.map : null,
+          roughness: 0.95,
+          metalness: 0.28,
+          emissive: emberTint.clone(),
+          emissiveIntensity: 0.28
+        });
+        if (srcMat && srcMat.color) {
+          // Heavily scorch original armor tint while keeping faint hue/markings identifiable
+          m.color.copy(srcMat.color).multiplyScalar(0.18).lerp(sootColor, 0.58);
+        }
+        disposeMats.push(m);
+        return m;
+      };
+
+      if (Array.isArray(node.material)) {
+        node.material = node.material.map(charOne);
+      } else {
+        node.material = charOne(node.material);
+      }
+    });
+    for (let i = 0; i < toRemove.length; i++) {
+      if (toRemove[i].parent) toRemove[i].parent.remove(toRemove[i]);
+    }
+    wGrp.add(husk);
+  } else {
+    // Fallback minimal husk if chassisPivot was unavailable
+    const charMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.96, metalness: 0.25 });
+    const hullGeo = new THREE.BoxGeometry(1.9, 0.62, 2.8);
+    disposeMats.push(charMat);
+    disposeGeos.push(hullGeo);
+    const hull = new THREE.Mesh(hullGeo, charMat);
+    hull.position.set(0, 0.36 * sc, 0);
+    hull.scale.setScalar(sc);
+    wGrp.add(hull);
+  }
+
+  // Smoldering glowing ember core inside the ruined hull
+  const emberMat = new THREE.MeshBasicMaterial({ color: 0xff5a00, transparent: true, opacity: 0.85 });
+  const emberGeo = new THREE.SphereGeometry(0.42 * sc, 8, 8);
+  disposeMats.push(emberMat);
+  disposeGeos.push(emberGeo);
+  const glow = new THREE.Mesh(emberGeo, emberMat);
+  glow.position.set(0, 0.52 * sc, 0);
+  wGrp.add(glow);
 
   grp.add(wGrp);
-  wrecks.push({ mesh: wGrp, x: atv.pos.x, y: wGrp.position.y, z: atv.pos.z, sc, life: 0, maxLife: 2.6, smokeTimer: 0 });
+  wrecks.push({
+    mesh: wGrp,
+    baseY,
+    emberMat,
+    disposeMats,
+    disposeGeos,
+    x: atv.pos.x,
+    y: baseY,
+    z: atv.pos.z,
+    sc,
+    life: 0,
+    maxLife: 6.5,
+    smokeTimer: 0
+  });
 }
 
 function updateWrecks(dt) {
@@ -257,22 +342,38 @@ function updateWrecks(dt) {
     w.life += dt;
     if (w.life >= w.maxLife) {
       if (w.mesh.parent) w.mesh.parent.remove(w.mesh);
+      if (w.disposeMats) for (let m = 0; m < w.disposeMats.length; m++) w.disposeMats[m].dispose();
+      if (w.disposeGeos) for (let g = 0; g < w.disposeGeos.length; g++) w.disposeGeos[g].dispose();
       wrecks.splice(i, 1);
       continue;
     }
+
+    // Flicker smoldering ember core and fade out over time
+    const remain = Math.max(0, 1 - w.life / w.maxLife);
+    if (w.emberMat) {
+      w.emberMat.opacity = Math.max(0, remain * (0.65 + Math.random() * 0.35));
+    }
+
+    // Smoothly sink into the ground during the final 1.2s
+    const sinkStart = w.maxLife - 1.2;
+    if (w.life > sinkStart) {
+      const st = (w.life - sinkStart) / 1.2;
+      w.mesh.position.y = w.baseY - st * st * 2.2 * w.sc;
+    }
+
     w.smokeTimer -= dt;
-    if (w.smokeTimer <= 0) {
-      w.smokeTimer = 0.11;
-      const isFlame = Math.random() < 0.35;
+    if (w.smokeTimer <= 0 && w.life < sinkStart + 0.4) {
+      w.smokeTimer = 0.14;
+      const isFlame = Math.random() < (0.38 * remain);
       spawnParticle(
-        w.x + (Math.random() - 0.5) * 1.2 * w.sc,
-        w.y + 0.9 * w.sc,
-        w.z + (Math.random() - 0.5) * 1.2 * w.sc,
-        (Math.random() - 0.5) * 2.0,
-        4.5 + Math.random() * 2.5,
-        (Math.random() - 0.5) * 2.0,
+        w.x + (Math.random() - 0.5) * 1.1 * w.sc,
+        w.y + 0.75 * w.sc,
+        w.z + (Math.random() - 0.5) * 1.1 * w.sc,
+        (Math.random() - 0.5) * 1.8,
+        4.0 + Math.random() * 2.2,
+        (Math.random() - 0.5) * 1.8,
         isFlame ? 0xff6b00 : 0x18181b,
-        (isFlame ? 0.65 : 1.05) * Math.min(1.4, w.sc)
+        (isFlame ? 0.62 : 1.05) * Math.min(1.4, w.sc)
       );
     }
   }
