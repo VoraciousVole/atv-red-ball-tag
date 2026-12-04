@@ -205,7 +205,8 @@ function spawnExplosion(x, y, z, radius, colorHex, isBig) {
     const col = (i % 3 === 0) ? 0x18181b : (i % 3 === 1 ? (colorHex || 0xff5500) : 0xfef08a);
     spawnParticle(x + (Math.random() - 0.5) * 1.1, y + 0.45, z + (Math.random() - 0.5) * 1.1, Math.cos(ang) * spd, vy, Math.sin(ang) * spd, col, isBig ? 1.35 : 0.82);
   }
-  sound.playExplosion(!!isBig);
+  const expDist = playerATV ? Math.hypot(playerATV.pos.x - x, playerATV.pos.z - z) : 0;
+  sound.playExplosion(!!isBig, expDist);
 }
 
 function updateExplosions(dt) {
@@ -329,7 +330,7 @@ function activateVehicleUtility(atv, fromNet) {
     atv.utilityCooldown = 14.0;
     atv.cloakTimer = 4.5;
     if (atv.isPlayer) {
-      sound.playTeleport();
+      sound.playCloak();
       pushKillFeed('STEALTH CLOAK ENGAGED!', '#a855f7');
     }
   } else if (uType === 'overdrive') {
@@ -337,7 +338,7 @@ function activateVehicleUtility(atv, fromNet) {
     atv.overdriveTimer = 3.2;
     atv.speed = Math.max(atv.speed, (atv.loadout ? atv.loadout.maxSpeed : 32) * 1.25);
     if (atv.isPlayer) {
-      sound.playRespawn();
+      sound.playOverdrive();
       pushKillFeed('OVERDRIVE TURBO ENGAGED!', '#38bdf8');
     }
   } else {
@@ -540,13 +541,16 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
     });
   }
 
-  if (atv.isPlayer || !playerATV || atv.pos.distanceTo(playerATV.pos) < 95) {
-    if (def.ignoreFrontArmor) sound.playFlame();
-    else if (def.bounces) sound.playLaser();
-    else {
-      const sndKind = wId !== 'standard' ? wId : (def.cooldown < 0.3 ? 'rapid' : (def.damage >= 38 ? 'heavy' : 'standard'));
-      sound.playCannon(sndKind);
-    }
+  const shotDist = atv.isPlayer ? 0 : (playerATV ? atv.pos.distanceTo(playerATV.pos) : 0);
+  if (shotDist < 135) {
+    sound.playWeaponShot({
+      weaponId: wId,
+      def,
+      classId: (atv.loadout && atv.loadout.classId) || atv.tankClass || 'abrams',
+      gunMod: (atv.mods && atv.mods.gun) || 'stock',
+      isPlayer: !!atv.isPlayer,
+      dist: shotDist
+    });
   }
   if (atv.isPlayer && typeof addCameraShake === 'function') {
     addCameraShake(def.damage >= 38 ? 0.36 : (def.cooldown < 0.25 ? 0.06 : 0.16));
@@ -687,18 +691,21 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
   }
 
   const isFatal = target.hp <= 0;
+  const impDist = ((attacker && attacker.isPlayer) || target.isPlayer) ? 0 : (playerATV ? target.pos.distanceTo(playerATV.pos) : 999);
   if (attacker && attacker.isPlayer && attacker !== target) {
-    sound.playHit(isFatal, hitZone);
+    sound.playImpact({ isFatal, hitZone, isFlame: !!ignoreFrontArmor, dist: 0 });
     if (ignoreFrontArmor && hitZone === 'front') showHitIndicator(`ARMOR MELT -${dmg}`, 'bg-orange-500/40 border-orange-300 text-orange-100');
     else if (hitZone === 'rear') showHitIndicator(`REAR CRIT! -${dmg}`, 'bg-amber-500/35 border-amber-300 text-amber-100');
     else if (hitZone === 'front') showHitIndicator(`FRONT ARMOR -${dmg}`, 'bg-sky-500/30 border-sky-300 text-sky-100');
     else if (hitZone === 'side') showHitIndicator(`DIRECT HIT -${dmg}`, 'bg-white/20 border-white/50 text-white');
   } else if (target.isPlayer) {
-    sound.playHit(isFatal, hitZone);
+    sound.playImpact({ isFatal, hitZone, isFlame: !!ignoreFrontArmor, dist: 0 });
     if (typeof addCameraShake === 'function') addCameraShake(hitZone === 'rear' ? 0.78 : (hitZone === 'front' ? 0.28 : 0.48));
     flashDamageVignette(hitZone);
     if (hitZone === 'rear') showHitIndicator(`REAR HIT! -${dmg}`, 'bg-red-600/50 border-red-300 text-red-100');
     else if (hitZone === 'front' && !ignoreFrontArmor) showHitIndicator(`ARMOR BLOCK -${dmg}`, 'bg-sky-500/30 border-sky-300 text-sky-100');
+  } else if (impDist < 95 && hitZone) {
+    sound.playImpact({ isFatal, hitZone, isFlame: !!ignoreFrontArmor, dist: impDist });
   }
 
   if (isFatal) {
@@ -733,6 +740,10 @@ function detonateAt(x, y, z, def, attacker, directTarget) {
   const isBig = (def.id === 'nuke' || def.splashRadius >= 10);
   if (!isFlame) {
     spawnExplosion(x, y, z, def.splashRadius, def.color, isBig);
+    if (!directTarget) {
+      const tDist = playerATV ? Math.hypot(playerATV.pos.x - x, playerATV.pos.z - z) : 0;
+      sound.playImpact({ isTerrain: true, splashRadius: def.splashRadius, dist: tDist });
+    }
   } else {
     spawnParticle(x, y, z, (Math.random() - 0.5) * 4, 3.5, (Math.random() - 0.5) * 4, 0xff6b00, 0.72);
   }
@@ -848,6 +859,8 @@ function updateProjectiles(dt) {
             else p.vel.z *= -1;
             p.mesh.rotation.y = Math.atan2(p.vel.x, p.vel.z);
             spawnParticle(p.pos.x, p.pos.y, p.pos.z, 0, 5, 0, p.def.color, 0.55);
+            const rDist = playerATV ? playerATV.pos.distanceTo(p.pos) : 0;
+            sound.playRicochet(rDist, true);
             bounced = true;
           } else {
             hit = true;
@@ -894,6 +907,8 @@ function updateProjectiles(dt) {
             const vn = p.vel.x * nx + p.vel.z * nz;
             p.vel.x -= 2 * vn * nx; p.vel.z -= 2 * vn * nz;
             p.mesh.rotation.y = Math.atan2(p.vel.x, p.vel.z);
+            const rDist = playerATV ? playerATV.pos.distanceTo(p.pos) : 0;
+            sound.playRicochet(rDist, true);
             bounced = true;
           } else {
             hit = true;
@@ -1140,6 +1155,9 @@ function updateVehicleRamming() {
         if (relSpd > 16) {
           const ramA = (a.loadout ? a.loadout.ramBonus : 1.0) * (a.overdriveTimer > 0 ? 1.5 : 1.0);
           const ramB = (b.loadout ? b.loadout.ramBonus : 1.0) * (b.overdriveTimer > 0 ? 1.5 : 1.0);
+          const isTurboRam = ramA > 1.2 || ramB > 1.2;
+          const ramDist = (a.isPlayer || b.isPlayer) ? 0 : (playerATV ? Math.hypot(playerATV.pos.x - a.pos.x, playerATV.pos.z - a.pos.z) : 999);
+          if (ramDist < 90) sound.playRamImpact(relSpd, isTurboRam, ramDist);
           if (mA * ramA > mB * 1.15 && (a.ramCooldown || 0) <= 0) {
             a.ramCooldown = 0.7;
             const dmg = Math.min(34, Math.round((relSpd - 12) * 0.65 * (mA / mB) * ramA));

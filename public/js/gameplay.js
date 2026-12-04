@@ -862,7 +862,10 @@ class ATV {
       throttle = ai.throttle; steer = ai.steer; drift = ai.drift; wantFire = ai.fire; wantUtil = !!ai.util;
     }
     this.strafeInput = strafe;
+    this.throttleInput = throttle;
+    this.steerInput = steer;
     const effectiveDrift = drift && !!lo.canDrift;
+    this.driftingNow = effectiveDrift;
     this.braking = effectiveDrift || (throttle < -0.1);
 
     if (wantFire && matchActive && typeof fireVehicleWeapon === 'function') {

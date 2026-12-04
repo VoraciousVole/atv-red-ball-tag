@@ -596,8 +596,20 @@ function animate() {
       updateHUD();
       renderMinimap();
       if (playerATV && playerATV.alive && playerATV.respawnTimer <= 0) {
-        const pLo = playerATV.loadout || { maxSpeed: 30, enginePitch: 0.78 };
-        sound.updateEngine(playerATV.speed / Math.max(18, pLo.maxSpeed), true, pLo.enginePitch || 0.78);
+        const pLo = playerATV.loadout || { classId: 'abrams', maxSpeed: 30, enginePitch: 0.78, hover: false };
+        sound.updateEngine(playerATV.speed / Math.max(18, pLo.maxSpeed), true, {
+          classId: pLo.classId || playerATV.tankClass || 'abrams',
+          mods: playerATV.mods || pLo.mods || {},
+          hover: !!pLo.hover,
+          throttle: playerATV.throttleInput || 0,
+          steer: playerATV.steerInput || 0,
+          strafe: playerATV.strafeInput || 0,
+          grounded: playerATV.grounded !== false,
+          inWater: !pLo.hover && isInWater(playerATV.pos.x, playerATV.pos.z, playerATV.pos.y),
+          onIce: !pLo.hover && isOnIce(playerATV.pos.x, playerATV.pos.z, playerATV.pos.y),
+          drifting: !!playerATV.driftingNow,
+          overdrive: (playerATV.overdriveTimer || 0) > 0
+        });
       } else {
         sound.updateEngine(0, false);
       }
