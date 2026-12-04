@@ -181,7 +181,7 @@ const boxObstacles = [];
 const ramps = [];
 const bridges = [];
 const keys = {};
-const touchInput = { left: false, right: false, gas: false, brake: false, drift: false, fire: false, util: false };
+const touchInput = { left: false, right: false, gas: false, brake: false, drift: false, fire: false, util: false, joyX: 0, joyY: 0 };
 let minimapBgCanvas = null;
 let minimapHidden = false;
 try { minimapHidden = localStorage.getItem('atv_tag_minimap_hidden') === '1'; } catch (e) {}

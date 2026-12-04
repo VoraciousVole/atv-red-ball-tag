@@ -566,24 +566,298 @@ function updateIronRailTrain(dt) {
   }
 }
 
-function buildIronRailDetails(rand) {
-  // Red-rock canyon spires & boulders outside and inside the rail loop
-  const mesaMat = new THREE.MeshStandardMaterial({ map: getSandstoneTexture(), color: 0xb4532a, roughness: 0.9, flatShading: true });
-  const rockGeo = new THREE.DodecahedronGeometry(2.2, 0);
+// ---- Gritty WDL Demolition Stadium Procedural Textures (Iron Rail Canyon Testbed) ----
+let _ironRailDirtTex = null;
+function getIronRailGrittyDirtTexture() {
+  if (_ironRailDirtTex) return _ironRailDirtTex;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#9c7c48';
+  ctx.fillRect(0, 0, 256, 256);
+  let s = 9182;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  // Scorched dust & mottled clay patches
+  for (let i = 0; i < 420; i++) {
+    const x = rnd() * 256, y = rnd() * 256, r = 3 + rnd() * 16;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(66, 46, 24, 0.28)' : (i % 3 === 1 ? 'rgba(196, 166, 98, 0.26)' : 'rgba(34, 28, 22, 0.22)');
+    ctx.beginPath(); ctx.ellipse(x, y, r, r * (0.4 + rnd() * 0.6), rnd() * 3, 0, Math.PI * 2); ctx.fill();
+  }
+  // Dark tire/tread ruts & oil streaks
+  ctx.strokeStyle = 'rgba(28, 22, 16, 0.26)';
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 14; i++) {
+    ctx.beginPath();
+    const y0 = rnd() * 256;
+    ctx.moveTo(0, y0);
+    ctx.bezierCurveTo(85, y0 + (rnd() - 0.5) * 40, 170, y0 + (rnd() - 0.5) * 40, 256, y0);
+    ctx.stroke();
+  }
+  // Fine grit speckles
+  for (let i = 0; i < 650; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(18,14,10,0.28)' : 'rgba(235,212,155,0.22)';
+    ctx.fillRect(rnd() * 256, rnd() * 256, 2, 2);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(22, 22);
+  _ironRailDirtTex = tex;
+  return tex;
+}
 
+let _concreteBunkerTex = null;
+function getConcreteBunkerTexture() {
+  if (_concreteBunkerTex) return _concreteBunkerTex;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#7c5c3e';
+  ctx.fillRect(0, 0, 256, 256);
+  let s = 4421;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  // Heavy weathered adobe / concrete blocks
+  for (let row = 0; row < 6; row++) {
+    const y = row * 42;
+    const off = (row % 2) * 32;
+    for (let col = -1; col < 5; col++) {
+      const x = col * 64 + off;
+      const shade = Math.floor(rnd() * 28 - 14);
+      ctx.fillStyle = `rgb(${128 + shade}, ${94 + shade}, ${64 + shade})`;
+      ctx.fillRect(x + 2, y + 2, 60, 38);
+      ctx.strokeStyle = 'rgba(24, 16, 10, 0.72)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(x + 1, y + 1, 62, 40);
+    }
+  }
+  // Soot blast stains & grime drips
+  for (let i = 0; i < 120; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(20, 14, 10, 0.25)' : 'rgba(175, 140, 96, 0.18)';
+    ctx.fillRect(rnd() * 256, rnd() * 256, 4 + rnd() * 14, 6 + rnd() * 22);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  _concreteBunkerTex = tex;
+  return tex;
+}
+
+let _spectatorCrowdTex = null;
+function getSpectatorCrowdTexture() {
+  if (_spectatorCrowdTex) return _spectatorCrowdTex;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1e1410';
+  ctx.fillRect(0, 0, 256, 128);
+  const colors = ['#991b1b', '#b91c1c', '#7f1d1d', '#d97706', '#1e3a8a', '#cbd5e1', '#78350f'];
+  let s = 7711;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  for (let row = 0; row < 8; row++) {
+    const y = 8 + row * 15;
+    ctx.fillStyle = '#29201a';
+    ctx.fillRect(0, y + 7, 256, 4);
+    for (let x = 4; x < 252; x += 8) {
+      ctx.fillStyle = colors[Math.floor(rnd() * colors.length)];
+      ctx.fillRect(x, y, 6, 8);
+      ctx.fillStyle = '#e5c29f';
+      ctx.fillRect(x + 1, y - 3, 4, 3);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 1);
+  _spectatorCrowdTex = tex;
+  return tex;
+}
+
+function getWdlBillboardTexture(line1, line2, accentHex) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#111827';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.strokeStyle = accentHex || '#facc15';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(6, 6, 244, 116);
+  ctx.fillStyle = '#dc2626';
+  ctx.font = 'italic bold 44px Impact, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(line1, 128, 62);
+  ctx.fillStyle = '#fef08a';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.fillText(line2, 128, 100);
+  // Gritty dust overlay
+  ctx.fillStyle = 'rgba(120, 82, 42, 0.22)';
+  ctx.fillRect(0, 0, 256, 128);
+  return new THREE.CanvasTexture(c);
+}
+
+let _timberFenceTex = null;
+function getTimberFenceTexture() {
+  if (_timberFenceTex) return _timberFenceTex;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#5c4430';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 32) {
+    ctx.fillStyle = y % 64 === 0 ? '#6e523a' : '#533c29';
+    ctx.fillRect(0, y + 2, 128, 26);
+    ctx.fillStyle = '#241810';
+    ctx.fillRect(0, y, 128, 3);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+  _timberFenceTex = tex;
+  return tex;
+}
+
+function buildIronRailDetails(rand) {
+  const bunkerMat = new THREE.MeshStandardMaterial({ map: getConcreteBunkerTexture(), roughness: 0.92, metalness: 0.08 });
+  const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.55 });
+  const crowdMat = new THREE.MeshStandardMaterial({ map: getSpectatorCrowdTexture(), roughness: 0.9 });
+  const fenceMat = new THREE.MeshStandardMaterial({ map: getTimberFenceTexture(), roughness: 0.92 });
+  const barrierMat = new THREE.MeshStandardMaterial({ color: 0x574c42, roughness: 0.94, metalness: 0.05 });
+
+  // 1. Walled-In Demolition Stadium Perimeter (24 weathered concrete bunker segments ringing R = 148m)
+  const wallR = 148;
+  const segCount = 24;
+  const segLen = (2 * Math.PI * wallR) / segCount + 2.5;
+  const ventGlowMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+  for (let i = 0; i < segCount; i++) {
+    const ang = (i / segCount) * Math.PI * 2;
+    const wx = Math.cos(ang) * wallR, wz = Math.sin(ang) * wallR;
+    const wy = getBaseTerrainHeight(wx, wz);
+    const wallGrp = new THREE.Group();
+    wallGrp.position.set(wx, wy, wz);
+    wallGrp.rotation.y = -ang + Math.PI * 0.5;
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(segLen, 13.5, 4.5), bunkerMat);
+    wall.position.y = 6.2; wall.castShadow = true; wall.receiveShadow = true;
+    wallGrp.add(wall);
+    // Scorched circular furnace vents along alternating wall panels (iconic WDL arena touch!)
+    if (i % 3 === 0) {
+      [-9, 0, 9].forEach((vx) => {
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 0.8, 12), darkSteelMat);
+        ring.rotation.x = Math.PI / 2; ring.position.set(vx, 4.8, 2.3); wallGrp.add(ring);
+        const core = new THREE.Mesh(new THREE.CircleGeometry(1.45, 10), ventGlowMat);
+        core.position.set(vx, 4.8, 2.75); wallGrp.add(core);
+      });
+    }
+    worldGroup.add(wallGrp);
+  }
+
+  // 2. 4 Towering Spectator Grandstands & Steel Light Towers overlooking the walls
+  const standAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
+  standAngles.forEach((ang) => {
+    const sr = wallR + 14;
+    const sx = Math.cos(ang) * sr, sz = Math.sin(ang) * sr;
+    const sy = getBaseTerrainHeight(sx, sz);
+    const st = new THREE.Group();
+    st.position.set(sx, sy, sz);
+    st.rotation.y = -ang + Math.PI * 0.5;
+    // Sloped crowd deck
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(44, 16, 14), crowdMat);
+    deck.position.set(0, 15, -4); deck.rotation.x = 0.42; st.add(deck);
+    // Corrugated steel canopy roof + support posts
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(46, 1.4, 18), darkSteelMat);
+    roof.position.set(0, 27, -2); roof.rotation.x = 0.14; st.add(roof);
+    [-20, 0, 20].forEach((px) => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(1.2, 26, 1.2), darkSteelMat);
+      post.position.set(px, 14, -9); st.add(post);
+    });
+    // Tall floodlight truss tower next to each grandstand
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(2.6, 36, 2.6), darkSteelMat);
+    tower.position.set(27, 18, -2); st.add(tower);
+    const lampBank = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.2, 1.2), new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
+    lampBank.position.set(27, 35, 0.2); st.add(lampBank);
+    worldGroup.add(st);
+  });
+
+  // 3. 4 Giant WDL Sponsor Billboards on Steel Stilts
+  const billboards = [
+    { ang: 0.0, l1: 'WDL', l2: 'THUNDER TANKS', acc: '#facc15' },
+    { ang: Math.PI * 0.5, l1: 'IRON RAIL', l2: 'LIVE FREIGHT ARENA', acc: '#f97316' },
+    { ang: Math.PI, l1: 'WDL', l2: 'CRUSH OR BE CRUSHED', acc: '#ef4444' },
+    { ang: Math.PI * 1.5, l1: 'DANGER', l2: 'HEAVY ARMOR ZONE', acc: '#38bdf8' }
+  ];
+  billboards.forEach((bb) => {
+    const br = wallR + 4;
+    const bx = Math.cos(bb.ang) * br, bz = Math.sin(bb.ang) * br;
+    const by = getBaseTerrainHeight(bx, bz);
+    const bg = new THREE.Group();
+    bg.position.set(bx, by, bz);
+    bg.rotation.y = -bb.ang + Math.PI * 0.5;
+    [-6, 6].forEach((lx) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.9, 19, 0.9), darkSteelMat);
+      leg.position.set(lx, 9.5, 0); bg.add(leg);
+    });
+    const board = new THREE.Mesh(
+      new THREE.BoxGeometry(18, 9, 0.8),
+      new THREE.MeshStandardMaterial({ map: getWdlBillboardTexture(bb.l1, bb.l2, bb.acc), roughness: 0.65 })
+    );
+    board.position.set(0, 18.5, 0.4); bg.add(board);
+    worldGroup.add(bg);
+  });
+
+  // 4. Street-Level Tactical Cover: Concrete Jersey Barriers & Timber Blast Fences
+  const coverAngles = [0.35, 1.15, 1.95, 2.75, 3.55, 4.35, 5.15, 5.95];
+  coverAngles.forEach((ang, idx) => {
+    const cr = idx % 2 === 0 ? 46 : 124;
+    const cx = Math.cos(ang) * cr, cz = Math.sin(ang) * cr;
+    if (ramps.some((rp) => Math.hypot(cx - rp.x, cz - rp.z) < 22)) return;
+    const cy = getBaseTerrainHeight(cx, cz);
+    const cg = new THREE.Group();
+    cg.position.set(cx, cy, cz);
+    cg.rotation.y = -ang;
+    if (idx % 2 === 0) {
+      // Cluster of 3 angled concrete Jersey barriers
+      [-3.8, 0, 3.8].forEach((oz) => {
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.45, 2.8, 4), barrierMat);
+        b.rotation.y = Math.PI * 0.25;
+        b.position.set(0, 1.3, oz); b.castShadow = true; b.receiveShadow = true;
+        cg.add(b);
+      });
+      boxObstacles.push({ x: cx, z: cz, hw: 2.2, hd: 5.4 });
+    } else {
+      // Weathered timber blast fence
+      const f = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.8, 12.5), fenceMat);
+      f.position.y = 1.9; f.castShadow = true; f.receiveShadow = true;
+      cg.add(f);
+      boxObstacles.push({ x: cx, z: cz, hw: 1.6, hd: 6.4 });
+    }
+    worldGroup.add(cg);
+  });
+
+  // 5. 2 Parked Olive Military Supply Trucks near the perimeter walls
+  const oliveMat = new THREE.MeshStandardMaterial({ color: 0x4b5336, roughness: 0.85 });
+  const canvasMat = new THREE.MeshStandardMaterial({ color: 0x6b6a52, roughness: 0.92 });
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 });
+  [{ x: 118, z: -64, yaw: 0.6 }, { x: -116, z: 68, yaw: -2.2 }].forEach((tr) => {
+    const ty = getBaseTerrainHeight(tr.x, tr.z);
+    const tg = new THREE.Group();
+    tg.position.set(tr.x, ty, tr.z); tg.rotation.y = tr.yaw;
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.8, 2.8), oliveMat); cab.position.set(0, 2.0, 2.8); cab.castShadow = true; tg.add(cab);
+    const bed = new THREE.Mesh(new THREE.BoxGeometry(3.4, 3.4, 6.2), canvasMat); bed.position.set(0, 2.4, -1.8); bed.castShadow = true; tg.add(bed);
+    [[-1.6, 0.9, 2.6], [1.6, 0.9, 2.6], [-1.6, 0.9, -1.5], [1.6, 0.9, -1.5], [-1.6, 0.9, -3.6], [1.6, 0.9, -3.6]].forEach(([wx, wy, wz]) => {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.6, 10), wheelMat);
+      w.rotation.z = Math.PI / 2; w.position.set(wx, wy, wz); tg.add(w);
+    });
+    worldGroup.add(tg);
+    boxObstacles.push({ x: tr.x, z: tr.z, hw: 2.8, hd: 5.2 });
+  });
+
+  // 6. Gritty red-rock canyon boulders scattered around the outer rail yard
+  const mesaMat = new THREE.MeshStandardMaterial({ map: getSandstoneTexture(), color: 0x9a4824, roughness: 0.92, flatShading: true });
+  const rockGeo = new THREE.DodecahedronGeometry(2.2, 0);
   let rk = 0, att = 0;
-  while (rk < 52 && att < 600) {
+  while (rk < 28 && att < 400) {
     att++;
     const a = rand() * Math.PI * 2;
-    const r = 24 + rand() * (BOWL_START_RADIUS - 28);
+    const r = 34 + rand() * 102;
     const x = Math.cos(a) * r, z = Math.sin(a) * r;
     if (Math.abs(Math.hypot(x, z) - IRON_RAIL_RADIUS) < 16) continue;
     if (Math.abs(Math.hypot(x, z) - 72) < 12) continue;
     if (ramps.some((rp) => Math.hypot(x - rp.x, z - rp.z) < 20)) continue;
     if (obstacles.some((o) => Math.hypot(x - o.x, z - o.z) < o.radius + 9)) continue;
+    if (boxObstacles.some((b) => Math.hypot(x - b.x, z - b.z) < 14)) continue;
 
     const y = getBaseTerrainHeight(x, z);
-    const sc = 0.9 + rand() * 1.4;
+    const sc = 0.85 + rand() * 1.25;
     const rock = new THREE.Mesh(rockGeo, mesaMat);
     rock.position.set(x, y + 0.65 * sc, z);
     rock.rotation.set(rand() * 3, rand() * 3, rand() * 3);
@@ -593,20 +867,6 @@ function buildIronRailDetails(rand) {
     obstacles.push({ x, z, radius: 2.1 * sc });
     rk++;
   }
-
-  // Rustic wooden rail depot building near outer north-west rim
-  const dx = -148, dz = -58, dy = getBaseTerrainHeight(dx, dz);
-  const depot = new THREE.Group();
-  depot.position.set(dx, dy, dz);
-  depot.rotation.y = 0.45;
-  const wallMat = new THREE.MeshStandardMaterial({ map: getLogWallTexture(), color: 0xc2956b, roughness: 0.88 });
-  const roofMat = new THREE.MeshStandardMaterial({ map: getRoofShingleTexture(), color: 0x475569, roughness: 0.78 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(16, 7.2, 10), wallMat);
-  body.position.y = 3.6; body.castShadow = true; body.receiveShadow = true; depot.add(body);
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(12.2, 4.2, 4), roofMat);
-  roof.position.y = 9.2; roof.rotation.y = Math.PI / 4; roof.scale.set(1.15, 1, 0.75); roof.castShadow = true; depot.add(roof);
-  worldGroup.add(depot);
-  boxObstacles.push({ x: dx, z: dz, halfW: 8.6, halfD: 5.6, yaw: 0.45 });
 }
 
 function buildIronRailFeatures() {

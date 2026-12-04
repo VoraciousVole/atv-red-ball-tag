@@ -1135,13 +1135,57 @@ function setupUI() {
   bindModSelect('mod-utility-select', 'utility');
   window.syncBudgetUI();
 
-  bindT('touch-left', 'left');
-  bindT('touch-right', 'right');
-  bindT('touch-gas', 'gas');
-  bindT('touch-brake', 'brake');
   bindT('touch-drift', 'drift');
   bindT('touch-fire', 'fire');
   bindT('touch-util', 'util');
+
+  // Left Analog Virtual Thumbstick (multi-touch pointer capture)
+  const joyBase = document.getElementById('touch-joystick-base');
+  const joyKnob = document.getElementById('touch-joystick-knob');
+  if (joyBase && joyKnob) {
+    let joyPointerId = null;
+    const maxR = 40;
+    const updateJoy = (clientX, clientY) => {
+      const rect = joyBase.getBoundingClientRect();
+      const cx = rect.left + rect.width * 0.5;
+      const cy = rect.top + rect.height * 0.5;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+      joyKnob.style.transform = `translate(${dx.toFixed(1)}px, ${dy.toFixed(1)}px)`;
+      touchInput.joyX = +(dx / maxR).toFixed(3);
+      touchInput.joyY = +(-dy / maxR).toFixed(3);
+    };
+    const resetJoy = () => {
+      joyPointerId = null;
+      joyKnob.style.transform = 'translate(0px, 0px)';
+      touchInput.joyX = 0;
+      touchInput.joyY = 0;
+    };
+    joyBase.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      joyPointerId = e.pointerId;
+      try { joyBase.setPointerCapture(e.pointerId); } catch (err) {}
+      updateJoy(e.clientX, e.clientY);
+    });
+    joyBase.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== joyPointerId) return;
+      e.preventDefault();
+      updateJoy(e.clientX, e.clientY);
+    });
+    const endJoy = (e) => {
+      if (e.pointerId !== joyPointerId) return;
+      resetJoy();
+    };
+    joyBase.addEventListener('pointerup', endJoy);
+    joyBase.addEventListener('pointercancel', endJoy);
+    joyBase.addEventListener('lostpointercapture', resetJoy);
+    joyBase.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
   const tCamBtn = document.getElementById('touch-cam');
   if (tCamBtn) {
     tCamBtn.addEventListener('pointerdown', (e) => {

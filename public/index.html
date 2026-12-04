@@ -132,23 +132,26 @@
       <div id="radar-size-label" class="mt-1 font-arcade text-[10px] uppercase tracking-widest text-slate-400">500m Radar</div>
     </div>
 
-    <!-- DUAL-THUMB MOBILE CONTROLS (Left: Steer, Right: FIRE / UTIL / CAM / Gas / Rev / Drift / Flip) -->
-    <div id="touch-controls-left" class="touch-controls fixed bottom-3 left-3 items-center gap-2.5 pointer-events-auto z-20">
-      <button id="touch-left" type="button" class="touch-btn glass-panel w-[72px] h-[68px] rounded-2xl border-2 border-white/20 font-arcade font-bold text-2xl text-white flex items-center justify-center">◀</button>
-      <button id="touch-right" type="button" class="touch-btn glass-panel w-[72px] h-[68px] rounded-2xl border-2 border-white/20 font-arcade font-bold text-2xl text-white flex items-center justify-center">▶</button>
+    <!-- DUAL-THUMB MOBILE CONTROLS (Left: Analog Drive Thumbstick, Right: FIRE / UTIL / CAM / DRIFT / FLIP) -->
+    <div id="touch-controls-left" class="touch-controls fixed bottom-4 left-4 items-center justify-center pointer-events-auto z-20">
+      <div id="touch-joystick-base" class="touch-joystick-base relative w-[128px] h-[128px] rounded-full flex items-center justify-center">
+        <span class="absolute top-1.5 text-[10px] font-wdl text-amber-300/60 pointer-events-none">▲</span>
+        <span class="absolute bottom-1.5 text-[10px] font-wdl text-amber-300/60 pointer-events-none">▼</span>
+        <span class="absolute left-2 text-[10px] font-wdl text-amber-300/60 pointer-events-none">◀</span>
+        <span class="absolute right-2 text-[10px] font-wdl text-amber-300/60 pointer-events-none">▶</span>
+        <div id="touch-joystick-knob" class="touch-joystick-knob w-[54px] h-[54px] rounded-full pointer-events-none"></div>
+      </div>
     </div>
 
-    <div id="touch-controls-right" class="touch-controls fixed bottom-3 right-3 flex-col items-end gap-2 pointer-events-auto z-20">
+    <div id="touch-controls-right" class="touch-controls fixed bottom-4 right-4 flex-col items-end gap-2.5 pointer-events-auto z-20">
       <div class="flex items-center gap-1.5">
-        <button id="touch-cam" type="button" class="touch-btn rounded-xl px-2.5 h-10 bg-sky-700/80 border border-sky-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">CAM</button>
-        <button id="touch-util" type="button" class="touch-btn rounded-xl px-2.5 h-10 bg-purple-700/85 border border-purple-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">UTIL</button>
-        <button id="touch-recover" type="button" class="touch-btn rounded-xl px-2.5 h-10 bg-amber-600/80 border border-amber-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">FLIP</button>
-        <button id="touch-drift" type="button" class="touch-btn rounded-xl px-2.5 h-10 bg-orange-600/80 border border-orange-300/60 font-arcade font-bold text-xs uppercase text-white shadow-lg">DRIFT</button>
-        <button id="touch-fire" type="button" class="touch-btn rounded-xl px-4 h-12 bg-red-600/90 border-2 border-amber-300/80 font-arcade font-bold text-sm uppercase text-white shadow-lg">🔥 FIRE</button>
+        <button id="touch-cam" type="button" class="touch-btn rounded-xl px-3 h-10 bg-sky-700/85 border border-sky-300/60 font-wdl font-bold text-[11px] uppercase text-white shadow-lg">CAM</button>
+        <button id="touch-recover" type="button" class="touch-btn rounded-xl px-3 h-10 bg-amber-600/85 border border-amber-300/60 font-wdl font-bold text-[11px] uppercase text-white shadow-lg">FLIP</button>
+        <button id="touch-drift" type="button" class="touch-btn rounded-xl px-3 h-10 bg-orange-600/85 border border-orange-300/60 font-wdl font-bold text-[11px] uppercase text-white shadow-lg">DRIFT</button>
       </div>
-      <div class="flex items-center gap-2">
-        <button id="touch-brake" type="button" class="touch-btn w-[68px] h-[68px] rounded-2xl bg-rose-700/80 border-2 border-rose-300/60 font-arcade font-bold text-sm uppercase text-white shadow-lg flex items-center justify-center">REV</button>
-        <button id="touch-gas" type="button" class="touch-btn w-[84px] h-[68px] rounded-2xl bg-emerald-600/85 border-2 border-emerald-300/70 font-arcade font-bold text-base uppercase text-white shadow-lg flex items-center justify-center">GAS</button>
+      <div class="flex items-center gap-2.5">
+        <button id="touch-util" type="button" class="touch-btn w-[68px] h-[68px] rounded-2xl bg-purple-700/90 border-2 border-purple-300/70 font-wdl font-bold text-xs uppercase text-white shadow-lg flex items-center justify-center">UTIL</button>
+        <button id="touch-fire" type="button" class="touch-btn w-[96px] h-[76px] rounded-2xl bg-red-600/95 border-2 border-amber-300/90 font-wdl font-bold text-sm uppercase text-white shadow-xl flex items-center justify-center">🔥 FIRE</button>
       </div>
     </div>
   </div>

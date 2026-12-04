@@ -17,8 +17,8 @@ const TANK_CLASSES = {
     turnRate: 1.95,
     mass: 1.55,
     tipResist: 2.4,
-    camBack: 11.4,
-    camHeight: 4.7,
+    camBack: 8.4,
+    camHeight: 3.4,
     enginePitch: 0.72,
     canDrift: false,
     hover: false,
@@ -39,8 +39,8 @@ const TANK_CLASSES = {
     turnRate: 1.35,
     mass: 2.75,
     tipResist: 4.5,
-    camBack: 13.0,
-    camHeight: 5.0,
+    camBack: 9.8,
+    camHeight: 3.85,
     enginePitch: 0.50,
     canDrift: false,
     hover: false,
@@ -61,8 +61,8 @@ const TANK_CLASSES = {
     turnRate: 1.65,
     mass: 1.95,
     tipResist: 3.0,
-    camBack: 12.0,
-    camHeight: 4.8,
+    camBack: 8.8,
+    camHeight: 3.5,
     enginePitch: 0.62,
     canDrift: false,
     hover: false,
@@ -83,8 +83,8 @@ const TANK_CLASSES = {
     turnRate: 2.90,
     mass: 0.62,
     tipResist: 0.95,
-    camBack: 9.8,
-    camHeight: 4.5,
+    camBack: 6.8,
+    camHeight: 3.0,
     enginePitch: 1.15,
     canDrift: true,
     hover: false,
@@ -106,8 +106,8 @@ const TANK_CLASSES = {
     turnRate: 2.65,
     mass: 0.80,
     tipResist: 4.0,
-    camBack: 10.2,
-    camHeight: 4.6,
+    camBack: 7.4,
+    camHeight: 3.1,
     enginePitch: 0.95,
     canDrift: false,
     hover: true,
@@ -128,8 +128,8 @@ const TANK_CLASSES = {
     turnRate: 2.25,
     mass: 1.15,
     tipResist: 1.65,
-    camBack: 10.6,
-    camHeight: 4.6,
+    camBack: 7.8,
+    camHeight: 3.2,
     enginePitch: 0.85,
     canDrift: false,
     hover: false,
@@ -150,8 +150,8 @@ const TANK_CLASSES = {
     turnRate: 2.45,
     mass: 0.95,
     tipResist: 1.35,
-    camBack: 10.6,
-    camHeight: 4.6,
+    camBack: 7.6,
+    camHeight: 3.2,
     enginePitch: 0.98,
     canDrift: true,
     hover: false,
@@ -305,13 +305,164 @@ function resolveTankLoadout(classId, mods) {
   };
 }
 
+// ---- Procedural Battle-Worn Team Skins & Chunky Tank Treads ----
+const _tankHullTexCache = {};
+let _tankTreadTex = null;
+
+function getTankTreadTexture() {
+  if (_tankTreadTex) return _tankTreadTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 256;
+  const ctx = c.getContext('2d');
+  // Base rusty-mud steel
+  ctx.fillStyle = '#2d241e';
+  ctx.fillRect(0, 0, 128, 256);
+  // Chunky interlocking track links
+  for (let y = 0; y < 256; y += 22) {
+    ctx.fillStyle = '#47382e';
+    ctx.fillRect(4, y + 2, 120, 16);
+    ctx.fillStyle = '#634f40';
+    ctx.fillRect(10, y + 4, 46, 10);
+    ctx.fillRect(72, y + 4, 46, 10);
+    // Dark recessed link pins & shadow gap
+    ctx.fillStyle = '#120e0c';
+    ctx.fillRect(0, y, 128, 3);
+    ctx.fillRect(58, y + 3, 12, 16);
+    // Mud & rust flecks
+    ctx.fillStyle = 'rgba(130, 88, 48, 0.35)';
+    ctx.fillRect((y * 13) % 90, y + 5, 22, 6);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 2.5);
+  _tankTreadTex = tex;
+  return tex;
+}
+
+function getTankHullTexture(hexColor) {
+  const key = String(hexColor || 0x0284c7);
+  if (_tankHullTexCache[key]) return _tankHullTexCache[key];
+
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  const col = new THREE.Color(hexColor || 0x0284c7);
+  const hsl = { h: 0, s: 0, l: 0 };
+  col.getHSL(hsl);
+
+  // Determine unique team livery pattern from team hue!
+  // Blue (~0.55): Star-Spangled / Racing Stripes; Red (~0.0/0.98): Tiger Camo;
+  // Yellow/Amber (~0.11): Hazard Chevrons; Green (~0.35): Woodland Camo;
+  // Purple/Violet (~0.75): Urban Splinter Camo; Orange (~0.06): Scorched Flame Stripes
+  const baseHex = '#' + col.getHexString();
+  const darkCol = col.clone().multiplyScalar(0.52);
+  const lightCol = col.clone().lerp(new THREE.Color(0xf8fafc), 0.32);
+
+  // 1. Base painted steel coat
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 256, 256);
+
+  // 2. Unique Team Livery Pattern
+  const h = hsl.h;
+  if (h >= 0.48 && h <= 0.66) {
+    // Blue Team: WDL Patriot / Racing Twin Stripes + Star Emblem
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(104, 0, 14, 256);
+    ctx.fillRect(138, 0, 14, 256);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(120, 0, 16, 256);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
+    ctx.fillRect(0, 0, 28, 256);
+    ctx.fillRect(228, 0, 28, 256);
+  } else if (h >= 0.08 && h <= 0.19) {
+    // Yellow/Gold Team: Industrial Hazard Chevrons
+    ctx.fillStyle = '#18181b';
+    for (let i = -256; i < 512; i += 44) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0); ctx.lineTo(i + 20, 0);
+      ctx.lineTo(i - 60, 256); ctx.lineTo(i - 80, 256);
+      ctx.closePath(); ctx.fill();
+    }
+  } else if (h >= 0.25 && h <= 0.47) {
+    // Green Team: Woodland Camo Blobs
+    const blobs = [
+      [30, 40, 72, 46, '#14331d'], [155, 25, 86, 52, '#3d4f28'],
+      [85, 110, 95, 58, '#1a2e1a'], [190, 145, 78, 62, '#4a3d24'],
+      [20, 180, 90, 55, '#3b4a26'], [130, 200, 82, 48, '#142918']
+    ];
+    blobs.forEach(([bx, by, bw, bh, bc]) => {
+      ctx.fillStyle = bc;
+      ctx.beginPath(); ctx.ellipse(bx, by, bw * 0.5, bh * 0.5, 0.3, 0, Math.PI * 2); ctx.fill();
+    });
+  } else if (h >= 0.67 && h <= 0.88) {
+    // Purple/Violet Team: Urban Angular Splinter Camo
+    ctx.fillStyle = '#1e1b4b';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(140, 0); ctx.lineTo(75, 130); ctx.lineTo(0, 90); ctx.fill();
+    ctx.fillStyle = '#' + lightCol.getHexString();
+    ctx.beginPath(); ctx.moveTo(160, 40); ctx.lineTo(256, 15); ctx.lineTo(256, 160); ctx.lineTo(130, 135); ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath(); ctx.moveTo(40, 165); ctx.lineTo(195, 145); ctx.lineTo(155, 256); ctx.lineTo(10, 256); ctx.fill();
+  } else if (h > 0.03 && h < 0.08) {
+    // Orange Team: Scorched Flame & Iron Plate Stripes
+    ctx.fillStyle = '#1c1917';
+    ctx.fillRect(0, 0, 256, 46);
+    ctx.fillRect(0, 210, 256, 46);
+    ctx.fillStyle = '#facc15';
+    for (let x = 0; x < 256; x += 32) {
+      ctx.beginPath(); ctx.moveTo(x, 46); ctx.lineTo(x + 16, 110); ctx.lineTo(x + 32, 46); ctx.fill();
+    }
+  } else {
+    // Red / Crimson / Neutral Steel Team: Battle Tiger Stripes
+    ctx.fillStyle = '#' + darkCol.getHexString();
+    for (let y = 12; y < 256; y += 38) {
+      ctx.beginPath();
+      ctx.moveTo(0, y); ctx.lineTo(128, y + 14); ctx.lineTo(256, y - 8);
+      ctx.lineTo(256, y + 8); ctx.lineTo(128, y + 26); ctx.lineTo(0, y + 14);
+      ctx.closePath(); ctx.fill();
+    }
+  }
+
+  // 3. Riveted Armor Plate Seams & Chipped Steel Edges
+  ctx.strokeStyle = 'rgba(10, 12, 16, 0.55)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(4, 4, 248, 120);
+  ctx.strokeRect(4, 132, 248, 120);
+  ctx.beginPath(); ctx.moveTo(128, 4); ctx.lineTo(128, 252); ctx.stroke();
+
+  // Metallic rivets along seams
+  ctx.fillStyle = 'rgba(226, 232, 240, 0.55)';
+  for (let rx = 16; rx < 248; rx += 28) {
+    [12, 116, 140, 244].forEach((ry) => {
+      ctx.beginPath(); ctx.arc(rx, ry, 2.3, 0, Math.PI * 2); ctx.fill();
+    });
+  }
+
+  // 4. Gritty Battlefield Weathering, Rust & Mud Splatter
+  let s = (hexColor || 1337) & 0xffff;
+  const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+  for (let i = 0; i < 180; i++) {
+    const gx = rnd() * 256, gy = rnd() * 256, gr = 1.5 + rnd() * 5.5;
+    ctx.fillStyle = i % 3 === 0 ? 'rgba(20, 16, 12, 0.24)' : (i % 3 === 1 ? 'rgba(120, 66, 28, 0.22)' : 'rgba(226, 232, 240, 0.14)');
+    ctx.fillRect(gx, gy, gr, gr * 0.7);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  _tankHullTexCache[key] = tex;
+  return tex;
+}
+
 // ---- Distinct 3D Tank Hull & Turret Builders (Zero-Dependency Procedural Meshes) ----
 function buildTankChassisMesh(atv, loadout) {
   const cId = loadout.classId;
-  const pMat = new THREE.MeshStandardMaterial({ color: atv.hexColor, roughness: 0.34, metalness: 0.28 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.72, metalness: 0.32 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.78 });
-  const treadMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.90, metalness: 0.15 });
+  const hullTex = getTankHullTexture(atv.hexColor);
+  const pMat = new THREE.MeshStandardMaterial({ map: hullTex, color: 0xffffff, roughness: 0.58, metalness: 0.34 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78, metalness: 0.38 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.40, metalness: 0.78 });
+  const treadMat = new THREE.MeshStandardMaterial({ map: getTankTreadTexture(), color: 0xffffff, roughness: 0.92, metalness: 0.18 });
+  const engineRedMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.5 });
   const glowMat = new THREE.MeshBasicMaterial({ color: cId === 'inferno' ? 0xff5500 : (cId === 'hornet' ? 0xf43f5e : 0x38bdf8) });
   const headMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
   atv.brakeLightMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0x7f1d1d, emissiveIntensity: 0.6, roughness: 0.3 });
@@ -338,6 +489,35 @@ function buildTankChassisMesh(atv, loadout) {
     });
   };
 
+  // Gritty PS2-style rear engine block & twin vertical exhaust stacks (front-and-center in low chase cam!)
+  const addRearEngineAndStacks = (zRear, yBase, stackSpread) => {
+    const engBlock = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.42, 0.52), engineRedMat);
+    engBlock.position.set(0, yBase, zRear + 0.06);
+    root.add(engBlock);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.14, 0.46), darkMat);
+    grille.position.set(0, yBase + 0.24, zRear + 0.08);
+    root.add(grille);
+    // Triple angled lower exhaust headers
+    [-0.22, 0, 0.22].forEach((mx) => {
+      const man = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.52, 7), steelMat);
+      man.rotation.x = Math.PI * 0.42;
+      man.position.set(mx, yBase - 0.14, zRear - 0.18);
+      root.add(man);
+    });
+    // Twin vertical perforated steel exhaust stacks
+    [-stackSpread, stackSpread].forEach((sx) => {
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 1.15, 8), steelMat);
+      stack.position.set(sx, yBase + 0.46, zRear - 0.02);
+      stack.rotation.x = -0.14;
+      stack.castShadow = true;
+      root.add(stack);
+      const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.16, 8), darkMat);
+      tip.position.set(sx, yBase + 1.04, zRear - 0.10);
+      tip.rotation.x = -0.25;
+      root.add(tip);
+    });
+  };
+
   if (cId === 'goliath') {
     // Massive wide twin-tread Siege Behemoth
     addTreads(1.22, 0.66, 0.78, 3.35);
@@ -349,11 +529,7 @@ function buildTankChassisMesh(atv, loadout) {
     turret.position.set(0, 1.52, -0.10); turret.castShadow = true; root.add(turret);
     const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.24, 10), darkMat);
     cupola.position.set(0.35, 1.92, -0.25); root.add(cupola);
-    // Heavy rear engine deck & exhausts
-    [-0.55, 0.55].forEach((ex) => {
-      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.9, 8), steelMat);
-      pipe.rotation.x = Math.PI / 2; pipe.position.set(ex, 1.15, -1.72); root.add(pipe);
-    });
+    addRearEngineAndStacks(-1.55, 0.96, 0.62);
   } else if (cId === 'rhino') {
     // Sloped Fortress Tank-Hunter with Bulldozer Front Ram
     addTreads(1.06, 0.52, 0.68, 3.0);
@@ -364,9 +540,10 @@ function buildTankChassisMesh(atv, loadout) {
     wedge.position.set(0, 0.76, 1.52); wedge.rotation.x = -0.35; wedge.castShadow = true; root.add(wedge);
     const casemate = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.56, 1.65), pMat);
     casemate.position.set(0, 1.40, 0.15); casemate.castShadow = true; root.add(casemate);
-    // Exposed glowing orange rear engine weak-spot!
+    // Exposed glowing orange rear engine weak-spot + twin stacks!
     const weakSpot = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.45, 0.25), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
     weakSpot.position.set(0, 0.85, -1.48); root.add(weakSpot);
+    addRearEngineAndStacks(-1.38, 0.88, 0.58);
   } else if (cId === 'hovertank') {
     // Sleek Levitating Anti-Grav Hovertank with Glowing Thrusters
     const hull = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.44, 2.85), pMat);
@@ -397,6 +574,7 @@ function buildTankChassisMesh(atv, loadout) {
     });
     const pilotLight = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), glowMat);
     pilotLight.position.set(0, 1.22, 2.25); root.add(pilotLight);
+    addRearEngineAndStacks(-1.26, 0.84, 0.56);
   } else if (cId === 'hornet') {
     // Fast Wheeled Missile-Artillery Buggy with Angled 6-Tube Rocket Pod
     const hull = new THREE.Mesh(new THREE.BoxGeometry(1.52, 0.48, 2.60), pMat);
@@ -432,6 +610,7 @@ function buildTankChassisMesh(atv, loadout) {
     hatch.position.set(-0.28, 1.62, -0.18); root.add(hatch);
     const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.15, 5), steelMat);
     antenna.position.set(-0.52, 2.05, -0.68); root.add(antenna);
+    addRearEngineAndStacks(-1.38, 0.86, 0.52);
   }
 
   // Headlights & brake lights on all tank hulls

@@ -196,13 +196,13 @@ function spawnExplosion(x, y, z, radius, colorHex, isBig) {
     maxScale: Math.max(2.0, radius * 0.70)
   });
 
-  const count = isBig ? 14 : 6;
+  const count = isBig ? 22 : 10;
   for (let i = 0; i < count; i++) {
     const ang = Math.random() * Math.PI * 2;
-    const spd = (isBig ? 14 : 8) * (0.4 + Math.random() * 0.8);
-    const vy = (isBig ? 12 : 7) * (0.4 + Math.random() * 0.9);
-    const col = (i % 3 === 0) ? 0x1e293b : (i % 2 === 0 ? (colorHex || 0xf97316) : 0xfef08a);
-    spawnParticle(x, y + 0.4, z, Math.cos(ang) * spd, vy, Math.sin(ang) * spd, col, isBig ? 1.05 : 0.62);
+    const spd = (isBig ? 15 : 8.5) * (0.3 + Math.random() * 0.85);
+    const vy = (isBig ? 14 : 8) * (0.4 + Math.random() * 0.95);
+    const col = (i % 3 === 0) ? 0x18181b : (i % 3 === 1 ? (colorHex || 0xff5500) : 0xfef08a);
+    spawnParticle(x + (Math.random() - 0.5) * 1.1, y + 0.45, z + (Math.random() - 0.5) * 1.1, Math.cos(ang) * spd, vy, Math.sin(ang) * spd, col, isBig ? 1.35 : 0.82);
   }
   sound.playExplosion(!!isBig);
 }

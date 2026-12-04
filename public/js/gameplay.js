@@ -54,13 +54,14 @@ function buildWorld() {
   geo.computeVertexNormals();
   const tMatOpts = { vertexColors: true };
   if (currentMapId === 'pine_valley' || currentMapId === 'timber_creek') tMatOpts.map = getPineValleyGroundTexture();
+  else if (currentMapId === 'iron_rail' && typeof getIronRailGrittyDirtTexture === 'function') tMatOpts.map = getIronRailGrittyDirtTexture();
   else if (currentMapId === 'desert_dunes' || currentMapId === 'iron_rail') tMatOpts.map = getDesertSandTexture();
   else if (currentMapId === 'frozen_basin') tMatOpts.map = getSnowGroundTexture();
   let tMat;
   if (getGfx().pbrTerrain) {
     tMatOpts.bumpMap = getTerrainBumpTexture();
-    tMatOpts.bumpScale = currentMapId === 'desert_dunes' || currentMapId === 'iron_rail' ? 0.16 : (currentMapId === 'frozen_basin' ? 0.14 : 0.22);
-    tMatOpts.roughness = currentMapId === 'frozen_basin' ? 0.64 : (currentMapId === 'desert_dunes' || currentMapId === 'iron_rail' ? 0.88 : 0.92);
+    tMatOpts.bumpScale = currentMapId === 'iron_rail' ? 0.36 : (currentMapId === 'desert_dunes' ? 0.16 : (currentMapId === 'frozen_basin' ? 0.14 : 0.22));
+    tMatOpts.roughness = currentMapId === 'frozen_basin' ? 0.64 : (currentMapId === 'iron_rail' ? 0.96 : (currentMapId === 'desert_dunes' ? 0.88 : 0.92));
     tMatOpts.metalness = currentMapId === 'frozen_basin' ? 0.06 : 0.02;
     tMat = new THREE.MeshStandardMaterial(tMatOpts);
   } else {
@@ -200,9 +201,9 @@ function loadMap(mapId) {
     if (hemiLight) { hemiLight.color.setHex(0xe0f2fe); hemiLight.groundColor.setHex(0x64748b); hemiLight.intensity = 0.85; }
     if (sunLight) { sunLight.color.setHex(0xf0f9ff); sunLight.intensity = 1.0; sunLight.position.set(95, 150, 105); }
   } else if (currentMapId === 'iron_rail') {
-    scene.background = new THREE.Color(0xc2593f); scene.fog = new THREE.FogExp2(0xd97d4f, 0.00165);
-    if (hemiLight) { hemiLight.color.setHex(0xfed7aa); hemiLight.groundColor.setHex(0x5c2b18); hemiLight.intensity = 0.82; }
-    if (sunLight) { sunLight.color.setHex(0xfdba74); sunLight.intensity = 1.3; sunLight.position.set(165, 92, 68); }
+    scene.background = new THREE.Color(0x9e7248); scene.fog = new THREE.FogExp2(0x9e7248, 0.0032);
+    if (hemiLight) { hemiLight.color.setHex(0xfde68a); hemiLight.groundColor.setHex(0x3a2414); hemiLight.intensity = 0.68; }
+    if (sunLight) { sunLight.color.setHex(0xffe0a8); sunLight.intensity = 1.48; sunLight.position.set(165, 86, 68); }
   } else {
     scene.background = new THREE.Color(0x7cc4f8); scene.fog = new THREE.FogExp2(0x9fd3f6, 0.00175);
     if (hemiLight) { hemiLight.color.setHex(0xdbeafe); hemiLight.groundColor.setHex(0x3f6212); hemiLight.intensity = 0.78; }
@@ -844,6 +845,11 @@ class ATV {
       if (keys['KeyS'] || keys['ArrowDown'] || touchInput.brake) throttle -= 0.75;
       if (keys['KeyA'] || keys['ArrowLeft'] || touchInput.left) steer += 1;
       if (keys['KeyD'] || keys['ArrowRight'] || touchInput.right) steer -= 1;
+      // Smooth analog virtual thumbstick (left side on mobile)
+      if (Math.abs(touchInput.joyY) > 0.08) throttle += touchInput.joyY;
+      if (Math.abs(touchInput.joyX) > 0.08) steer -= touchInput.joyX;
+      throttle = Math.max(-0.85, Math.min(1, throttle));
+      steer = Math.max(-1, Math.min(1, steer));
       if (lo.canStrafe) {
         if (keys['KeyQ']) strafe += 1;
         if (keys['KeyE']) strafe -= 1;
@@ -901,6 +907,21 @@ class ATV {
     if (this.overdriveTimer > 0 && Math.random() < 0.45) {
       const sc = lo.scale || 1.0;
       spawnTireParticle(this.pos.x - fx * 1.8 * sc, this.pos.y + 0.8 * sc, this.pos.z - fz * 1.8 * sc, -fx * 8, 2.5, -fz * 8, 0x38bdf8, 0.75 * sc);
+    }
+    // Dark diesel exhaust puffs from twin vertical stacks when accelerating
+    if (matchActive && isTracked && throttle > 0.2 && Math.random() < 0.24) {
+      const sc = lo.scale || 1.0;
+      const side = (Math.random() < 0.5 ? -0.55 : 0.55) * sc;
+      spawnTireParticle(
+        this.pos.x - fx * 1.45 * sc + rx * side,
+        this.pos.y + 1.95 * sc,
+        this.pos.z - fz * 1.45 * sc + rz * side,
+        -fx * 2.2 + (Math.random() - 0.5) * 1.2,
+        3.2 + Math.random() * 1.4,
+        -fz * 2.2 + (Math.random() - 0.5) * 1.2,
+        0x1e293b,
+        0.48 * sc
+      );
     }
 
     const prevGY = getTerrainHeight(this.pos.x, this.pos.z);
@@ -1028,10 +1049,11 @@ class ATV {
       } else { this.stuckTimer = 0; this.lastAnchorPos.set(this.pos.x, 0, this.pos.z); }
     } else { this.stuckTimer = 0; this.lastAnchorPos.set(this.pos.x, 0, this.pos.z); }
 
+    const edgeR = currentMapId === 'iron_rail' ? 142 : BOWL_EDGE_RADIUS;
     const rad = Math.hypot(this.pos.x, this.pos.z);
-    if (rad > BOWL_EDGE_RADIUS) {
+    if (rad > edgeR) {
       const nx = this.pos.x / rad, nz = this.pos.z / rad;
-      this.pos.x = nx * BOWL_EDGE_RADIUS; this.pos.z = nz * BOWL_EDGE_RADIUS;
+      this.pos.x = nx * edgeR; this.pos.z = nz * edgeR;
       this.vel.x -= nx * 18; this.vel.z -= nz * 18; this.speed *= 0.65;
     }
 
