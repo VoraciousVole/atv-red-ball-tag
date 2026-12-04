@@ -148,8 +148,9 @@ function attachTankWeaponVisuals(atv) {
   atv.shieldMesh = shield;
 
   // Floating HP bar right below nametag
+  const sc = loadout.scale || 1.0;
   atv.hpSprite = createHealthBarSprite();
-  atv.hpSprite.position.set(0, 2.42, 0);
+  atv.hpSprite.position.set(0, 2.42 * sc, 0);
   atv.group.add(atv.hpSprite);
   updateHealthBarSprite(atv);
 }
@@ -228,14 +229,15 @@ function activateVehicleUtility(atv, fromNet) {
   if (!atv || !atv.alive || atv.respawnTimer > 0 || atv.tipped) return false;
   if (!fromNet && atv.utilityCooldown > 0) return false;
 
-  const uType = (atv.loadout && atv.loadout.utilityType) || 'stock';
-  if (uType === 'armor') return false; // Passive mod
+  const uType = (atv.loadout && atv.loadout.utilityType) || 'none';
+  if (uType === 'none' || uType === 'armor') return false; // Stock (no util) or Passive armor mod
 
   if (uType === 'mines') {
     atv.utilityCooldown = 7.0;
     const sinH = Math.sin(atv.heading), cosH = Math.cos(atv.heading);
-    const mx = atv.pos.x - sinH * 3.0;
-    const mz = atv.pos.z - cosH * 3.0;
+    const sc = (atv.loadout && atv.loadout.scale) || 1.0;
+    const mx = atv.pos.x - sinH * (3.0 * sc);
+    const mz = atv.pos.z - cosH * (3.0 * sc);
     const my = getTerrainHeight(mx, mz);
     spawnProximityMine(mx, my, mz, atv);
     if (atv.isPlayer) {
@@ -249,15 +251,16 @@ function activateVehicleUtility(atv, fromNet) {
       sound.playTeleport();
       pushKillFeed('STEALTH CLOAK ENGAGED!', '#a855f7');
     }
-  } else {
-    // Default 'stock': Overdrive Nitro & Ram Surge
+  } else if (uType === 'overdrive') {
     atv.utilityCooldown = 10.5;
     atv.overdriveTimer = 3.2;
-    atv.speed = Math.max(atv.speed, (atv.loadout ? atv.loadout.maxSpeed : 44) * 1.25);
+    atv.speed = Math.max(atv.speed, (atv.loadout ? atv.loadout.maxSpeed : 32) * 1.25);
     if (atv.isPlayer) {
       sound.playRespawn();
       pushKillFeed('OVERDRIVE TURBO ENGAGED!', '#38bdf8');
     }
+  } else {
+    return false;
   }
 
   if (!fromNet && mp.active && atv.isPlayer && typeof sendUtilityEvent === 'function') {
@@ -397,10 +400,11 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
   const sinH = Math.sin(atv.heading);
   const cosH = Math.cos(atv.heading);
   const rightX = cosH, rightZ = -sinH;
+  const sc = (atv.loadout && atv.loadout.scale) || 1.0;
   const muzzlePos = new THREE.Vector3(
-    atv.pos.x + sinH * 2.65,
-    atv.pos.y + 1.36 + (atv.suspensionBounce || 0),
-    atv.pos.z + cosH * 2.65
+    atv.pos.x + sinH * (2.65 * sc),
+    atv.pos.y + 1.36 * sc + (atv.suspensionBounce || 0),
+    atv.pos.z + cosH * (2.65 * sc)
   );
   const pitch = computeAutoPitch(atv, muzzlePos, sinH, cosH, def.speed, def.gravity);
   const grp = ensureCombatGroup();
@@ -414,7 +418,7 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
     let yawOff = 0;
     let latOff = 0;
     if (def.count > 1 && def.parallel) {
-      latOff = (s - (def.count - 1) / 2) * def.parallel;
+      latOff = (s - (def.count - 1) / 2) * def.parallel * sc;
       yawOff = def.spread ? (Math.random() - 0.5) * def.spread : 0;
     } else if (def.count > 1) {
       yawOff = (s - (def.count - 1) / 2) * (def.spread || 0.13);
@@ -501,7 +505,8 @@ function getSafeRespawnPoint() {
 
 function respawnVehicle(atv) {
   const pt = getSafeRespawnPoint();
-  atv.pos.set(pt.x, getTerrainHeight(pt.x, pt.z) + 0.5, pt.z);
+  const yOff = (atv.loadout && atv.loadout.hover) ? 0.85 : 0.5;
+  atv.pos.set(pt.x, getTerrainHeight(pt.x, pt.z) + yOff, pt.z);
   atv.vel.set(0, 0, 0);
   atv.speed = 0;
   atv.heading = Math.atan2(-pt.x, -pt.z);
@@ -726,11 +731,12 @@ function updateProjectiles(dt) {
     for (let j = 0; j < atvs.length; j++) {
       const a = atvs[j];
       if (a === p.owner || !a.alive || a.respawnTimer > 0) continue;
+      const sc = (a.loadout && a.loadout.scale) || 1.0;
+      const hr = (a.loadout && a.loadout.hitRadius) || 2.5;
       const dx = p.pos.x - a.pos.x;
-      const dy = p.pos.y - (a.pos.y + 1.25);
+      const dy = p.pos.y - (a.pos.y + 1.15 * sc);
       const dz = p.pos.z - a.pos.z;
-      const hitRadSq = (a.loadout && a.loadout.classId === 'goliath') ? 8.2 : 6.25;
-      if (dx * dx + dz * dz < hitRadSq && Math.abs(dy) < 2.3) {
+      if (dx * dx + dz * dz < hr * hr && Math.abs(dy) < 2.15 * sc) {
         hit = true;
         directTarget = a;
         break;
@@ -1025,9 +1031,12 @@ function updateVehicleRamming() {
       if (!b.alive || b.respawnTimer > 0) continue;
       const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
       const d = Math.hypot(dx, dz);
-      if (d < 3.4 && d > 0.01 && Math.abs(a.pos.y - b.pos.y) < 2.4) {
+      const rA = (a.loadout && a.loadout.hitRadius) || 2.5;
+      const rB = (b.loadout && b.loadout.hitRadius) || 2.5;
+      const minDist = (rA + rB) * 0.72;
+      if (d < minDist && d > 0.01 && Math.abs(a.pos.y - b.pos.y) < 3.0) {
         const nx = dx / d, nz = dz / d;
-        const overlap = 3.4 - d;
+        const overlap = minDist - d;
         const mA = a.loadout ? a.loadout.mass : 1.0;
         const mB = b.loadout ? b.loadout.mass : 1.0;
         const totM = mA + mB;

@@ -319,13 +319,14 @@ class ATV {
     this.id = id; this.name = name; this.color = color; this.hexColor = hexColor;
     this.isPlayer = !!isPlayer; this.isRemote = !!isRemote;
     this.tankClass = tankClass || 'abrams';
-    this.mods = Object.assign({ gun: 'stock', engine: 'stock', utility: 'stock' }, mods || {});
+    this.mods = Object.assign({ gun: 'stock', engine: 'stock', utility: 'none' }, mods || {});
     this.loadout = (typeof resolveTankLoadout === 'function')
       ? resolveTankLoadout(this.tankClass, this.mods)
-      : { classId: 'abrams', className: 'M1A1 THUNDER', maxHp: MAX_HP, armor: { front: 0.78, side: 1.0, rear: 1.32 }, maxSpeed: 42, accel: 34, turnRate: 2.35, mass: 1.15, tipResist: 1.25, hover: false, canStrafe: false, ramBonus: 1.0, utilityType: 'stock', weapon: WEAPON_DEFS.standard, mods: this.mods };
-    this.pos = new THREE.Vector3(startX, getTerrainHeight(startX, startZ), startZ);
+      : { classId: 'abrams', className: 'M1A1 THUNDER', maxHp: MAX_HP, armor: { front: 0.78, side: 1.0, rear: 1.32 }, scale: 1.38, hitRadius: 3.1, maxSpeed: 28, accel: 22, turnRate: 1.95, mass: 1.55, tipResist: 2.4, camBack: 11.4, camHeight: 4.7, enginePitch: 0.72, canDrift: false, hover: false, canStrafe: false, ramBonus: 1.0, utilityType: 'none', weapon: WEAPON_DEFS.standard, mods: this.mods };
+    const startY = getTerrainHeight(startX, startZ) + (this.loadout.hover ? 0.85 : 0);
+    this.pos = new THREE.Vector3(startX, startY, startZ);
     this.vel = new THREE.Vector3(); this.heading = Math.atan2(-startX, -startZ);
-    this.speed = 0; this.steerAngle = 0; this.grounded = true; this.prevSlopeRate = 0; this.holdTime = 0;
+    this.speed = 0; this.steerAngle = 0; this.strafeInput = 0; this.grounded = true; this.prevSlopeRate = 0; this.holdTime = 0;
     this.stabilityRisk = 0; this.tipped = false; this.tipTimer = 0; this.tipSide = 1;
     this.visualRoll = 0; this.visualPitch = 0; this.suspensionBounce = 0; this.suspensionVel = 0;
     this.riderLean = 0; this.riderPitch = 0; this.braking = false; this.lastSpeed = 0; this.particleTimer = 0;
@@ -356,13 +357,16 @@ class ATV {
   }
   buildMesh() {
     this.group = new THREE.Group(); this.group.position.copy(this.pos);
-    this.chassisPivot = new THREE.Group(); this.group.add(this.chassisPivot);
+    this.chassisPivot = new THREE.Group();
+    const sc = (this.loadout && this.loadout.scale) || 1.0;
+    this.chassisPivot.scale.setScalar(sc);
+    this.group.add(this.chassisPivot);
 
     // Tank phenotypes use dedicated 3D tank hulls; MotoTank keeps the agile quad / Yamaha Raptor hero model!
     if (this.loadout && this.loadout.classId !== 'mototank' && typeof buildTankChassisMesh === 'function') {
       buildTankChassisMesh(this, this.loadout);
       const tag = createNameSprite(`${this.name} [${this.loadout.classId.toUpperCase()}]`, this.color);
-      tag.position.set(0, 2.95, 0);
+      tag.position.set(0, 2.95 * sc, 0);
       this.group.add(tag);
       scene.add(this.group);
       if (typeof attachTankWeaponVisuals === 'function') attachTankWeaponVisuals(this);
@@ -649,19 +653,34 @@ class ATV {
     if (typeof updateHealthBarSprite === 'function') updateHealthBarSprite(this);
   }
   updateVisuals(dt) {
+    const lo = this.loadout || { maxSpeed: 28, mass: 1.5, hover: false, scale: 1.0 };
     this.group.position.copy(this.pos); this.group.rotation.y = this.heading;
     const n = getTerrainNormal(this.pos.x, this.pos.z, new THREE.Vector3());
     const rv = new THREE.Vector3(Math.cos(this.heading), 0, -Math.sin(this.heading));
     const fv = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
-    const tr = this.tipped ? this.tipSide * Math.PI * 0.48 : -n.dot(rv) * 0.85 - this.steerAngle * (this.speed / 44) * 0.42;
-    const tp = this.tipped ? 0.1 : n.dot(fv) * 0.85 - (this.speed / 44) * 0.08;
-    this.visualRoll += (tr - this.visualRoll) * Math.min(1, dt * 12);
-    this.visualPitch += (tp - this.visualPitch) * Math.min(1, dt * 12);
+    const spdNorm = this.speed / Math.max(18, lo.maxSpeed || 28);
+    let tr, tp;
+    if (this.tipped) {
+      tr = this.tipSide * Math.PI * 0.48;
+      tp = 0.1;
+    } else if (lo.hover) {
+      // HoverTank smoothly banks into turns and Q/E strafes, gently following terrain slope
+      tr = -n.dot(rv) * 0.42 - this.steerAngle * spdNorm * 0.28 + (this.strafeInput || 0) * 0.16;
+      tp = n.dot(fv) * 0.42 - spdNorm * 0.06;
+    } else {
+      const rollDamp = 1 / Math.max(1.0, lo.mass || 1.0);
+      tr = -n.dot(rv) * 0.85 - this.steerAngle * spdNorm * 0.34 * rollDamp;
+      tp = n.dot(fv) * 0.85 - spdNorm * 0.06 * rollDamp;
+    }
+    this.visualRoll += (tr - this.visualRoll) * Math.min(1, dt * (lo.hover ? 8 : 12));
+    this.visualPitch += (tp - this.visualPitch) * Math.min(1, dt * (lo.hover ? 8 : 12));
     this.suspensionVel += (-110 * this.suspensionBounce - 14 * this.suspensionVel) * dt;
     this.suspensionBounce = Math.max(-0.35, Math.min(0.35, this.suspensionBounce + this.suspensionVel * dt));
+    const hoverBob = lo.hover ? Math.sin((gfxElapsedTime || 0) * 3.4 + this.hexColor) * 0.10 : 0;
+    const effBounce = lo.hover ? this.suspensionBounce * 0.35 : this.suspensionBounce;
     this.chassisPivot.rotation.z = this.visualRoll;
-    this.chassisPivot.rotation.x = this.visualPitch - this.suspensionBounce * 0.25;
-    this.chassisPivot.position.y = (this.tipped ? 0.55 : 0) + this.suspensionBounce;
+    this.chassisPivot.rotation.x = this.visualPitch - effBounce * 0.25;
+    this.chassisPivot.position.y = (this.tipped ? 0.55 : 0) + effBounce + hoverBob;
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i];
       if (w.isFront) w.pivot.rotation.y = this.steerAngle;
@@ -694,7 +713,7 @@ class ATV {
         const isFire = this.hp < 25 && Math.random() < 0.55;
         spawnTireParticle(
           this.pos.x + (Math.random() - 0.5) * 0.7,
-          this.pos.y + 1.45,
+          this.pos.y + 1.45 * (lo.scale || 1.0),
           this.pos.z + (Math.random() - 0.5) * 0.7,
           (Math.random() - 0.5) * 1.8,
           3.8 + Math.random() * 2.2,
@@ -725,25 +744,26 @@ class ATV {
     }
     this.lastSpeed = this.speed;
 
-    // Pooled rear tire dust / snow / water spray
-    if (matchActive && !this.tipped && this.grounded && Math.abs(this.speed) > 12) {
+    // Pooled rear tire/tread dust / snow / water spray (skip for hovering vehicles)
+    if (matchActive && !this.tipped && !lo.hover && this.grounded && Math.abs(this.speed) > 9) {
       this.particleTimer -= dt;
       const inW = isInWater(this.pos.x, this.pos.z, this.pos.y) || isInOasisWater(this.pos.x, this.pos.z, this.pos.y);
-      const interval = inW ? 0.045 : (Math.abs(this.speed) > 28 ? 0.055 : 0.095);
+      const interval = inW ? 0.045 : (Math.abs(this.speed) > 22 ? 0.06 : 0.11);
       if (this.particleTimer <= 0) {
         this.particleTimer = interval;
         const pColor = inW ? 0x99f6e4 : (currentMapId === 'desert_dunes' ? 0xd6a66a : (currentMapId === 'frozen_basin' ? 0xe2f1fb : 0x8c6d4f));
         const sinH = Math.sin(this.heading), cosH = Math.cos(this.heading);
-        const side = Math.random() < 0.5 ? -0.82 : 0.82;
-        const px = this.pos.x - sinH * 1.25 + cosH * side;
-        const pz = this.pos.z - cosH * 1.25 - sinH * side;
+        const sc = lo.scale || 1.0;
+        const side = (Math.random() < 0.5 ? -0.82 : 0.82) * sc;
+        const px = this.pos.x - sinH * 1.25 * sc + cosH * side;
+        const pz = this.pos.z - cosH * 1.25 * sc - sinH * side;
         spawnTireParticle(
           px, this.pos.y + 0.25, pz,
           -sinH * 3.5 + (Math.random() - 0.5) * 2.2,
           (inW ? 4.2 : 2.1) + Math.random() * 1.6,
           -cosH * 3.5 + (Math.random() - 0.5) * 2.2,
           pColor,
-          inW ? 0.95 : 0.72
+          inW ? 0.95 : 0.72 * Math.min(1.3, sc)
         );
         if (tireTrackMesh && !inW && !isOnRamp(this.pos.x, this.pos.z)) {
           const tn = getTerrainNormal(px, pz, new THREE.Vector3());
@@ -780,11 +800,12 @@ class ATV {
       }
       return;
     }
-    // Stealth cloak visibility (translucent for self, nearly invisible for enemies)
+    // Stealth cloak visibility (translucent shimmer for self, invisible for enemies) while preserving chassis scale!
     const isCloaked = this.cloakTimer > 0;
     this.group.visible = !isCloaked || this.isPlayer;
-    if (this.isPlayer && this.chassisPivot) {
-      this.chassisPivot.scale.setScalar(isCloaked ? 0.98 : 1.0);
+    if (this.chassisPivot) {
+      const baseSc = (this.loadout && this.loadout.scale) || 1.0;
+      this.chassisPivot.scale.setScalar((this.isPlayer && isCloaked) ? baseSc * 0.98 : baseSc);
     }
 
     if (this.isRemote) {
@@ -803,7 +824,7 @@ class ATV {
     }
 
     const diff = DIFFICULTY_CONFIG[config.difficulty] || DIFFICULTY_CONFIG.medium;
-    const lo = this.loadout || { maxSpeed: 42, accel: 34, turnRate: 2.35, tipResist: 1.25, hover: false, canStrafe: false };
+    const lo = this.loadout || { maxSpeed: 28, accel: 22, turnRate: 1.95, mass: 1.55, tipResist: 2.4, hitRadius: 3.1, canDrift: false, hover: false, canStrafe: false };
 
     if (this.tipped) {
       this.tipTimer -= dt;
@@ -834,7 +855,9 @@ class ATV {
       const ai = this.getBotInputs(dt);
       throttle = ai.throttle; steer = ai.steer; drift = ai.drift; wantFire = ai.fire; wantUtil = !!ai.util;
     }
-    this.braking = drift || (throttle < -0.1);
+    this.strafeInput = strafe;
+    const effectiveDrift = drift && !!lo.canDrift;
+    this.braking = effectiveDrift || (throttle < -0.1);
 
     if (wantFire && matchActive && typeof fireVehicleWeapon === 'function') {
       fireVehicleWeapon(this, false);
@@ -849,86 +872,125 @@ class ATV {
     const terrainMult = inWater ? 0.62 : (currentMapId === 'desert_dunes' ? 1.04 : 1.0);
     const maxSpeed = (this.isPlayer ? lo.maxSpeed : lo.maxSpeed * diff.speedMult) * terrainMult * overdriveMult;
     const accel = (inWater ? lo.accel * 0.72 : (onIce ? lo.accel * 0.68 : lo.accel * 1.15)) * overdriveMult;
-    const drag = lo.hover ? 0.52 : (onIce ? 0.35 : ((drift ? 1.35 : 0.85) + (inWater ? 1.45 : 0)));
+    const drag = lo.hover ? 0.55 : (onIce ? 0.35 : ((effectiveDrift ? 1.35 : 0.92) + (inWater ? 1.45 : 0)));
 
     if (throttle !== 0) this.speed += throttle * accel * dt;
-    else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), (onIce || lo.hover ? 6 : 18) * dt);
+    else this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), (onIce || lo.hover ? 6 : 20) * dt);
     this.speed *= Math.exp(-drag * dt);
     this.speed = Math.max(-maxSpeed * 0.45, Math.min(maxSpeed, this.speed));
 
-    // Tracked tanks pivot-turn in place smoothly; faster scouts turn sharply at speed
-    const pivotFloor = lo.hover ? 0.88 : (lo.classId === 'mototank' ? 0.38 : 0.72);
-    const turnRate = lo.turnRate * (drift ? 1.22 : 1.0) * (Math.abs(this.speed) > 1.5 ? 1 : pivotFloor);
+    // Heavy tracked tanks pivot-turn smoothly in place (neutral steer); light scouts turn sharply at speed
+    const isTracked = !lo.canDrift && !lo.hover;
+    const pivotFloor = lo.hover ? 0.88 : (isTracked ? 0.85 : 0.42);
+    const turnRate = lo.turnRate * (effectiveDrift ? 1.22 : 1.0) * (Math.abs(this.speed) > 1.5 ? 1 : pivotFloor);
     this.heading += steer * turnRate * (this.speed >= -0.2 ? 1 : -1) * dt;
     this.steerAngle += (steer * 0.42 - this.steerAngle) * Math.min(1, dt * 12);
 
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading);
     const rx = Math.cos(this.heading), rz = -Math.sin(this.heading);
-    const strafeSpd = strafe * maxSpeed * 0.62;
+    const strafeSpd = strafe * maxSpeed * 0.65;
     const desiredVx = fx * this.speed + rx * strafeSpd;
     const desiredVz = fz * this.speed + rz * strafeSpd;
-    const grip = this.grounded ? (lo.hover ? 3.8 : (onIce ? 1.35 : (drift ? 4.2 : 10.5))) : 1.2;
+    const grip = this.grounded
+      ? (lo.hover ? 3.8 : (onIce ? 1.35 : (effectiveDrift ? 4.2 : (isTracked ? 14.5 : 10.5))))
+      : 1.2;
     this.vel.x += (desiredVx - this.vel.x) * Math.min(1, grip * dt);
     this.vel.z += (desiredVz - this.vel.z) * Math.min(1, grip * dt);
 
     // Overdrive turbo flames behind tank
     if (this.overdriveTimer > 0 && Math.random() < 0.45) {
-      spawnTireParticle(this.pos.x - fx * 1.8, this.pos.y + 0.8, this.pos.z - fz * 1.8, -fx * 8, 2.5, -fz * 8, 0x38bdf8, 0.75);
+      const sc = lo.scale || 1.0;
+      spawnTireParticle(this.pos.x - fx * 1.8 * sc, this.pos.y + 0.8 * sc, this.pos.z - fz * 1.8 * sc, -fx * 8, 2.5, -fz * 8, 0x38bdf8, 0.75 * sc);
     }
 
     const prevGY = getTerrainHeight(this.pos.x, this.pos.z);
-    const preVy = this.vel.y;
-    this.vel.y -= GRAVITY * dt;
-    this.pos.addScaledVector(this.vel, dt);
+    let slopeRise = 0;
 
-    const hoverClearance = lo.hover ? (0.45 + Math.sin(gfxElapsedTime * 5.2 + this.hexColor) * 0.14) : 0;
-    const newGY = getTerrainHeight(this.pos.x, this.pos.z) + hoverClearance;
-    const slopeRise = (newGY - prevGY) / Math.max(0.001, dt);
-
-    if (this.pos.y <= newGY + 0.08 && this.vel.y <= slopeRise + 3.5) {
-      this.pos.y = newGY;
-      if (!this.grounded && preVy < -5.5) {
-        const imp = Math.abs(preVy - slopeRise);
-        const nowS = performance.now() * 0.001;
-        this.bounceHistory.push({ t: nowS, x: this.pos.x, z: this.pos.z });
-        this.bounceHistory = this.bounceHistory.filter((b) => nowS - b.t < 1.5);
-        const localB = this.bounceHistory.filter((b) => Math.hypot(b.x - this.pos.x, b.z - this.pos.z) < 4.5);
-        this.suspensionVel = -Math.min(9.5, imp * 0.36);
-
-        if (imp > 11 && (Math.abs(steer) > 0.55 || drift)) {
-          this.stabilityRisk = Math.min(1.2, this.stabilityRisk + (imp * 0.045));
+    if (lo.hover) {
+      // Smooth anti-grav air-cushion spring-damper physics (zero ATV bounce!)
+      this.pos.x += this.vel.x * dt;
+      this.pos.z += this.vel.z * dt;
+      const groundY = getTerrainHeight(this.pos.x, this.pos.z);
+      slopeRise = (groundY - prevGY) / Math.max(0.001, dt);
+      const targetHoverY = groundY + 0.85;
+      if (this.pos.y <= targetHoverY + 1.8) {
+        const err = targetHoverY - this.pos.y;
+        this.vel.y += (err * 38.0 - this.vel.y * 10.5) * dt;
+        this.pos.y += this.vel.y * dt;
+        if (this.pos.y < groundY + 0.28) {
+          this.pos.y = groundY + 0.28;
+          this.vel.y = Math.max(0, this.vel.y);
         }
+        this.grounded = true;
+      } else {
+        this.vel.y -= GRAVITY * 0.65 * dt;
+        this.pos.y += this.vel.y * dt;
+        this.grounded = false;
+      }
+    } else {
+      const preVy = this.vel.y;
+      this.vel.y -= GRAVITY * dt;
+      this.pos.addScaledVector(this.vel, dt);
 
-        if (localB.length >= 3) {
-          this.vel.y = Math.max(0, Math.min(16.8, slopeRise * 0.72));
-          this.grounded = true;
-          this.pos.x += fx * 0.85; this.pos.z += fz * 0.85; this.bounceHistory.length = 0;
-        } else if (imp > 11.5 && !lo.hover) {
-          this.vel.y = Math.max(Math.min(16.8, slopeRise * 0.72), Math.min(9.5, imp * 0.28));
-          this.grounded = false;
-          if (this.isPlayer) sound.playBounce(imp * 0.5);
+      const newGY = getTerrainHeight(this.pos.x, this.pos.z);
+      slopeRise = (newGY - prevGY) / Math.max(0.001, dt);
+      const tankMass = lo.mass || 1.0;
+
+      if (this.pos.y <= newGY + 0.08 && this.vel.y <= slopeRise + 3.5) {
+        this.pos.y = newGY;
+        if (!this.grounded && preVy < -5.5) {
+          const imp = Math.abs(preVy - slopeRise);
+          const nowS = performance.now() * 0.001;
+          this.bounceHistory.push({ t: nowS, x: this.pos.x, z: this.pos.z });
+          this.bounceHistory = this.bounceHistory.filter((b) => nowS - b.t < 1.5);
+          const localB = this.bounceHistory.filter((b) => Math.hypot(b.x - this.pos.x, b.z - this.pos.z) < 4.5);
+          this.suspensionVel = -Math.min(9.5, (imp * 0.36) / Math.max(1.0, tankMass * 0.85));
+
+          if (imp > 11 && (Math.abs(steer) > 0.55 || effectiveDrift)) {
+            this.stabilityRisk = Math.min(1.2, this.stabilityRisk + (imp * 0.045));
+          }
+
+          if (localB.length >= 3) {
+            this.vel.y = Math.max(0, Math.min(16.8, slopeRise * 0.72));
+            this.grounded = true;
+            this.pos.x += fx * 0.85; this.pos.z += fz * 0.85; this.bounceHistory.length = 0;
+          } else if (imp > 11.5 && tankMass < 1.3) {
+            // Only light scouts rebound on hard landings; medium/heavy tanks land planted
+            this.vel.y = Math.max(Math.min(16.8, slopeRise * 0.72), Math.min(8.5, imp * 0.24));
+            this.grounded = false;
+            if (this.isPlayer) sound.playBounce(imp * 0.5);
+          } else {
+            this.vel.y = Math.max(0, Math.min(16.8, slopeRise * 0.72));
+            this.grounded = true;
+            if (this.isPlayer && imp > 10) sound.playBounce(imp * 0.35);
+          }
+        } else if (this.grounded && isOnRamp(this.pos.x, this.pos.z) && this.prevSlopeRate > 4.0 && slopeRise <= 1.5 && this.speed > 17) {
+          // Mass-scaled ramp launches: light scouts soar, heavy tanks stay grounded
+          const massRampScale = Math.max(0, 1.35 - tankMass * 0.65);
+          if (massRampScale > 0.15) {
+            const rampBoost = Math.max(9.0, this.prevSlopeRate * 0.82 + this.speed * 0.11) * massRampScale;
+            this.vel.y = Math.min(18.0, rampBoost);
+            this.grounded = false; this.suspensionVel = 3.2 * massRampScale;
+          } else {
+            this.vel.y = Math.max(0, Math.min(12.0, slopeRise * 0.6));
+            this.grounded = true;
+          }
+        } else if (this.grounded && tankMass < 1.1 && ((slopeRise < -10.0 && this.speed > 22) || (currentMapId === 'desert_dunes' && this.prevSlopeRate > 5.0 && slopeRise < -3.5 && this.speed > 19))) {
+          const launchBoost = currentMapId === 'desert_dunes' ? Math.max(9.2, Math.max(-slopeRise, this.prevSlopeRate) * 0.78) : Math.max(7.2, -slopeRise * 0.52);
+          this.vel.y = Math.min(16.2, launchBoost);
+          this.grounded = false; this.suspensionVel = 3.2;
         } else {
           this.vel.y = Math.max(0, Math.min(16.8, slopeRise * 0.72));
           this.grounded = true;
         }
-      } else if (this.grounded && isOnRamp(this.pos.x, this.pos.z) && this.prevSlopeRate > 4.0 && slopeRise <= 1.5 && this.speed > 17) {
-        const rampBoost = Math.max(10.5, this.prevSlopeRate * 0.85 + this.speed * 0.12);
-        this.vel.y = Math.min(18.5, rampBoost);
-        this.grounded = false; this.suspensionVel = 3.6;
-      } else if (this.grounded && ((slopeRise < -10.0 && this.speed > 22) || (currentMapId === 'desert_dunes' && this.prevSlopeRate > 5.0 && slopeRise < -3.5 && this.speed > 19))) {
-        const launchBoost = currentMapId === 'desert_dunes' ? Math.max(9.2, Math.max(-slopeRise, this.prevSlopeRate) * 0.78) : Math.max(7.2, -slopeRise * 0.52);
-        this.vel.y = Math.min(16.2, launchBoost);
-        this.grounded = false; this.suspensionVel = 3.2;
       } else {
-        this.vel.y = Math.max(0, Math.min(16.8, slopeRise * 0.72));
-        this.grounded = true;
+        this.grounded = false;
       }
-    } else {
-      this.grounded = false;
     }
 
+    const colPad = Math.max(1.55, (lo.hitRadius || 2.2) * 0.68);
     for (let i = 0; i < obstacles.length; i++) {
-      const o = obstacles[i], dx = this.pos.x - o.x, dz = this.pos.z - o.z, md = o.radius + 1.55, dSq = dx * dx + dz * dz;
+      const o = obstacles[i], dx = this.pos.x - o.x, dz = this.pos.z - o.z, md = o.radius + colPad, dSq = dx * dx + dz * dz;
       if (dSq < md * md && dSq > 0.0001) {
         const d = Math.sqrt(dSq), nx = dx / d, nz = dz / d;
         this.pos.x = o.x + nx * md; this.pos.z = o.z + nz * md;
@@ -938,8 +1000,8 @@ class ATV {
       }
     }
     for (let i = 0; i < boxObstacles.length; i++) {
-      const b = boxObstacles[i], pad = 1.55, dx = this.pos.x - b.x, dz = this.pos.z - b.z;
-      const ox = b.hw + pad - Math.abs(dx), oz = b.hd + pad - Math.abs(dz);
+      const b = boxObstacles[i], dx = this.pos.x - b.x, dz = this.pos.z - b.z;
+      const ox = b.hw + colPad - Math.abs(dx), oz = b.hd + colPad - Math.abs(dz);
       if (ox > 0 && oz > 0) {
         if (ox < oz) { this.pos.x += (dx >= 0 ? ox : -ox); this.vel.x *= -0.2; }
         else { this.pos.z += (dz >= 0 ? oz : -oz); this.vel.z *= -0.2; }
@@ -950,8 +1012,8 @@ class ATV {
     for (let i = 0; i < destructibles.length; i++) {
       const w = destructibles[i];
       if (!w.intact) continue;
-      const pad = 1.55, dx = this.pos.x - w.x, dz = this.pos.z - w.z;
-      const ox = w.hw + pad - Math.abs(dx), oz = w.hd + pad - Math.abs(dz);
+      const dx = this.pos.x - w.x, dz = this.pos.z - w.z;
+      const ox = w.hw + colPad - Math.abs(dx), oz = w.hd + colPad - Math.abs(dz);
       if (ox > 0 && oz > 0) {
         if (ox < oz) { this.pos.x += (dx >= 0 ? ox : -ox); this.vel.x *= -0.2; }
         else { this.pos.z += (dz >= 0 ? oz : -oz); this.vel.z *= -0.2; }
@@ -975,7 +1037,7 @@ class ATV {
 
     const norm = getTerrainNormal(this.pos.x, this.pos.z, new THREE.Vector3());
     const sideTilt = Math.abs(norm.dot(new THREE.Vector3(Math.cos(this.heading), 0, -Math.sin(this.heading))));
-    const lateralLoad = (Math.abs(this.speed) / Math.max(1, maxSpeed)) * Math.abs(steer) * (drift ? 1.18 : 0.78) + sideTilt * (Math.abs(this.speed) / 44) * 0.55;
+    const lateralLoad = (Math.abs(this.speed) / Math.max(1, maxSpeed)) * Math.abs(steer) * (effectiveDrift ? 1.18 : 0.78) + sideTilt * (Math.abs(this.speed) / 44) * 0.55;
     const crestRate = Math.max(0, this.prevSlopeRate - slopeRise);
     this.prevSlopeRate = slopeRise;
     const crestLoad = (this.speed > 30 && crestRate > 24 && Math.abs(steer) > 0.3) ? 0.52 : 0;
@@ -1321,9 +1383,12 @@ function updateHUD() {
     const uNameEl = document.getElementById('hud-util-name');
     const uBarEl = document.getElementById('hud-util-bar');
     if (uNameEl && uBarEl) {
-      const uType = (playerATV.loadout && playerATV.loadout.utilityType) || 'stock';
-      const uInfo = (TANK_MODS && TANK_MODS.utility[uType]) || { label: 'Overdrive' };
-      if (uType === 'armor') {
+      const uType = (playerATV.loadout && playerATV.loadout.utilityType) || 'none';
+      const uInfo = (TANK_MODS && TANK_MODS.utility[uType]) || { label: 'None (Stock)' };
+      if (uType === 'none') {
+        uNameEl.textContent = 'NO UTILITY (STOCK)';
+        uBarEl.style.width = '0%';
+      } else if (uType === 'armor') {
         uNameEl.textContent = 'PASSIVE: REACTIVE ARMOR';
         uBarEl.style.width = '100%';
       } else {

@@ -276,7 +276,7 @@ async function syncRoomOnce() {
   const body = { roomCode: mp.roomCode, playerId: mp.playerId, name: config.playerName };
   if (mp.rtcOutQueue.length) { body.rtcOut = mp.rtcOutQueue.splice(0, 20); }
   if (mp.isHost && !matchActive) {
-    body.settings = { duration: config.durationMinutes, lives: config.lives, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
+    body.settings = { duration: config.durationMinutes, lives: config.lives, modBudget: config.modBudget, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
   }
   if (matchActive && playerATV) {
     body.self = { x: playerATV.pos.x, y: playerATV.pos.y, z: playerATV.pos.z, vx: playerATV.vel.x, vy: playerATV.vel.y, vz: playerATV.vel.z, heading: playerATV.heading, speed: playerATV.speed, tipped: playerATV.tipped };
@@ -301,6 +301,10 @@ async function syncRoomOnce() {
     if (data.settings && !mp.isHost) {
       config.durationMinutes = data.settings.duration || 5;
       config.lives = data.settings.lives || 3;
+      if (typeof data.settings.modBudget === 'number' && data.settings.modBudget !== config.modBudget) {
+        config.modBudget = data.settings.modBudget;
+        if (typeof syncBudgetUI === 'function') syncBudgetUI();
+      }
       config.botCount = data.settings.botCount ?? 2;
       config.difficulty = data.settings.difficulty || 'medium';
       if (data.settings.map && data.settings.map !== currentMapId) {
@@ -378,7 +382,15 @@ function clearATVs() {
 }
 
 const BOT_TANK_ROSTER = ['goliath', 'rhino', 'hovertank', 'inferno', 'hornet', 'mototank'];
-const BOT_UTILITY_ROSTER = ['stock', 'mines', 'cloak', 'armor'];
+const BOT_UTILITY_ROSTER = ['overdrive', 'mines', 'armor', 'cloak'];
+
+function pickBotMods(index, budget) {
+  const b = Math.max(0, budget || 0);
+  if (b <= 0) return { gun: 'stock', engine: 'stock', utility: 'none' };
+  const utilChoices = BOT_UTILITY_ROSTER.filter((u) => ((TANK_MODS.utility[u] && TANK_MODS.utility[u].cost) || 0) <= b);
+  const utility = utilChoices.length ? utilChoices[index % utilChoices.length] : 'none';
+  return { gun: 'stock', engine: 'stock', utility };
+}
 
 function startSoloMatch() {
   sound.init(); clearATVs();
@@ -396,7 +408,7 @@ function startSoloMatch() {
     } else {
       const prof = BOT_PROFILES[(i - 1) % BOT_PROFILES.length];
       const botClass = BOT_TANK_ROSTER[(i - 1) % BOT_TANK_ROSTER.length];
-      const botMods = { gun: 'stock', engine: 'stock', utility: BOT_UTILITY_ROSTER[(i - 1) % BOT_UTILITY_ROSTER.length] };
+      const botMods = pickBotMods(i - 1, config.modBudget);
       atvs.push(new ATV({ id: 'bot_' + i, name: prof.name, color: prof.color, hexColor: prof.hex, isPlayer: false, isRemote: false, startX: sx, startZ: sz, tankClass: botClass, mods: botMods }));
     }
   }
@@ -418,6 +430,10 @@ function launchMultiplayerArena(settings) {
   if (currentMapId !== mapToUse) loadMap(mapToUse);
   timeRemaining = (settings.duration || config.durationMinutes) * 60;
   config.lives = settings.lives || config.lives || 3;
+  if (typeof settings.modBudget === 'number') {
+    config.modBudget = settings.modBudget;
+    if (typeof syncBudgetUI === 'function') syncBudgetUI();
+  }
   stealImmunityTimer = 0;
   document.getElementById('hud-diff-tag').textContent = DIFFICULTY_CONFIG[settings.difficulty || config.difficulty].label;
 
@@ -443,7 +459,7 @@ function launchMultiplayerArena(settings) {
   for (let b = 0; b < botCount; b++) {
     const idx = roster.length + b, ang = (idx / total) * Math.PI * 2, prof = BOT_PROFILES[b % BOT_PROFILES.length];
     const botClass = BOT_TANK_ROSTER[b % BOT_TANK_ROSTER.length];
-    const botMods = { gun: 'stock', engine: 'stock', utility: BOT_UTILITY_ROSTER[b % BOT_UTILITY_ROSTER.length] };
+    const botMods = pickBotMods(b, config.modBudget);
     atvs.push(new ATV({ id: 'bot_' + b, name: prof.name, color: prof.color, hexColor: prof.hex, isPlayer: false, isRemote: false, startX: Math.sin(ang) * 72, startZ: Math.cos(ang) * 72, tankClass: botClass, mods: botMods }));
   }
   if (redBall) { redBall.group.visible = false; redBall.shadow.visible = false; }
@@ -530,10 +546,11 @@ function updateCamera(dt) {
     return;
   }
   const isTopDown = (cameraMode === 'topdown');
-  const back = isTopDown ? 18.0 : 11.4;
-  const hOff = isTopDown ? 50.0 : 5.2;
+  const lo = activeTarget.loadout || { camBack: 11.4, camHeight: 4.7, scale: 1.25 };
+  const back = isTopDown ? 18.0 : (lo.camBack || 11.4);
+  const hOff = isTopDown ? 50.0 : (lo.camHeight || 4.7);
   const lookAhead = isTopDown ? 14.0 : 10.5;
-  const lookY = isTopDown ? 1.5 : 2.2;
+  const lookY = isTopDown ? 1.5 : (1.75 * (lo.scale || 1.25));
 
   const sinH = Math.sin(activeTarget.heading), cosH = Math.cos(activeTarget.heading);
   const dx = activeTarget.pos.x - sinH * back, dz = activeTarget.pos.z - cosH * back;
@@ -564,8 +581,12 @@ function animate() {
       updateParticles(dt);
       updateHUD();
       renderMinimap();
-      if (playerATV && playerATV.alive && playerATV.respawnTimer <= 0) sound.updateEngine(playerATV.speed / 44, true);
-      else sound.updateEngine(0, false);
+      if (playerATV && playerATV.alive && playerATV.respawnTimer <= 0) {
+        const pLo = playerATV.loadout || { maxSpeed: 30, enginePitch: 0.78 };
+        sound.updateEngine(playerATV.speed / Math.max(18, pLo.maxSpeed), true, pLo.enginePitch || 0.78);
+      } else {
+        sound.updateEngine(0, false);
+      }
     }
   }
   if (currentMapId === 'steel_mill' && typeof updateSteelMillHazards === 'function') {
@@ -692,6 +713,13 @@ function setupUI() {
       btn.classList.add('active'); config.lives = parseInt(btn.dataset.lives, 10);
     });
   });
+  document.querySelectorAll('#budget-group .select-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (mp.active && !mp.isHost) return;
+      config.modBudget = parseInt(btn.dataset.budget, 10);
+      if (typeof syncBudgetUI === 'function') syncBudgetUI();
+    });
+  });
   document.querySelectorAll('#difficulty-group .select-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (mp.active && !mp.isHost) return;
@@ -713,7 +741,7 @@ function setupUI() {
   document.getElementById('mp-create-btn').addEventListener('click', async () => {
     showMpErr(''); config.playerName = document.getElementById('player-name-input').value.trim() || 'Host';
     try {
-      const d = await apiPost('/room/create', { playerId: mp.playerId, name: config.playerName, duration: config.durationMinutes, botCount: config.botCount, difficulty: config.difficulty, map: config.map });
+      const d = await apiPost('/room/create', { playerId: mp.playerId, name: config.playerName, duration: config.durationMinutes, lives: config.lives, modBudget: config.modBudget, botCount: config.botCount, difficulty: config.difficulty, map: config.map });
       if (!d.ok) { showMpErr(d.error || 'Could not create room.'); return; }
       mp.active = true; mp.roomCode = d.roomCode; mp.hostId = d.hostId; mp.isHost = true; mp.players = d.players;
       document.getElementById('mp-room-code-display').textContent = d.roomCode;
@@ -735,6 +763,10 @@ function setupUI() {
       document.getElementById('mp-join-create').classList.add('hidden');
       document.getElementById('mp-room-active').classList.remove('hidden');
       if (d.settings && d.settings.map) { loadMap(d.settings.map); syncMapPills(d.settings.map); }
+      if (d.settings && typeof d.settings.modBudget === 'number') {
+        config.modBudget = d.settings.modBudget;
+        if (typeof syncBudgetUI === 'function') syncBudgetUI();
+      }
       renderMpRoster(); startSyncLoops();
     } catch (err) { showMpErr('Network error joining room.'); }
   });
@@ -752,6 +784,7 @@ function setupUI() {
     garageLaunchMode = !!forLaunch;
     const depBtn = document.getElementById('garage-deploy-btn');
     if (depBtn) depBtn.textContent = garageLaunchMode ? 'DEPLOY INTO ARENA' : 'SAVE LOADOUT';
+    if (typeof syncBudgetUI === 'function') syncBudgetUI();
     document.getElementById('setup-overlay').classList.add('hidden');
     const go = document.getElementById('garage-overlay');
     if (go) go.classList.remove('hidden');
@@ -780,7 +813,7 @@ function setupUI() {
   document.getElementById('start-match-btn').addEventListener('click', async () => {
     if (config.mode === 'solo') { openGarage(true); return; }
     if (!mp.active || !mp.isHost) return;
-    const settings = { duration: config.durationMinutes, lives: config.lives, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
+    const settings = { duration: config.durationMinutes, lives: config.lives, modBudget: config.modBudget, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
     try {
       const d = await apiPost('/room/start', { roomCode: mp.roomCode, playerId: mp.playerId, settings });
       if (d.ok) { mp.players = d.players || mp.players; launchMultiplayerArena(d.settings || settings); }
@@ -912,17 +945,80 @@ function setupUI() {
     window.addEventListener('blur', () => { mouseFireDown = false; });
   }
 
-  // Tank Hangar & Garage Mod Selector + Live Stat Preview
+  // Tank Hangar & Garage Mod Selector + Slot Budget Enforcement + Live Stat Preview
+  const clampModsToBudget = () => {
+    if (typeof getModsCost !== 'function') return;
+    const budget = Math.max(0, config.modBudget ?? 3);
+    if (getModsCost(config.mods) <= budget) return;
+    // Trim utility -> engine -> gun back to stock until within budget
+    const order = [
+      ['utility', 'none'],
+      ['engine', 'stock'],
+      ['gun', 'stock']
+    ];
+    for (let i = 0; i < order.length && getModsCost(config.mods) > budget; i++) {
+      config.mods[order[i][0]] = order[i][1];
+    }
+  };
+
   const refreshGaragePreview = () => {
     if (typeof resolveTankLoadout !== 'function') return;
+    clampModsToBudget();
+    const budget = Math.max(0, config.modBudget ?? 3);
+    const used = (typeof getModsCost === 'function') ? getModsCost(config.mods) : 0;
+
+    // Update slot pip bar & readout
+    const slotsText = document.getElementById('garage-slots-text');
+    if (slotsText) {
+      slotsText.textContent = budget === 0 ? 'STOCK MATCH (0 SLOTS)' : `SLOTS USED: ${used} / ${budget}`;
+      slotsText.className = budget === 0
+        ? 'font-arcade text-xs font-bold uppercase text-slate-400'
+        : (used >= budget ? 'font-arcade text-xs font-bold uppercase text-amber-300' : 'font-arcade text-xs font-bold uppercase text-emerald-300');
+    }
+    const slotsBar = document.getElementById('garage-slots-bar');
+    if (slotsBar) {
+      if (budget === 0) {
+        slotsBar.innerHTML = '<span class="text-[10px] font-arcade text-slate-500 uppercase">Mods Locked (Stock)</span>';
+      } else {
+        let pips = '';
+        for (let i = 0; i < budget; i++) {
+          const filled = i < used;
+          pips += `<span class="h-2.5 flex-1 rounded-full ${filled ? 'bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.65)]' : 'bg-slate-800 border border-white/10'}"></span>`;
+        }
+        slotsBar.innerHTML = pips;
+      }
+    }
+
+    // Sync select values and disable options that exceed remaining budget
+    const slotDefs = [
+      { id: 'mod-gun-select', slot: 'gun', table: TANK_MODS.gun },
+      { id: 'mod-engine-select', slot: 'engine', table: TANK_MODS.engine },
+      { id: 'mod-utility-select', slot: 'utility', table: TANK_MODS.utility }
+    ];
+    for (let s = 0; s < slotDefs.length; s++) {
+      const def = slotDefs[s];
+      const sel = document.getElementById(def.id);
+      if (!sel) continue;
+      sel.value = config.mods[def.slot];
+      sel.disabled = (budget === 0);
+      sel.classList.toggle('opacity-50', budget === 0);
+      const curCost = (def.table[config.mods[def.slot]] && def.table[config.mods[def.slot]].cost) || 0;
+      const otherCost = used - curCost;
+      for (let o = 0; o < sel.options.length; o++) {
+        const opt = sel.options[o];
+        const optCost = (def.table[opt.value] && def.table[opt.value].cost) || 0;
+        opt.disabled = (otherCost + optCost > budget);
+      }
+    }
+
     const lo = resolveTankLoadout(config.tankClass, config.mods);
     const base = TANK_CLASSES[config.tankClass] || TANK_CLASSES.abrams;
     const titleEl = document.getElementById('tank-title-readout');
     if (titleEl) titleEl.textContent = base.name;
     const sumEl = document.getElementById('lobby-tank-summary');
     if (sumEl) {
-      const uLbl = (TANK_MODS && TANK_MODS.utility[lo.utilityType]) ? TANK_MODS.utility[lo.utilityType].label : 'Overdrive';
-      sumEl.textContent = `${base.name} • ${lo.weapon.name} • ${uLbl}`;
+      const slotTag = budget === 0 ? 'STOCK' : `${used}/${budget} SLOTS`;
+      sumEl.textContent = `${base.name} • ${lo.weapon.name} • ${slotTag}`;
     }
     const descEl = document.getElementById('tank-desc-readout');
     if (descEl) descEl.textContent = `${base.role}: ${base.desc}`;
@@ -933,11 +1029,24 @@ function setupUI() {
     const hpBar = document.getElementById('stat-hp-bar');
     if (hpBar) hpBar.style.width = `${Math.min(100, Math.round((lo.maxHp / 190) * 100))}%`;
     const spdBar = document.getElementById('stat-spd-bar');
-    if (spdBar) spdBar.style.width = `${Math.min(100, Math.round((lo.maxSpeed / 62) * 100))}%`;
+    if (spdBar) spdBar.style.width = `${Math.min(100, Math.round((lo.maxSpeed / 52) * 100))}%`;
     const dps = (lo.weapon.damage * (lo.weapon.count || 1)) / Math.max(0.12, lo.weapon.cooldown);
     const dmgBar = document.getElementById('stat-dmg-bar');
     if (dmgBar) dmgBar.style.width = `${Math.min(100, Math.round((dps / 82) * 100))}%`;
   };
+
+  window.syncBudgetUI = () => {
+    const budget = Math.max(0, config.modBudget ?? 3);
+    document.querySelectorAll('#budget-group .select-pill').forEach((b) => {
+      b.classList.toggle('active', parseInt(b.dataset.budget, 10) === budget);
+    });
+    const bReadout = document.getElementById('budget-readout');
+    if (bReadout) {
+      bReadout.textContent = budget === 0 ? '0 (STOCK)' : (budget >= 5 ? `${budget} (MAX)` : `${budget} SLOTS`);
+    }
+    refreshGaragePreview();
+  };
+
   document.querySelectorAll('#tank-class-group .select-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('#tank-class-group .select-pill').forEach((b) => b.classList.remove('active'));
@@ -950,6 +1059,11 @@ function setupUI() {
     const el = document.getElementById(id);
     if (!el) return;
     el.addEventListener('change', () => {
+      const candidate = Object.assign({}, config.mods, { [slot]: el.value });
+      if (typeof getModsCost === 'function' && getModsCost(candidate) > Math.max(0, config.modBudget ?? 3)) {
+        el.value = config.mods[slot];
+        return;
+      }
       config.mods[slot] = el.value;
       refreshGaragePreview();
     });
@@ -957,7 +1071,7 @@ function setupUI() {
   bindModSelect('mod-gun-select', 'gun');
   bindModSelect('mod-engine-select', 'engine');
   bindModSelect('mod-utility-select', 'utility');
-  refreshGaragePreview();
+  window.syncBudgetUI();
 
   bindT('touch-left', 'left');
   bindT('touch-right', 'right');

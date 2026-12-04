@@ -118,11 +118,12 @@ const config = {
   playerName: 'Player 1',
   durationMinutes: 5,
   lives: 3,
+  modBudget: 3,
   botCount: 3,
   difficulty: 'medium',
   map: 'steel_mill',
   tankClass: 'abrams',
-  mods: { gun: 'stock', engine: 'stock', utility: 'stock' }
+  mods: { gun: 'stock', engine: 'stock', utility: 'none' }
 };
 
 const mp = {
@@ -203,11 +204,12 @@ class SoundEngine {
     this.muted = m;
     if (this.engineGain && this.ctx) this.engineGain.gain.setTargetAtTime(m ? 0 : 0.03, this.ctx.currentTime, 0.05);
   }
-  updateEngine(r, active) {
+  updateEngine(r, active, pitchMult) {
     if (!this.ctx || !this.engineOsc || !this.engineGain) return;
     const now = this.ctx.currentTime;
     if (this.muted || !active) { this.engineGain.gain.setTargetAtTime(0, now, 0.08); return; }
-    this.engineOsc.frequency.setTargetAtTime(42 + Math.min(1, Math.abs(r)) * 78, now, 0.06);
+    const pm = pitchMult || 1.0;
+    this.engineOsc.frequency.setTargetAtTime((42 + Math.min(1, Math.abs(r)) * 78) * pm, now, 0.06);
     this.engineGain.gain.setTargetAtTime(0.025 + Math.min(1, Math.abs(r)) * 0.03, now, 0.06);
   }
   playBounce(intensity) {

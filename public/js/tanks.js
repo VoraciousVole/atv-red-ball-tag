@@ -7,14 +7,20 @@ const TANK_CLASSES = {
     id: 'abrams',
     name: 'M1A1 THUNDER',
     role: 'Balanced MBT',
-    desc: 'All-around armored battle tank. Reliable cannon, solid front plate.',
+    desc: 'Heavy armored battle tank. Reliable 120mm cannon, solid front plate.',
     maxHp: 110,
     armor: { front: 0.78, side: 1.0, rear: 1.32 },
-    maxSpeed: 42,
-    accel: 34,
-    turnRate: 2.35,
-    mass: 1.15,
-    tipResist: 1.25,
+    scale: 1.38,
+    hitRadius: 3.1,
+    maxSpeed: 28,
+    accel: 22,
+    turnRate: 1.95,
+    mass: 1.55,
+    tipResist: 2.4,
+    camBack: 11.4,
+    camHeight: 4.7,
+    enginePitch: 0.72,
+    canDrift: false,
     hover: false,
     canStrafe: false,
     weapon: { id: 'abrams_cannon', name: '120MM CANNON', cooldown: 0.76, speed: 130, damage: 29, splashRadius: 6.5, knockback: 18, gravity: 11, color: 0xffd166, radius: 0.34, count: 1, spread: 0 }
@@ -22,15 +28,21 @@ const TANK_CLASSES = {
   goliath: {
     id: 'goliath',
     name: 'GOLIATH',
-    role: 'Heavy Siege',
-    desc: 'Massive armor & devastating siege gun. Slow, heavy, crushes light tanks.',
+    role: 'Super-Heavy Siege',
+    desc: 'Colossal rolling fortress & devastating siege gun. Slow, unstoppable, crushes light tanks.',
     maxHp: 165,
     armor: { front: 0.62, side: 0.85, rear: 1.22 },
-    maxSpeed: 32,
-    accel: 22,
-    turnRate: 1.72,
-    mass: 2.1,
-    tipResist: 2.2,
+    scale: 1.70,
+    hitRadius: 3.8,
+    maxSpeed: 19,
+    accel: 14,
+    turnRate: 1.35,
+    mass: 2.75,
+    tipResist: 4.5,
+    camBack: 13.0,
+    camHeight: 5.0,
+    enginePitch: 0.50,
+    canDrift: false,
     hover: false,
     canStrafe: false,
     weapon: { id: 'goliath_siege', name: 'SIEGE HOWITZER', cooldown: 1.28, speed: 108, damage: 46, splashRadius: 10.5, knockback: 30, gravity: 16, color: 0xff6b00, radius: 0.50, count: 1, spread: 0 }
@@ -38,15 +50,21 @@ const TANK_CLASSES = {
   rhino: {
     id: 'rhino',
     name: 'RHINO',
-    role: 'Tank Hunter',
+    role: 'Heavy Tank Hunter',
     desc: 'Fortress bulldozer front (52% resist) & high-velocity rail gun. Weak rear!',
     maxHp: 130,
     armor: { front: 0.48, side: 1.12, rear: 1.58 },
-    maxSpeed: 37,
-    accel: 28,
-    turnRate: 1.92,
-    mass: 1.65,
-    tipResist: 1.75,
+    scale: 1.48,
+    hitRadius: 3.3,
+    maxSpeed: 24,
+    accel: 18,
+    turnRate: 1.65,
+    mass: 1.95,
+    tipResist: 3.0,
+    camBack: 12.0,
+    camHeight: 4.8,
+    enginePitch: 0.62,
+    canDrift: false,
     hover: false,
     canStrafe: false,
     weapon: { id: 'rhino_rail', name: 'HV RAIL CANNON', cooldown: 1.05, speed: 185, damage: 40, splashRadius: 4.5, knockback: 22, gravity: 2.5, color: 0x38bdf8, radius: 0.28, count: 1, spread: 0, bounces: 1 }
@@ -55,14 +73,20 @@ const TANK_CLASSES = {
     id: 'mototank',
     name: 'MOTOTANK',
     role: 'Fast Scout',
-    desc: 'Blistering speed & twin rapid cannons. Fragile — flank & never stop moving!',
+    desc: 'Blistering speed, sharp drifts & twin rapid cannons. Fragile — flank & never stop!',
     maxHp: 78,
     armor: { front: 0.94, side: 1.08, rear: 1.36 },
-    maxSpeed: 54,
-    accel: 48,
-    turnRate: 2.95,
-    mass: 0.65,
+    scale: 1.0,
+    hitRadius: 2.2,
+    maxSpeed: 48,
+    accel: 44,
+    turnRate: 2.90,
+    mass: 0.62,
     tipResist: 0.95,
+    camBack: 9.8,
+    camHeight: 4.5,
+    enginePitch: 1.15,
+    canDrift: true,
     hover: false,
     canStrafe: false,
     useRaptorGlb: true,
@@ -72,14 +96,20 @@ const TANK_CLASSES = {
     id: 'hovertank',
     name: 'HOVERTANK',
     role: 'Anti-Grav Strafe',
-    desc: 'Glides over water & landmines! Strafe sideways (Q/E) & fire bouncing plasma.',
+    desc: 'Smooth air-cushion glide over water & landmines! Strafe sideways (Q/E) & fire plasma.',
     maxHp: 92,
     armor: { front: 0.85, side: 1.0, rear: 1.28 },
-    maxSpeed: 50,
-    accel: 40,
-    turnRate: 2.75,
-    mass: 0.85,
-    tipResist: 3.0,
+    scale: 1.05,
+    hitRadius: 2.4,
+    maxSpeed: 45,
+    accel: 38,
+    turnRate: 2.65,
+    mass: 0.80,
+    tipResist: 4.0,
+    camBack: 10.2,
+    camHeight: 4.6,
+    enginePitch: 0.95,
+    canDrift: false,
     hover: true,
     canStrafe: true,
     weapon: { id: 'hover_plasma', name: 'PLASMA BOLTER', cooldown: 0.52, speed: 155, damage: 22, splashRadius: 4.8, knockback: 13, gravity: 1.5, color: 0x22d3ee, radius: 0.30, count: 1, spread: 0, bounces: 1 }
@@ -88,14 +118,20 @@ const TANK_CLASSES = {
     id: 'inferno',
     name: 'INFERNO',
     role: 'Flame Brawler',
-    desc: 'Fast close-range flamethrower that MELTS right through heavy front armor!',
+    desc: 'Mid-weight close-range flamethrower that MELTS right through heavy front armor!',
     maxHp: 108,
     armor: { front: 0.82, side: 1.0, rear: 1.38 },
-    maxSpeed: 47,
-    accel: 42,
-    turnRate: 2.65,
-    mass: 1.05,
-    tipResist: 1.3,
+    scale: 1.22,
+    hitRadius: 2.8,
+    maxSpeed: 36,
+    accel: 31,
+    turnRate: 2.25,
+    mass: 1.15,
+    tipResist: 1.65,
+    camBack: 10.6,
+    camHeight: 4.6,
+    enginePitch: 0.85,
+    canDrift: false,
     hover: false,
     canStrafe: false,
     weapon: { id: 'inferno_flame', name: 'FLAMETHROWER', cooldown: 0.14, speed: 78, damage: 11, splashRadius: 4.5, knockback: 4, gravity: -3.0, color: 0xff5500, radius: 0.52, count: 1, spread: 0.10, maxLife: 0.46, ignoreFrontArmor: true }
@@ -104,14 +140,20 @@ const TANK_CLASSES = {
     id: 'hornet',
     name: 'HORNET',
     role: 'Missile Striker',
-    desc: 'Nimble rocket platform firing dual homing micro-missiles that curve at foes.',
+    desc: 'Agile rocket platform firing dual homing micro-missiles that curve at foes.',
     maxHp: 88,
     armor: { front: 0.90, side: 1.05, rear: 1.35 },
-    maxSpeed: 48,
-    accel: 42,
-    turnRate: 2.68,
-    mass: 0.82,
-    tipResist: 1.15,
+    scale: 1.22,
+    hitRadius: 2.7,
+    maxSpeed: 38,
+    accel: 34,
+    turnRate: 2.45,
+    mass: 0.95,
+    tipResist: 1.35,
+    camBack: 10.6,
+    camHeight: 4.6,
+    enginePitch: 0.98,
+    canDrift: true,
     hover: false,
     canStrafe: false,
     weapon: { id: 'hornet_rockets', name: 'HOMING SALVO', cooldown: 0.92, speed: 96, damage: 18, splashRadius: 5.5, knockback: 14, gravity: 2.0, color: 0xf43f5e, radius: 0.28, count: 2, parallel: 0.72, spread: 0.05, homing: 2.8 }
@@ -120,37 +162,53 @@ const TANK_CLASSES = {
 
 const TANK_MODS = {
   gun: {
-    stock:  { id: 'stock',  label: 'Stock Gun',     desc: 'Chassis signature weapon' },
-    hydra:  { id: 'hydra',  label: 'Twin Hydra',    desc: 'Dual parallel barrels (2× shots, faster RoF)' },
-    rail:   { id: 'rail',   label: 'Rail Laser',    desc: 'High-velocity bouncing plasma beam' },
-    mortar: { id: 'mortar', label: 'Arc Mortar',    desc: 'Lobbed shell with huge blast radius' },
-    siege:  { id: 'siege',  label: 'Heavy Siege',   desc: '+35% damage & knockback, slower reload' }
+    stock:  { id: 'stock',  cost: 0, label: 'Stock Gun',       desc: 'Chassis signature weapon' },
+    hydra:  { id: 'hydra',  cost: 2, label: 'Twin Hydra',      desc: 'Dual parallel barrels (2× shots, faster RoF)' },
+    mortar: { id: 'mortar', cost: 2, label: 'Arc Mortar',      desc: 'Lobbed shell with huge blast radius' },
+    siege:  { id: 'siege',  cost: 3, label: 'Heavy Siege',     desc: '+35% damage & knockback, slower reload' },
+    rail:   { id: 'rail',   cost: 3, label: 'Rail Laser',      desc: 'High-velocity bouncing plasma beam' }
   },
   engine: {
-    stock:  { id: 'stock',  label: 'Stock Drive',   desc: 'Balanced chassis physics' },
-    turbo:  { id: 'turbo',  label: 'Turbo Ram',     desc: '+14% speed & ramming deals damage' },
-    gyro:   { id: 'gyro',   label: 'Gyro Stabilizer', desc: '+26% turn rate, ultra-stable' },
-    hover:  { id: 'hover',  label: 'Hover Kit',     desc: 'Anti-grav glide, Q/E strafe, mine-safe' }
+    stock:  { id: 'stock',  cost: 0, label: 'Stock Drive',     desc: 'Balanced chassis physics' },
+    gyro:   { id: 'gyro',   cost: 1, label: 'Gyro Stabilizer', desc: '+26% turn rate, ultra-stable' },
+    turbo:  { id: 'turbo',  cost: 2, label: 'Turbo Ram',       desc: '+14% speed & ramming deals damage' },
+    hover:  { id: 'hover',  cost: 3, label: 'Hover Kit',       desc: 'Anti-grav glide, Q/E strafe, mine-safe' }
   },
   utility: {
-    stock:  { id: 'stock',  label: 'Overdrive',     desc: '[E] 3s Nitro Speed & Ram Surge' },
-    mines:  { id: 'mines',  label: 'Mine Layer',    desc: '[E] Drop Proximity Landmine' },
-    cloak:  { id: 'cloak',  label: 'Stealth Cloak', desc: '[E] 4.5s Invisibility + Radar Hide' },
-    armor:  { id: 'armor',  label: 'Reactive Plate', desc: '+22 HP & -18% Front Damage (Passive)' }
+    none:      { id: 'none',      cost: 0, label: 'None (Stock)',  desc: 'No extra utility module (0 slots)' },
+    overdrive: { id: 'overdrive', cost: 1, label: 'Overdrive',     desc: '[X] 3s Nitro Speed & Ram Surge' },
+    mines:     { id: 'mines',     cost: 2, label: 'Mine Layer',    desc: '[X] Drop Proximity Landmine' },
+    armor:     { id: 'armor',     cost: 2, label: 'Reactive Plate', desc: '+22 HP & -18% Front Damage (Passive)' },
+    cloak:     { id: 'cloak',     cost: 3, label: 'Stealth Cloak', desc: '[X] 4.5s Invisibility + Radar Hide' }
   }
 };
 
+function getModsCost(mods) {
+  const m = mods || {};
+  const gCost = (TANK_MODS.gun[m.gun] && TANK_MODS.gun[m.gun].cost) || 0;
+  const eCost = (TANK_MODS.engine[m.engine] && TANK_MODS.engine[m.engine].cost) || 0;
+  const uCost = (TANK_MODS.utility[m.utility] && TANK_MODS.utility[m.utility].cost) || 0;
+  return gCost + eCost + uCost;
+}
+
 function resolveTankLoadout(classId, mods) {
   const base = TANK_CLASSES[classId] || TANK_CLASSES.abrams;
-  const m = Object.assign({ gun: 'stock', engine: 'stock', utility: 'stock' }, mods || {});
+  const m = Object.assign({ gun: 'stock', engine: 'stock', utility: 'none' }, mods || {});
+  if (m.utility === 'stock') m.utility = 'none';
 
   let maxHp = base.maxHp;
   const armor = { front: base.armor.front, side: base.armor.side, rear: base.armor.rear };
+  const scale = base.scale || 1.25;
+  const hitRadius = base.hitRadius || 2.8;
   let maxSpeed = base.maxSpeed;
   let accel = base.accel;
   let turnRate = base.turnRate;
   let mass = base.mass;
   let tipResist = base.tipResist;
+  const camBack = base.camBack || 11.4;
+  const camHeight = base.camHeight || 4.7;
+  const enginePitch = base.enginePitch || 0.78;
+  let canDrift = !!base.canDrift;
   let hover = !!base.hover;
   let canStrafe = !!base.canStrafe;
   let ramBonus = 1.0;
@@ -166,6 +224,7 @@ function resolveTankLoadout(classId, mods) {
   } else if (m.engine === 'hover') {
     hover = true;
     canStrafe = true;
+    canDrift = false;
     maxSpeed *= 1.06;
     tipResist *= 2.6;
   }
@@ -226,15 +285,21 @@ function resolveTankLoadout(classId, mods) {
     mods: m,
     maxHp,
     armor,
+    scale,
+    hitRadius,
     maxSpeed,
     accel,
     turnRate,
     mass,
     tipResist,
+    camBack,
+    camHeight,
+    enginePitch,
+    canDrift,
     hover,
     canStrafe,
     ramBonus,
-    utilityType: m.utility || 'stock',
+    utilityType: m.utility || 'none',
     useRaptorGlb: !!base.useRaptorGlb && !hover,
     weapon
   };
