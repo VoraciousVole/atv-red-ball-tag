@@ -8,7 +8,10 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/smoke.test.js"
+    "test": "node --test test/smoke.test.js",
+    "assets:optimize": "blender --background --python scripts/optimize_dino.py --",
+    "assets:compress": "node scripts/compress_dino.js",
+    "assets:inspect": "node scripts/compress_dino.js --inspect-only"
   },
   "keywords": [
     "dinosaur",

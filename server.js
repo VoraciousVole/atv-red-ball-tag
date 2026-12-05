@@ -743,10 +743,25 @@ function sendJson(res, statusCode, data) {
   res.end(payload);
 }
 
+function listAvailableGlbModels(modelsDir) {
+  try {
+    if (!fs.existsSync(modelsDir)) return [];
+    return fs
+      .readdirSync(modelsDir)
+      .filter((name) => /^[a-z0-9_-]+\.glb$/i.test(name))
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
 function createServer(options = {}) {
   const store = options.store || createRoomStore();
   const indexPath = options.indexPath || path.join(__dirname, 'public', 'index.html');
   const indexHtml = fs.readFileSync(indexPath, 'utf8');
+  const speciesConfigPath = options.speciesConfigPath || path.join(__dirname, 'src', 'config', 'speciesConfig.js');
+  const speciesConfigJs = fs.existsSync(speciesConfigPath) ? fs.readFileSync(speciesConfigPath, 'utf8') : '';
+  const modelsDir = path.resolve(options.modelsDir || path.join(__dirname, 'assets', 'models'));
 
   const cleanupTimer = setInterval(() => store.pruneAll(), 15_000);
   cleanupTimer.unref();
@@ -777,6 +792,40 @@ function createServer(options = {}) {
       });
       res.end(indexHtml);
       return;
+    }
+
+    if (req.method === 'GET' && pathname === '/src/config/speciesConfig.js' && speciesConfigJs) {
+      res.writeHead(200, {
+        'Content-Type': 'application/javascript; charset=utf-8',
+        'Cache-Control': 'no-cache'
+      });
+      res.end(speciesConfigJs);
+      return;
+    }
+
+    if (req.method === 'GET' && pathname === '/api/tkc/v1/assets') {
+      return sendJson(res, 200, {
+        ok: true,
+        models: listAvailableGlbModels(modelsDir)
+      });
+    }
+
+    if (req.method === 'GET' && pathname.startsWith('/assets/models/')) {
+      const requested = pathname.slice('/assets/models/'.length);
+      if (/^[a-z0-9_-]+\.glb$/i.test(requested)) {
+        const resolved = path.resolve(modelsDir, requested);
+        if (resolved.startsWith(modelsDir + path.sep) && fs.existsSync(resolved)) {
+          const glbBuf = fs.readFileSync(resolved);
+          res.writeHead(200, {
+            'Content-Type': 'model/gltf-binary',
+            'Content-Length': String(glbBuf.length),
+            'Cache-Control': 'public, max-age=86400'
+          });
+          res.end(glbBuf);
+          return;
+        }
+      }
+      return sendJson(res, 404, { ok: false, error: 'Model asset not found.' });
     }
 
     const apiPrefix = pathname.startsWith('/api/tkc/v1/')

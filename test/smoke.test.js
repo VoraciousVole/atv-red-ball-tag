@@ -5,6 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { execFileSync } = require('node:child_process');
+const { inspectGlbBuffer, CANONICAL_CLIPS } = require('../scripts/compress_dino');
+const speciesManifest = require('../src/config/speciesConfig');
 const {
   createServer,
   createRoomStore,
@@ -583,5 +586,103 @@ describe('Thy Kingdom Come smoke tests', () => {
     await new Promise((r) => setTimeout(r, 50));
     const afterTtl = store.joinRoom({ roomCode: rc, playerId: 'g2', name: 'Late' });
     assert.equal(afterTtl.statusCode, 404);
+  });
+
+  it('documents Section 5 GLB pipeline in STYLE_GUIDE.md and catalogs licenses in ATTRIBUTION.md', () => {
+    const rootDir = path.join(__dirname, '..');
+    const styleGuide = fs.readFileSync(path.join(rootDir, 'STYLE_GUIDE.md'), 'utf8');
+    assert.match(styleGuide, /Section 5: Dinosaur Asset Pipeline, Rigging & Growth Architecture/);
+    assert.match(styleGuide, /EXT_meshopt_compression/);
+    assert.match(styleGuide, /scripts\/optimize_dino\.py/);
+
+    const attribution = fs.readFileSync(path.join(rootDir, 'assets', 'models', 'ATTRIBUTION.md'), 'utf8');
+    assert.match(attribution, /CC0 1\.0/);
+    assert.match(attribution, /CC-BY 4\.0/);
+    assert.match(attribution, /Quaternius/);
+  });
+
+  it('passes optimize_dino.py self-test and validates GLB budgets via compress_dino.js', () => {
+    const rootDir = path.join(__dirname, '..');
+    const out = execFileSync('python3', [path.join(rootDir, 'scripts', 'optimize_dino.py'), '--self-test'], {
+      encoding: 'utf8'
+    });
+    assert.match(out, /self-test OK/);
+
+    const makeSyntheticGlb = (gltfJson) => {
+      const rawJson = Buffer.from(JSON.stringify(gltfJson), 'utf8');
+      const pad = (4 - (rawJson.length % 4)) % 4;
+      const jsonChunk = Buffer.concat([rawJson, Buffer.alloc(pad, 0x20)]);
+      const totalLen = 12 + 8 + jsonChunk.length;
+      const buf = Buffer.alloc(totalLen);
+      buf.writeUInt32LE(0x46546c67, 0);
+      buf.writeUInt32LE(2, 4);
+      buf.writeUInt32LE(totalLen, 8);
+      buf.writeUInt32LE(jsonChunk.length, 12);
+      buf.writeUInt32LE(0x4e4f534a, 16);
+      jsonChunk.copy(buf, 20);
+      return buf;
+    };
+
+    const validGlb = makeSyntheticGlb({
+      extensionsUsed: ['EXT_meshopt_compression'],
+      meshes: [{ primitives: [{ indices: 0 }] }],
+      materials: [{ name: 'Mat0' }],
+      accessors: [{ count: 18000 }], // 6000 tris <= 6500 adult cap
+      skins: [{ joints: Array.from({ length: 38 }, (_, i) => i) }],
+      animations: [...CANONICAL_CLIPS].map((name) => ({ name }))
+    });
+    const validReport = inspectGlbBuffer(validGlb, { tier: 'adult' });
+    assert.equal(validReport.ok, true);
+    assert.equal(validReport.triangles, 6000);
+    assert.equal(validReport.bones, 38);
+
+    const invalidDraco = makeSyntheticGlb({
+      extensionsUsed: ['KHR_draco_mesh_compression'],
+      meshes: [{ prims: [] }, { prims: [] }],
+      materials: [{}, {}],
+      accessors: [],
+      skins: [{ joints: Array.from({ length: 60 }, (_, i) => i) }],
+      animations: [{ name: 'Armature|WeirdClip' }]
+    });
+    const invalidReport = inspectGlbBuffer(invalidDraco, { tier: 'adult' });
+    assert.equal(invalidReport.ok, false);
+    assert.ok(invalidReport.errors.some((e) => e.includes('KHR_draco_mesh_compression')));
+    assert.ok(invalidReport.errors.some((e) => e.includes('unified mesh')));
+    assert.ok(invalidReport.errors.some((e) => e.includes('unified material')));
+    assert.ok(invalidReport.errors.some((e) => e.includes('Deform bone count')));
+  });
+
+  it('serves speciesConfig.js, safe GLB asset endpoints, and wires MeshoptDecoder in index.html', async () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    assert.match(html, /meshopt_decoder\.js/);
+    assert.match(html, /GLTFLoader\.js/);
+    assert.match(html, /setMeshoptDecoder/);
+    assert.match(html, /\/src\/config\/speciesConfig\.js/);
+    assert.match(html, /TKC_SPECIES_MANIFEST/);
+
+    assert.equal(Object.keys(speciesManifest.STANDARD_ANIMATION_CLIPS).length, 16);
+    for (const spId of ['trex', 'dakotaraptor', 'triceratops']) {
+      const cfg = speciesManifest.SPECIES_CONFIG[spId];
+      assert.ok(cfg, `Missing species manifest for ${spId}`);
+      assert.match(cfg.modelPath, /^\/assets\/models\/[a-z0-9_-]+\.glb$/);
+      const juvTimeScale = speciesManifest.computeClipTimeScale(spId, 'Sprint', 0.0, 12);
+      const adultTimeScale = speciesManifest.computeClipTimeScale(spId, 'Sprint', 1.0, 12);
+      assert.ok(juvTimeScale > adultTimeScale, `${spId} hatchling timeScale should exceed adult weight cadence`);
+      assert.equal(speciesManifest.evaluateMorphWeights(spId, 0.85, true).Morph_PrimeScars, 0);
+      assert.ok(speciesManifest.evaluateMorphWeights(spId, 1.15, true).Morph_PrimeScars > 0.5);
+    }
+
+    const resManifest = await fetch(`${baseUrl}/src/config/speciesConfig.js`);
+    assert.equal(resManifest.status, 200);
+    assert.match(resManifest.headers.get('content-type') || '', /javascript/);
+
+    const resAssets = await fetch(`${baseUrl}/api/tkc/v1/assets`);
+    assert.equal(resAssets.status, 200);
+    const assetsData = await resAssets.json();
+    assert.equal(assetsData.ok, true);
+    assert.ok(Array.isArray(assetsData.models));
+
+    const resTraversal = await fetch(`${baseUrl}/assets/models/..%2Fserver.js`);
+    assert.equal(resTraversal.status, 404);
   });
 });

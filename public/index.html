@@ -6,6 +6,10 @@
   <title>Thy Kingdom Come — Hell Creek Dinosaur Survival</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/meshopt_decoder.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
+  <script src="/src/config/speciesConfig.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Chakra+Petch:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -2161,6 +2165,189 @@
         addCameraShake(0.26 * proximity * massFactor * gaitFactor * selfScale);
       }
 
+      // ---------- GLB ASSET LOADER (MESHOPT + SINGLE-MANIFEST GROWTH) ----------
+      const DinoAssetLoader = {
+        initialized: false,
+        loader: null,
+        availableModels: new Set(),
+        templates: new Map(),
+
+        async init() {
+          if (this.initialized) return;
+          this.initialized = true;
+          if (typeof THREE.GLTFLoader !== 'function') return;
+
+          this.loader = new THREE.GLTFLoader();
+          if (window.MeshoptDecoder && typeof this.loader.setMeshoptDecoder === 'function') {
+            this.loader.setMeshoptDecoder(window.MeshoptDecoder);
+          }
+
+          if (typeof fetch !== 'function') return;
+          try {
+            const res = await fetch(`${CFG_API.restUrl}/assets`);
+            if (!res.ok) return;
+            const data = await res.json();
+            if (!data || !Array.isArray(data.models) || data.models.length === 0) return;
+            data.models.forEach((f) => this.availableModels.add(String(f)));
+          } catch {
+            return;
+          }
+
+          if (window.MeshoptDecoder && window.MeshoptDecoder.ready && typeof window.MeshoptDecoder.ready.then === 'function') {
+            try { await window.MeshoptDecoder.ready; } catch {}
+          }
+
+          const manifest = window.TKC_SPECIES_MANIFEST && window.TKC_SPECIES_MANIFEST.SPECIES_CONFIG;
+          if (!manifest) return;
+
+          const jobs = [];
+          for (const spKey of Object.keys(manifest)) {
+            const cfg = manifest[spKey];
+            const baseFile = cfg.modelPath ? cfg.modelPath.split('/').pop() : '';
+            if (baseFile && this.availableModels.has(baseFile)) {
+              jobs.push(this.loadTemplate(cfg.modelPath));
+            }
+            const lodFile = cfg.lod1Path ? cfg.lod1Path.split('/').pop() : '';
+            if (lodFile && this.availableModels.has(lodFile)) {
+              jobs.push(this.loadTemplate(cfg.lod1Path));
+            }
+          }
+          await Promise.all(jobs);
+        },
+
+        loadTemplate(url) {
+          if (!this.loader || !url) return Promise.resolve(null);
+          if (this.templates.has(url)) return Promise.resolve(this.templates.get(url));
+          return new Promise((resolve) => {
+            this.loader.load(
+              url,
+              (gltf) => {
+                const clips = {};
+                if (Array.isArray(gltf.animations)) {
+                  gltf.animations.forEach((clip) => {
+                    if (clip && clip.name) clips[clip.name] = clip;
+                  });
+                }
+                const entry = { scene: gltf.scene, clips };
+                this.templates.set(url, entry);
+                resolve(entry);
+              },
+              undefined,
+              () => resolve(null)
+            );
+          });
+        },
+
+        instantiate(species) {
+          const manifest = window.TKC_SPECIES_MANIFEST && window.TKC_SPECIES_MANIFEST.SPECIES_CONFIG;
+          const cfg = manifest && manifest[species];
+          if (!cfg || !cfg.modelPath) return null;
+          const entry = this.templates.get(cfg.modelPath);
+          if (!entry || !entry.scene) return null;
+
+          const root = new THREE.Group();
+          const cloneFn = THREE.SkeletonUtils && typeof THREE.SkeletonUtils.clone === 'function'
+            ? THREE.SkeletonUtils.clone
+            : (obj) => obj.clone();
+
+          const modelRoot = cloneFn(entry.scene);
+          const boneMap = {};
+          const morphMeshes = [];
+          modelRoot.traverse((obj) => {
+            if (obj.isBone && obj.name) boneMap[obj.name] = obj;
+            if (obj.isMesh) {
+              obj.castShadow = true;
+              obj.receiveShadow = true;
+              if (obj.morphTargetDictionary && obj.morphTargetInfluences) {
+                morphMeshes.push(obj);
+              }
+            }
+          });
+          root.add(modelRoot);
+
+          const mixer = typeof THREE.AnimationMixer === 'function' ? new THREE.AnimationMixer(modelRoot) : null;
+          const actions = {};
+          if (mixer) {
+            for (const clipName of Object.keys(entry.clips)) {
+              actions[clipName] = mixer.clipAction(entry.clips[clipName]);
+            }
+          }
+
+          let lod1Group = null;
+          const lodEntry = cfg.lod1Path ? this.templates.get(cfg.lod1Path) : null;
+          if (lodEntry && lodEntry.scene) {
+            lod1Group = cloneFn(lodEntry.scene);
+            lod1Group.visible = false;
+            root.add(lod1Group);
+          }
+
+          return {
+            root,
+            modelRoot,
+            lod1Group,
+            isGlb: true,
+            boneMap,
+            morphMeshes,
+            mixer,
+            actions,
+            activeActionName: ''
+          };
+        }
+      };
+
+      function applyGlbGrowthMorph(dino, growth) {
+        const manifest = window.TKC_SPECIES_MANIFEST;
+        if (!manifest || !dino || !dino.rig || !dino.rig.isGlb) return;
+        const cfg = manifest.SPECIES_CONFIG[dino.species];
+        if (!cfg) return;
+
+        const g = manifest.survivalGrowthToScalar(growth);
+        const rootS = manifest.sampleGrowthCurve(cfg.rootScale, g);
+        dino.rig.root.scale.setScalar(rootS);
+
+        const boneScales = manifest.evaluateBoneScales(dino.species, g);
+        for (const bName of Object.keys(boneScales)) {
+          const bone = dino.rig.boneMap[bName];
+          const sc = boneScales[bName];
+          if (bone && Array.isArray(sc)) {
+            bone.scale.set(sc[0], sc[1], sc[2]);
+          }
+        }
+
+        const morphWeights = manifest.evaluateMorphWeights(dino.species, g, Boolean(dino.primeUnlocked));
+        for (let i = 0; i < dino.rig.morphMeshes.length; i += 1) {
+          const mesh = dino.rig.morphMeshes[i];
+          const dict = mesh.morphTargetDictionary;
+          const inf = mesh.morphTargetInfluences;
+          if (!dict || !inf) continue;
+          for (const mName of Object.keys(morphWeights)) {
+            if (typeof dict[mName] === 'number') {
+              inf[dict[mName]] = morphWeights[mName];
+            }
+          }
+        }
+      }
+
+      function resolveGlbClipName(dino) {
+        if (!dino.alive) return 'Death';
+        if (dino.action === 'bite') return 'Bite_Attack';
+        if (dino.action === 'special' || dino.action === 'pounce_latch') return 'Secondary_Attack';
+        if (dino.action === 'eat') return 'Eat';
+        if (dino.action === 'drink') return 'Drink';
+        if (dino.resting || dino.sleeping) return 'Rest_Sleep';
+        if (dino.callTimer > 0) {
+          if (dino.action === 'call2') return 'Call_Friendly';
+          if (dino.action === 'call3') return 'Call_Threat';
+          if (dino.action === 'call4') return 'Call_Help';
+          return 'Call_Broadcast';
+        }
+        if (dino.gait === 'swim') return 'Swim';
+        if (dino.gait === 'sprint') return 'Sprint';
+        if (dino.gait === 'trot') return 'Trot';
+        if (dino.gait === 'walk' || dino.gait === 'crouch' || dino.gait === 'limp') return 'Walk';
+        return 'Idle';
+      }
+
       // ---------- DINOSAUR ENTITY CLASS ----------
       class Dinosaur {
         constructor({ id, name, species, skin, growth = 0.08, isPlayer = false, isRemote = false, isDummy = false, startX = 0, startZ = 0, traits = [] }) {
@@ -2221,7 +2408,7 @@
           this.aiTimer = 1 + Math.random() * 4;
           this.aiTargetId = null;
 
-          this.rig = createDinoRig(this.species, this.skin);
+          this.rig = DinoAssetLoader.instantiate(this.species) || createDinoRig(this.species, this.skin);
           this.rig.root.position.copy(this.pos);
           this.rig.root.rotation.y = this.heading;
           scene.add(this.rig.root);
@@ -2234,7 +2421,7 @@
           this.latchedTo = null;
           this.species = newSpecies;
           this.skin = newSkin;
-          this.rig = createDinoRig(this.species, this.skin);
+          this.rig = DinoAssetLoader.instantiate(this.species) || createDinoRig(this.species, this.skin);
           this.rig.root.position.copy(this.pos);
           this.rig.root.rotation.y = this.heading;
           scene.add(this.rig.root);
@@ -2246,7 +2433,8 @@
             const oldMax = this.stats ? this.stats.maxHp : 100;
             this.stats = getDinoStats(this.species, this.growth, this.traits);
             if (oldMax > 0) this.hp = Math.min(this.stats.maxHp, (this.hp / oldMax) * this.stats.maxHp);
-            applyGrowthMorph(this, this.growth);
+            if (this.rig && this.rig.isGlb) applyGlbGrowthMorph(this, this.growth);
+            else applyGrowthMorph(this, this.growth);
             this.lastAppliedMorphGrowth = this.growth;
           }
         }
@@ -2781,6 +2969,47 @@
 
         updateRigAnim(dt) {
           const rig = this.rig;
+          if (rig && rig.isGlb && rig.mixer) {
+            const manifest = window.TKC_SPECIES_MANIFEST;
+            const clipName = resolveGlbClipName(this);
+            const nextAction = rig.actions[clipName] || rig.actions.Idle || Object.values(rig.actions)[0];
+            if (nextAction) {
+              const clipMeta = manifest && manifest.STANDARD_ANIMATION_CLIPS[clipName];
+              const gScalar = manifest ? manifest.survivalGrowthToScalar(this.growth) : this.growth;
+              const speedScale = manifest
+                ? manifest.computeClipTimeScale(this.species, clipName, gScalar, this.speed)
+                : 1.0;
+              nextAction.timeScale = speedScale;
+              if (rig.activeActionName !== clipName) {
+                const prevAction = rig.actions[rig.activeActionName];
+                const fadeSec = clipMeta ? clipMeta.crossfade : 0.2;
+                if (clipMeta && clipMeta.loop === 'once_clamp') {
+                  nextAction.setLoop(THREE.LoopOnce, 1);
+                  nextAction.clampWhenFinished = true;
+                } else if (clipMeta && clipMeta.loop === 'once') {
+                  nextAction.setLoop(THREE.LoopOnce, 1);
+                  nextAction.clampWhenFinished = false;
+                } else {
+                  nextAction.setLoop(THREE.LoopRepeat, Infinity);
+                }
+                nextAction.reset().play();
+                if (prevAction && prevAction !== nextAction) {
+                  prevAction.crossFadeTo(nextAction, fadeSec, false);
+                }
+                rig.activeActionName = clipName;
+              }
+            }
+            if (rig.lod1Group && rig.modelRoot && typeof camera !== 'undefined' && camera) {
+              const spCfg = manifest && manifest.SPECIES_CONFIG[this.species];
+              const lodDist = (spCfg && spCfg.lod1SwitchDist) || 85;
+              const useLod1 = camera.position.distanceTo(this.pos) >= lodDist;
+              rig.lod1Group.visible = useLod1;
+              rig.modelRoot.visible = !useLod1;
+            }
+            rig.mixer.update(dt);
+            return;
+          }
+
           const spdRatio = Math.min(1.4, this.speed / Math.max(1, this.stats.trotSpeed));
           const ph = this.animPhase;
           const isQuad = this.species === 'triceratops';
@@ -5308,6 +5537,7 @@
         scene.add(sunLight);
 
         buildWorld(config.biomeSeed);
+        DinoAssetLoader.init();
         clock = new THREE.Clock();
 
         const onResize = () => {

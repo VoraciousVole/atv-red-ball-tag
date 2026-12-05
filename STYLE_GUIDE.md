@@ -404,3 +404,110 @@ Execute this refactoring in sequential phases against `/home/antigravity/Voracio
   *(Expect `0` matches except explicitly documented geometric comments if any.)*
 - [ ] Run `npm test` and confirm **7/7** checks pass cleanly (valid JS syntax, all static DOM IDs matched, multiplayer & `/healthz` checks intact).
 - [ ] Run live browser & screenshot QA at `1280×800` desktop and `375×667` mobile: verify zero console/page errors, `border-radius <= 2px` across computed styles, left-rail lobby framing over foggy *T. rex* diorama, diegetic HUD vessels, `>= 48px` `0.45`-opacity touch controls, smooth shaded dino tails, and Night Vision `[N]` grain atmosphere.
+
+---
+
+## Section 5: Dinosaur Asset Pipeline, Rigging & Growth Architecture
+
+Because **Thy Kingdom Come** generates Hell Creek terrain, river channels, dawn redwoods, ferns, and weather entirely in procedural code (`buildWorld()`), RAM, network payload, and GPU skinning budgets belong almost exclusively to playable dinosaur models. Moving from pure procedural dinosaur primitives to **streamlined, Meshopt-compressed `.glb` rigs** must strictly honor mobile memory limits and *The Isle (Evrima)* artistic cohesion.
+
+### 5.1 Asset Sourcing, Licensing & Gritty Material Standards (*The Isle* Realism)
+
+1. **Production Format Rule:** Ship **Binary glTF 2.0 (`.glb`) ONLY** inside `assets/models/*.glb`. Never ship `.fbx`, unbundled `.gltf` + `.bin`, or raw `.blend` files to production browsers. Stage source downloads inside gitignored `assets/raw/` and intermediate Blender outputs inside gitignored `assets/build/`.
+2. **Permissive Open-Source Licensing Only:**
+   - Every third-party model must carry **`CC0 1.0`** (Public Domain) or **`CC-BY 4.0`** (Commercial Attribution) licensing, documented with source URL, author, and license status in [`assets/models/ATTRIBUTION.md`](assets/models/ATTRIBUTION.md).
+   - **Strictly Forbidden:** `CC-BY-NC` (Non-Commercial), `CC-BY-ND` (No Derivatives—prevents decimation/rigging edits), Sketchfab Editorial/Standard non-commercial locks, or ripped assets from commercial titles (*The Isle*, *Jurassic World Evolution*, *Path of Titans*).
+3. **Gritty Material & Texture Normalization:**
+   - Strip glossy clearcoat, high specular intensities, and oversaturated "plastic toy" colors during Blender normalization (`scripts/optimize_dino.py`).
+   - Clamp `Principled BSDF` roughness into **`0.75–0.92`** (`0.84` default for osteoderms, dry hide, and fibrous plumage; localized `0.32` roughness mask permitted strictly on wet corneas/teeth/claws) with **`Metallic = 0.0`**.
+   - Grade diffuse albedo into desaturated Maastrichtian earth tones: muddy umber (`#3E3227`), olive drab (`#363E29`), weathered slate (`#3E484B`), pale bone (`#8E8B74`), and dried-blood accents (`#9E2A2B`).
+   - Use **crisp tangent-space normal maps (`1024×1024` max for adults; `512×512` max for juveniles/small species; `256×256` for LOD1)** so directional sun rays and swamp mist carve scale ridges without wasting polygon count.
+
+---
+
+### 5.2 Strict Mobile Memory, Polygon, Bone & Draw-Call Budgets
+
+Every `.glb` built for `assets/models/` must pass both the Blender budget reducer (`scripts/optimize_dino.py`) and the binary `.glb` inspector (`scripts/compress_dino.js --inspect-only`):
+
+| Tier / Target Role | Max Triangle Budget | Deform Bone Cap | Single Mesh & Draw Calls | Max Texture Atlas Size | Compressed `.glb` Budget |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Adult Apex / Megaherbivore** (*T. rex*, *Triceratops*) | **4,500 – 6,500 tris** (`6,500` hard cap) | **≤ 45 bones** (target `35–45`) | **1 Mesh / 1 Material** (`1 draw call`) | **1024 × 1024** | **≤ 1.8 MB** |
+| **Juvenile / Small Theropod** (*Dakotaraptor*, Hatchling base) | **2,500 – 3,500 tris** (`3,500` hard cap) | **≤ 35 bones** (target `28–35`) | **1 Mesh / 1 Material** (`1 draw call`) | **512 × 512** | **≤ 950 KB** |
+| **Distant Fog Silhouette (`LOD1`)** (Switched `>= 85m` in `FogExp2`) | **< 1,500 tris** (`1,499` hard cap) | Same shared `<45` skeleton | **1 Mesh / 1 Material** (`1 draw call`) | **256 × 256** | **≤ 300 KB** |
+
+#### Mandatory Pipeline Rules
+1. **Single SkinnedMesh + Single Material Atlas (`1 Draw Call`):** Join eyes, teeth, keratin beaks, horns, osteoderms, feathers, and skin into one unified `SkinnedMesh` sharing one UV atlas material.
+2. **Why `EXT_meshopt_compression` + WebP/KTX2 Replaces Draco:**
+   - **Never use Draco (`KHR_draco_mesh_compression`)** on animated rigged dinosaurs: Draco ignores animation tracks and morph targets and causes `150–400ms` WASM decoding stalls per creature on mobile CPUs.
+   - Use **Meshopt (`EXT_meshopt_compression`)** via `@gltf-transform/cli` (`meshopt --level medium`) or `gltfpack` (`-cc -tc -kn -km`) paired with **WebP** (or GPU-native **KTX2 / BasisU**) textures. Meshopt compresses vertex buffers, bone indices, morph deltas, *and* quantized `24 fps` animation channels cleanly while decoding in `< 5 ms` via lightweight WASM/JS (`MeshoptDecoder`).
+   - When running `gltfpack`, **always pass `-kn -km`** (`keep nodes` / `keep materials`) so named deform bones (`Head`, `Jaw`, `Snout`, `Tail_01..03`) and shape keys survive for real-time growth scaling!
+
+---
+
+### 5.3 Continuous Growth Architecture (`0.0` Hatchling → `1.0` Adult)
+
+Do **not** author or download four separate `.glb` files per species. Each species loads **one base `.glb`** (two at most only when juvenile anatomy diverges drastically, e.g., slender cursorial *T. rex* morph transitioning at `0.55` to heavy bone-crusher adult), cloned per dinosaur instance with `THREE.SkeletonUtils.clone()`.
+
+Continuous survival growth maps our engine range (`0.08`–`1.00` growth, extending to `1.20` Prime) to a normalized growth scalar **`g`** (`0.0` Hatchling → `0.25` Juvenile → `0.60` Sub-Adult → `1.0` Adult, plus optional `1.2` Prime bull bulk) configured declaratively in [`src/config/speciesConfig.js`](src/config/speciesConfig.js):
+
+1. **Root Transform + Proportional Armature Bone-Scale Overrides:**
+   - Juvenile dinosaurs carry neotenic ratios: **oversized `Head` and `Eye_L`/`Eye_R`**, shorter `Snout` and `Tail`, and proportionally longer `Shin_L`/`Shin_R` legs (`T. rex` cursorial stage).
+   - Every frame or growth step (`>= 1%` change), lerp piece-wise bone-scale curves from `speciesConfig.js` onto the cloned `THREE.Bone` instances (compensating child bones when a parent bone scales non-uniformly so jaws don't warp).
+2. **Morph Targets (Shape Keys) for Osteology & Bulk:**
+   - Embed lightweight delta morph targets on the unified mesh and drive `mesh.morphTargetInfluences[idx]` across stage thresholds:
+     - `0.25` (Juvenile): subtle limb feathering / calf horn buds (`Morph_CrestHorns` starts ramping).
+     - `0.60` (Sub-Adult): skull deepens (`Morph_SnoutDeep`), torso widens (`Morph_MuscleBulk`), *Triceratops* brow horns sweep forward.
+     - `1.00` (Adult) → `1.20` (Prime): full osteoderms/frill epoccipitals (`Morph_Osteoderms`) and Prime vascular/battle scarring (`Morph_PrimeScars`, strictly `0.0` until `primeUnlocked && growth > 1.0`).
+3. **Inverse Weight `timeScale` Playback Scaling:**
+   - Scale `THREE.AnimationAction.timeScale` inversely with growth scalar `g`: tiny hatchlings (`g = 0.0`) run quick, twitchy stride cycles (`1.38×–1.50×`), while massive full-grown adults (`g = 1.0–1.2`) plant heavy, deliberate steps (`0.68×–0.85×`) synced with footstep camera-shake thresholds (`maybeTriggerFootstepShake()`).
+
+---
+
+### 5.4 Standardized Animation Clips & Naming (`24 fps`, `0.001` Tolerance)
+
+`scripts/optimize_dino.py` remaps third-party clip names onto this exact **16-clip contract**, decimates redundant keyframes below `0.001` tolerance, and bakes NLA tracks at **`24 fps`** so multiplayer state snapshots (`gait` and `action` from `server.js`) drive every species identically:
+
+| Canonical Clip Name | Multiplayer Trigger (`gait` / `action`) | Loop Mode | Crossfade | Weight / Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| `Idle` | `gait: 'idle'` / resting crouch blend | `LoopRepeat` | `0.28s` | Slow breathing chest/tail sway |
+| `Walk` | `gait: 'walk'` / `'crouch'` / `'limp'` | `LoopRepeat` | `0.22s` | Stalk uses lowered Spine/Head additive offset |
+| `Trot` | `gait: 'trot'` | `LoopRepeat` | `0.18s` | Energy-efficient travel cadence |
+| `Sprint` | `gait: 'sprint'` | `LoopRepeat` | `0.14s` | Maximum stride extension, triggers dust/ripples |
+| `Swim` | `gait: 'swim'` | `LoopRepeat` | `0.25s` | Lateral tail undulation + paddling limbs |
+| `Bite_Attack` | `action: 'bite'` | `LoopOnce` | `0.08s` | Snap/Slash/Horn-Thrust upper-body strike |
+| `Secondary_Attack` | `action: 'special'` / `'pounce_latch'` | `LoopOnce` | `0.10s` | Crush bite, Raptor Pounce-Latch, or Trike Gore |
+| `Eat` | `action: 'eat'` | `LoopRepeat` | `0.20s` | Tearing flesh / grazing ferns head-dip |
+| `Drink` | `action: 'drink'` | `LoopRepeat` | `0.22s` | Low riverbank lap cycle |
+| `Rest_Sleep` | `action: 'rest'` / `'sleep'` | `LoopRepeat` | `0.40s` | Tucked curl posture for clotting & health regen |
+| `Call_Broadcast` | `action: 'call1'` | `LoopOnce` | `0.15s` | Full neck extension / `tx_bellow` stance |
+| `Call_Friendly` | `action: 'call2'` | `LoopOnce` | `0.15s` | Soft herd/pack greeting bob |
+| `Call_Threat` | `action: 'call3'` | `LoopOnce` | `0.12s` | Crest flare / frill display intimidation |
+| `Call_Help` | `action: 'call4'` | `LoopOnce` | `0.15s` | Juvenile/distress alert cry |
+| `Hurt` | Hit-react delta / flinch | `LoopOnce` | `0.06s` | Additive recoil when taking heavy trauma |
+| `Death` | `!alive` | `LoopOnce` (clamp) | `0.20s` | Collapses into carcass rest orientation |
+
+---
+
+### 5.5 Headless Optimization, Compression & Loader Wiring
+
+1. **Blender Pass (`scripts/optimize_dino.py`):**
+   ```bash
+   blender --background --python scripts/optimize_dino.py -- \
+     --input assets/raw/trex_raw.fbx \
+     --output assets/build/trex_optimized.glb \
+     --tier adult \
+     --max-bones 45 \
+     --generate-lod1
+   ```
+2. **Meshopt + WebP/KTX2 Node Pass (`scripts/compress_dino.js`):**
+   ```bash
+   npm run assets:compress -- \
+     --input assets/build/trex_optimized.glb \
+     --output assets/models/trex.glb \
+     --tier adult \
+     --texture-format webp
+   ```
+   *(Run `npm run assets:inspect -- --input assets/models/trex.glb --tier adult` to verify triangle count, single mesh/material draw call, `<= 45` bones, canonical clips, and `EXT_meshopt_compression`.)*
+3. **Browser Runtime Wiring (`public/index.html` + `src/config/speciesConfig.js`):**
+   - Load `GLTFLoader`, `SkeletonUtils`, and `meshopt_decoder.js` alongside Three.js `r128`, then bind `gltfLoader.setMeshoptDecoder(window.MeshoptDecoder)` once `MeshoptDecoder.ready` resolves.
+   - Keep `createDinoRig()` active as an instant zero-network fallback for any species whose `.glb` has not yet been placed in `assets/models/`.
