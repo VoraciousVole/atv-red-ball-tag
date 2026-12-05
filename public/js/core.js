@@ -1437,7 +1437,12 @@ function getTrailFactor(x, z) {
 }
 
 function clearWorldGroup() {
-  if (worldGroup) scene.remove(worldGroup);
+  if (worldGroup) {
+    worldGroup.traverse((obj) => {
+      if (obj.geometry && typeof obj.geometry.dispose === 'function') obj.geometry.dispose();
+    });
+    scene.remove(worldGroup);
+  }
   worldGroup = new THREE.Group();
   scene.add(worldGroup);
   obstacles.length = 0; boxObstacles.length = 0; ramps.length = 0; bridges.length = 0; cabinSmokePuffs = [];
@@ -1725,10 +1730,11 @@ function initScorchDecals() {
   scorchMesh = mesh;
 }
 
+const _scorchNorm = new THREE.Vector3();
 function spawnScorchDecal(x, z, radius) {
   if (!scorchMesh || scorchCapacity <= 0) return;
   const y = getTerrainHeight(x, z) + 0.07;
-  const normal = getTerrainNormal(x, z, new THREE.Vector3());
+  const normal = getTerrainNormal(x, z, _scorchNorm);
   const yaw = Math.random() * Math.PI * 2;
   const sc = Math.max(2.2, radius || 3.5);
   scorchDummy.position.set(x, y, z);

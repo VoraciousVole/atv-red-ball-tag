@@ -98,8 +98,11 @@ describe('ATV Red Ball Tag smoke tests', () => {
     assert.match(html, /<title>Thunder Tanks 3D — WDL Arena<\/title>/);
     assert.match(html, /"restUrl":"\/api\/atv-tag\/v1"/);
     assert.doesNotMatch(html, /stafstromhome\.com/);
-    for (const mapId of ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail', 'steel_mill']) {
+    for (const mapId of ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail', 'steel_mill', 'metro_city']) {
       assert.ok(html.includes(mapId), `expected map ${mapId} in HTML`);
+    }
+    for (const gMode of ['deathmatch', 'koth', 'ctf']) {
+      assert.ok(html.includes(gMode), `expected game mode ${gMode} in HTML`);
     }
 
     const cssRes = await fetch(`${baseUrl}/styles.css`);
@@ -112,6 +115,12 @@ describe('ATV Red Ball Tag smoke tests', () => {
       const jsRes = await fetch(`${baseUrl}${match[1]}`);
       assert.equal(jsRes.status, 200, `expected 200 for ${match[1]}`);
       assert.match(jsRes.headers.get('content-type') || '', /javascript/);
+    }
+
+    for (const audioUrl of ['/audio/announcer/match_start.mp3', '/audio/announcer_willie/match_start.mp3']) {
+      const aRes = await fetch(`${baseUrl}${audioUrl}`);
+      assert.equal(aRes.status, 200, `expected 200 for ${audioUrl}`);
+      assert.match(aRes.headers.get('content-type') || '', /audio\/mpeg/);
     }
 
     const traversalRes = await fetch(`${baseUrl}/%2e%2e/server.js`);

@@ -701,6 +701,8 @@ function initScene() {
 }
 
 const _camLookTarget = new THREE.Vector3();
+const _camDesiredPos = new THREE.Vector3();
+const _camDesiredLook = new THREE.Vector3();
 let _camLookInit = false;
 
 function updateCamera(dt) {
@@ -749,8 +751,8 @@ function updateCamera(dt) {
   const sinH = Math.sin(activeTarget.heading), cosH = Math.cos(activeTarget.heading);
   const dx = activeTarget.pos.x - sinC * camBack, dz = activeTarget.pos.z - cosC * camBack;
   const dy = Math.max(getTerrainHeight(dx, dz) + (isTopDown ? 14 : 2.5), activeTarget.pos.y + camHeight);
-  const desiredPos = new THREE.Vector3(dx, dy, dz);
-  const desiredLook = new THREE.Vector3(activeTarget.pos.x + sinH * lookAhead, activeTarget.pos.y + lookY, activeTarget.pos.z + cosH * lookAhead);
+  const desiredPos = _camDesiredPos.set(dx, dy, dz);
+  const desiredLook = _camDesiredLook.set(activeTarget.pos.x + sinH * lookAhead, activeTarget.pos.y + lookY, activeTarget.pos.z + cosH * lookAhead);
 
   camera.position.lerp(desiredPos, Math.min(1, dt * (isTopDown ? 6.5 : 8.5)));
   if (cameraShake > 0.005) {

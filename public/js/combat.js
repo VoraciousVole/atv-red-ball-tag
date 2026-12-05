@@ -2017,9 +2017,11 @@ function spawnArenaChokepoints() {
   // 2 Nitro Overcharge Boost Strips aligned along central arena lanes
   const boostCandidates = currentMapId === 'timber_creek'
     ? [{ x: -44, z: 0, yaw: Math.PI * 0.5 }, { x: 44, z: 0, yaw: -Math.PI * 0.5 }]
-    : (currentMapId === 'iron_rail'
-      ? [{ x: 0, z: -42, yaw: 0 }, { x: 0, z: 42, yaw: Math.PI }]
-      : [{ x: 0, z: -48, yaw: 0 }, { x: 0, z: 48, yaw: Math.PI }]);
+    : (currentMapId === 'metro_city'
+      ? [{ x: 0, z: -72, yaw: 0 }, { x: 0, z: 72, yaw: Math.PI }]
+      : (currentMapId === 'iron_rail'
+        ? [{ x: 0, z: -42, yaw: 0 }, { x: 0, z: 42, yaw: Math.PI }]
+        : [{ x: 0, z: -48, yaw: 0 }, { x: 0, z: 48, yaw: Math.PI }]));
 
   for (let i = 0; i < boostCandidates.length; i++) {
     const bc = boostCandidates[i];
@@ -2218,12 +2220,23 @@ function updateArenaEvents(dt) {
 
 // ---- Classic WDL Game Mode Objectives (King of the Hill & Capture the Flag) ----
 function _pickKothSpot() {
-  const candidates = [
-    { x: 0, z: 0 },
-    { x: 56, z: 0 }, { x: -56, z: 0 },
-    { x: 0, z: 56 }, { x: 0, z: -56 }
-  ];
-  const pick = candidates[Math.floor(Math.random() * candidates.length)];
+  const candidates = currentMapId === 'metro_city'
+    ? [
+        { x: 0, z: 0 },
+        { x: 72, z: 0 }, { x: -72, z: 0 },
+        { x: 0, z: 72 }, { x: 0, z: -72 }
+      ]
+    : [
+        { x: 0, z: 0 },
+        { x: 56, z: 0 }, { x: -56, z: 0 },
+        { x: 0, z: 56 }, { x: 0, z: -56 }
+      ];
+  const cur = (typeof modeState !== 'undefined' && modeState.koth) ? modeState.koth : null;
+  const filtered = (cur && cur.active)
+    ? candidates.filter((c) => Math.hypot(c.x - cur.x, c.z - cur.z) > 15)
+    : candidates;
+  const pool = filtered.length > 0 ? filtered : candidates;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
   const pt = findClearArenaSpot(pick.x, pick.z);
   return { x: pt.x, z: pt.z, y: getTerrainHeight(pt.x, pt.z) };
 }

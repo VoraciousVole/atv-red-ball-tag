@@ -321,6 +321,11 @@ function updateParticles(dt) {
   }
 }
 
+const _atvNorm = new THREE.Vector3();
+const _atvRv = new THREE.Vector3();
+const _atvFv = new THREE.Vector3();
+const _atvTmpPos = new THREE.Vector3();
+
 class ATV {
   constructor({ id, name, color, hexColor, isPlayer, isRemote, startX, startZ, tankClass, mods, team }) {
     this.id = id; this.name = name; this.color = color; this.hexColor = hexColor;
@@ -707,6 +712,27 @@ class ATV {
     let ad = Math.atan2(targetX - this.pos.x, targetZ - this.pos.z) + this.aiJitter - this.heading;
     while (ad > Math.PI) ad -= Math.PI * 2; while (ad < -Math.PI) ad += Math.PI * 2;
 
+    // Building / skyscraper corner-avoidance feeler so bots navigate city streets cleanly
+    if (boxObstacles.length > 0 && !parkingBay) {
+      const hitsBox = (px, pz) => {
+        for (let bi = 0; bi < boxObstacles.length; bi++) {
+          const bo = boxObstacles[bi];
+          if (Math.abs(px - bo.x) < bo.hw + 3.2 && Math.abs(pz - bo.z) < bo.hd + 3.2) return true;
+        }
+        return false;
+      };
+      const probeAng = this.heading + Math.max(-0.55, Math.min(0.55, ad));
+      const p1x = this.pos.x + Math.sin(probeAng) * 11, p1z = this.pos.z + Math.cos(probeAng) * 11;
+      if (hitsBox(p1x, p1z)) {
+        const lAng = this.heading + 0.95, rAng = this.heading - 0.95;
+        const lBlocked = hitsBox(this.pos.x + Math.sin(lAng) * 13, this.pos.z + Math.cos(lAng) * 13);
+        const rBlocked = hitsBox(this.pos.x + Math.sin(rAng) * 13, this.pos.z + Math.cos(rAng) * 13);
+        if (!lBlocked && rBlocked) ad = 1.05;
+        else if (!rBlocked && lBlocked) ad = -1.05;
+        else ad = (ad >= 0 ? 1.15 : -1.15);
+      }
+    }
+
     // Check firing line (Inferno flamethrower engages < 38m, cannons < 122m)
     const maxFireRange = (this.loadout && this.loadout.weapon && this.loadout.weapon.ignoreFrontArmor && this.weaponType === 'standard') ? 38 : 122;
     if (enemy && enemyDist < maxFireRange && enemy.spawnShieldTimer <= 0) {
@@ -752,9 +778,9 @@ class ATV {
   updateVisuals(dt) {
     const lo = this.loadout || { maxSpeed: 28, mass: 1.5, hover: false, scale: 1.0 };
     this.group.position.copy(this.pos); this.group.rotation.y = this.heading;
-    const n = getTerrainNormal(this.pos.x, this.pos.z, new THREE.Vector3());
-    const rv = new THREE.Vector3(Math.cos(this.heading), 0, -Math.sin(this.heading));
-    const fv = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
+    const n = getTerrainNormal(this.pos.x, this.pos.z, _atvNorm);
+    const rv = _atvRv.set(Math.cos(this.heading), 0, -Math.sin(this.heading));
+    const fv = _atvFv.set(Math.sin(this.heading), 0, Math.cos(this.heading));
     const spdNorm = this.speed / Math.max(18, lo.maxSpeed || 28);
     let tr, tp;
     if (this.tipped) {
@@ -923,7 +949,7 @@ class ATV {
           inW ? 0.95 : 0.72 * Math.min(1.3, sc)
         );
         if (tireTrackMesh && !inW && !isOnRamp(this.pos.x, this.pos.z)) {
-          const tn = getTerrainNormal(px, pz, new THREE.Vector3());
+          const tn = getTerrainNormal(px, pz, _atvNorm);
           const ty = getTerrainHeight(px, pz);
           if (Math.abs(ty - this.pos.y) < 1.2) {
             spawnTireTrack(px, ty, pz, this.heading, tn);
@@ -972,7 +998,7 @@ class ATV {
         const px = this.netTarget.x + (this.netTarget.vx || 0) * age;
         const pz = this.netTarget.z + (this.netTarget.vz || 0) * age;
         const py = Math.max(getTerrainHeight(px, pz), this.netTarget.y + (this.netTarget.vy || 0) * age * 0.4);
-        this.pos.lerp(new THREE.Vector3(px, py, pz), Math.min(1, dt * 14));
+        this.pos.lerp(_atvTmpPos.set(px, py, pz), Math.min(1, dt * 14));
         let dh = (this.netTarget.heading || 0) - this.heading;
         while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
         this.steerInput = Math.max(-1, Math.min(1, dh * 4));
@@ -1246,8 +1272,8 @@ class ATV {
       this.vel.x -= nx * 18; this.vel.z -= nz * 18; this.speed *= 0.65;
     }
 
-    const norm = getTerrainNormal(this.pos.x, this.pos.z, new THREE.Vector3());
-    const sideTilt = Math.abs(norm.dot(new THREE.Vector3(Math.cos(this.heading), 0, -Math.sin(this.heading))));
+    const norm = getTerrainNormal(this.pos.x, this.pos.z, _atvNorm);
+    const sideTilt = Math.abs(norm.dot(_atvRv.set(Math.cos(this.heading), 0, -Math.sin(this.heading))));
     const lateralLoad = (Math.abs(this.speed) / Math.max(1, maxSpeed)) * Math.abs(steer) * (effectiveDrift ? 1.18 : 0.78) + sideTilt * (Math.abs(this.speed) / 44) * 0.55;
     const crestRate = Math.max(0, this.prevSlopeRate - slopeRise);
     this.prevSlopeRate = slopeRise;
