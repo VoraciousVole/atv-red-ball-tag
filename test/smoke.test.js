@@ -90,6 +90,7 @@ describe('Thy Kingdom Come smoke tests', () => {
     assert.equal(data.ok, true);
     assert.equal(data.status, 'ok');
     assert.equal(data.game, 'Thy Kingdom Come');
+    assert.equal(data.version, '2.1.0');
     assert.equal(typeof data.rooms, 'number');
   });
 
@@ -100,7 +101,20 @@ describe('Thy Kingdom Come smoke tests', () => {
     const html = await res.text();
     assert.match(html, /<title>Thy Kingdom Come/);
     assert.match(html, /"restUrl":"\/api\/tkc\/v1"/);
-    for (const token of ['trex', 'dakotaraptor', 'triceratops', 'Hell Creek', 'dev-growth-slider', 'tkc_solo_saves_v1']) {
+    for (const token of [
+      'trex',
+      'dakotaraptor',
+      'triceratops',
+      'Hell Creek',
+      'dev-growth-slider',
+      'tkc_solo_saves_v1',
+      'id="guide-modal"',
+      'id="hud-pack-badge"',
+      'createSculptedTorsoGeo',
+      'mergeNonIndexedGeos',
+      'hasPackAura',
+      'syncTraitsForSpeciesChange'
+    ]) {
       assert.ok(html.includes(token), `expected ${token} in HTML`);
     }
   });

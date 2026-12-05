@@ -1,30 +1,40 @@
-# Thy Kingdom Come
+# Thy Kingdom Come (v2.1.0)
 
 Standalone 3D Hell Creek Dinosaur Survival multiplayer web game powered by Three.js and a zero-dependency Node.js room & WebRTC signaling server, with a Render Blueprint (`render.yaml`) and automated smoke tests.
 
 > **Branch Note:** The `main` branch hosts **Thy Kingdom Come** (live at **https://atv-red-ball-tag.onrender.com**). The `graphics-lab` branch preserves the tank game and must remain untouched.
 
+## What's New in v2.1.0
+
+- **Sculpted Organic Dinosaur Anatomy & 256×256 Procedural Paleo Skins**: Rebuilt 3D dinosaur bodies with sculpted organic torsos, necks, tails, and skulls (`createSculptedTorsoGeo` / `mergeNonIndexedGeos`) wrapped in crisp **256×256 procedural paleo skin textures**.
+- **Multi-Tiered Dawn Redwood & Bald Cypress Forest**: Explore towering multi-tiered **Dawn Redwood** and **Bald Cypress** canopies, **7-frond ferns** for ambush and foraging cover, and **flapping sky pterosaurs** circling overhead.
+- **Pack / Herd Proximity Aura & 3-Nutrient Bars**: Grouping up near same-species allies activates the **Pack / Herd Proximity Aura** badge on your HUD, alongside clear **3-Nutrient Diet bars** to track your **Thriving Diet (+35% growth speed)** bonus.
+- **Smarter Dinosaur AI Behaviors**: Enhanced AI hunting, fleeing, scavenging, and pack/herd coordination across Hell Creek bots, plus seamless trait syncing when switching species.
+- **In-Game Hell Creek Paleo Field Guide (`[G]`)**: Press **`G`** (or click **Guide**) anytime to open the built-in **Hell Creek Paleo Field Guide** covering species stats, growth stages, status effects, nutrients, and survival controls.
+
 ## Setting: Hell Creek Formation (~66 Ma)
 
 Explore a seamless Late Cretaceous floodplain ecosystem featuring:
-- **4 Interconnected Biomes**: **Hell Creek River** (with a central oxbow sandbar island), **Sandbar Beach**, **Redwood & Cypress Forest** (with ambush fern cover), and **Fern Prairie Floodplain**, ringed by sandstone bluffs.
-- **Living Ecosystem**: Day/night sky and starfield cycle, dynamic weather (**Clear**, **River Mist**, **Rain** that dampens sound and scent ranges), fleeing land critters, swimming river fish & turtles, dragonflies/fireflies, and sky pterosaurs that circle overhead above carcasses.
+- **4 Interconnected Biomes**: **Hell Creek River** (with a central oxbow sandbar island), **Sandbar Beach**, **Multi-Tiered Dawn Redwood & Bald Cypress Forest** (with 7-frond ambush fern cover), and **Fern Prairie Floodplain**, ringed by sandstone bluffs.
+- **Living Ecosystem**: Day/night sky and starfield cycle, dynamic weather (**Clear**, **River Mist**, **Rain** that dampens sound and scent ranges), fleeing land critters, swimming river fish & turtles, dragonflies/fireflies, and **flapping sky pterosaurs** that circle overhead above carcasses.
 
 ## Playable Dinosaurs, Growth & Paleo Skins
 
-Grow smoothly from an **8% Hatchling/Juvenile** through **35% Adolescent** and **75% Adult** up to **100%–120% Prime** (unlocked by maintaining a **65%+ 3-Nutrient Diet average** or completing **1+ Life Goal**), with real-time allometric bone morphing, Prime scars/accents, and shifting stats:
+Grow smoothly from an **8% Hatchling/Juvenile** through **35% Adolescent** and **75% Adult** up to **100%–120% Prime** (unlocked by maintaining a **65%+ 3-Nutrient Diet average** or completing **1+ Life Goal**), with sculpted organic anatomy, real-time allometric bone morphing, Prime scars/accents, and shifting stats:
 
 - ***Tyrannosaurus rex*** (Carnivore): Starts as a leggy, protofeathered cursorial juvenile (*"Nanotyrannus"* morph) and shifts into a massive bone-crushing apex adult with high fracture chance and **Crush** special bite.
 - ***Dakotaraptor steini*** (Carnivore / Bleed): Feathered sprinter with sickle claws, tail/wing display fans, **Flank Pounce-Latch** onto larger dinosaurs (`[Space]` to hop off), and heavy arterial bleeding.
 - ***Triceratops horridus*** (Herbivore): Fast herd calf whose upturned stubby brow horns grow into long forward-swept adult lances and vascular Prime frill display, equipped with **Frontal Frill Guard** (`[C]`) and **Gore Charge** knockback.
 
-Choose from **5 Paleo Skins** for any species:
+Choose from **5 High-Detail 256×256 Procedural Paleo Skins** for any species:
 - **Floodplain Camo**, **Cypress Tiger**, **Badlands Ochre**, **Creekbed Slate**, and **Melanistic Shadow**.
 
 ## Survival Mechanics & Features
 
-- **Traits, Life Goals & Toggleable Stage Cinematics**: Pick permanent adaptations at Spawn, Adolescent (35%), Adult (75%), and Prime (100%) via `[T]` or the milestone prompt. Each trait modifies abilities and sets a species-specific Life Goal. Ontogenetic Stage Cinematics can be toggled **ON/OFF** from the main menu.
-- **3-Nutrient Diet**: Balance **Critters / Meat / Organs** (carnivores) or **Ferns / Cycads / Tubers** (herbivores) to trigger **Thriving Diet (+35% growth speed)**.
+- **In-Game Hell Creek Paleo Field Guide (`[G]`)**: Interactive reference modal explaining the Hell Creek species roster, ontogenetic stages, Pack/Herd Aura, nutrients, bleed/fracture recovery, and controls.
+- **Pack / Herd Proximity Aura & Smarter Dinosaur AI**: Staying near friendly packmates or herd members activates the **Pack / Herd Aura** HUD badge, while upgraded Hell Creek AI dinosaurs dynamically hunt, herd, scavenge, and react to threats.
+- **Traits, Life Goals & Toggleable Stage Cinematics**: Pick permanent adaptations at Spawn, Adolescent (35%), Adult (75%), and Prime (100%) via `[T]` or the milestone prompt (automatically synced when switching species). Each trait modifies abilities and sets a species-specific Life Goal. Ontogenetic Stage Cinematics can be toggled **ON/OFF** from the main menu.
+- **3-Nutrient Diet Bars**: Track **Critters / Meat / Organs** (carnivores) or **Ferns / Cycads / Tubers** (herbivores) with live nutrient bars to maintain **Thriving Diet (+35% growth speed)**.
 - **Species-Specific Sniff (`[Q]`) & Directional Sound Compass**:
   - **Sniff** emits a scent pulse and renders world markers + compass icons: carnivores track **carcasses, blood trails, critters, and nearby live prey**; herbivores locate **ferns, cycads, tubers, river water, and nearby predator musk**.
   - **Directional Sound Compass & Stereo Web Audio** surface directional ripples and distance-attenuated audio for footsteps, combat impacts, and **1–4 vocal calls** (Broadcast Roar, Friendly/Herd Call, Threat Call, Distress Cry).
@@ -50,7 +60,7 @@ Choose from **5 Paleo Skins** for any species:
 - **Crouch / Stalk / Frill Guard**: `C`
 - **Eat / Graze / Drink**: `E`
 - **Sniff**: `Q` · **Night Sense**: `N` · **Rest / Sleep**: tap / hold `H`
-- **Traits**: `T` · **Calls**: `1–4` · **Dev Mode**: `` ` `` (Backquote)
+- **Traits**: `T` · **Paleo Field Guide**: `G` · **Calls**: `1–4` · **Dev Mode**: `` ` `` (Backquote)
 
 ## Local Development
 
@@ -69,8 +79,8 @@ npm test
 The smoke suite (`test/smoke.test.js`) starts the server on an ephemeral port and verifies:
 - Valid JavaScript syntax in `server.js` and every inline `<script>` block in `public/index.html`
 - Valid static DOM element IDs referenced in `public/index.html`
-- `GET /healthz` health check response (`game: "Thy Kingdom Come"`)
-- `GET /` serves the **Thy Kingdom Come** client configured for `/api/tkc/v1` with the Hell Creek roster, Dev Mode, and Solo saves
+- `GET /healthz` health check response (`game: "Thy Kingdom Come"`, `version: "2.1.0"`)
+- `GET /` serves the **Thy Kingdom Come** client configured for `/api/tkc/v1` with the Hell Creek roster, sculpted anatomy builders, Pack/Herd Aura HUD, Field Guide modal, AI/trait-sync helpers, Dev Mode, and Solo saves
 - Full multiplayer lifecycle (`create`, `join`, WebRTC `rtcOut`/`rtcIn` signaling, `start`, **Late-Join** into an active room, `sync` state & `eventsOut`/`claimsIn` combat/call relay, and **host migration** on `leave`)
 
 ## Deploy to Render

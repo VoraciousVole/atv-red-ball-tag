@@ -1,6 +1,6 @@
 {
   "name": "atv-red-ball-tag",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Thy Kingdom Come — 3D Hell Creek Dinosaur Survival multiplayer web game",
   "main": "server.js",
   "engines": {
