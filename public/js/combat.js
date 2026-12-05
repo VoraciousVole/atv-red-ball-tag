@@ -82,6 +82,7 @@ function clearCombatEntities() {
   matchEndDelayTimer = 0;
   finalSlowMoTimer = 0;
   hitStopTimer = 0;
+  hitStopCooldown = 0;
   cameraFovKick = 0;
   // Reset any destructible walls back to intact for the new match
   for (let i = 0; i < destructibles.length; i++) {
@@ -412,10 +413,11 @@ function updateDirectionalThreatUI(dt) {
   }
 }
 
-// ---- Kill Feed UI ----
+// ---- Kill Feed UI (Compact Boxless Corner Event List) ----
 function pushKillFeed(text, color) {
+  const maxItems = (typeof window !== 'undefined' && window.innerWidth < 768) ? 3 : 4;
   killFeed.unshift({ text, color: color || '#f8fafc', ts: performance.now() });
-  if (killFeed.length > 4) killFeed.length = 4;
+  if (killFeed.length > maxItems) killFeed.length = maxItems;
   renderKillFeed();
 }
 
@@ -423,14 +425,15 @@ function renderKillFeed() {
   const el = document.getElementById('kill-feed');
   if (!el) return;
   const now = performance.now();
-  const active = killFeed.filter((k) => now - k.ts < 5200);
+  const active = killFeed.filter((k) => now - k.ts < 4000);
   if (active.length !== killFeed.length) {
     killFeed.length = 0;
     active.forEach((k) => killFeed.push(k));
   }
   el.innerHTML = active.map((k) => `
-    <div class="glass-panel rounded-lg px-2.5 py-1 text-[11px] font-arcade font-bold uppercase tracking-wide border-l-4" style="border-left-color:${k.color};">
-      ${k.text}
+    <div class="wdl-event-line flex items-center gap-1.5 text-[10px] sm:text-[11px] font-arcade font-bold uppercase tracking-wide text-slate-100">
+      <span class="inline-block w-1.5 h-1.5 rounded-full shrink-0" style="background:${k.color};"></span>
+      <span class="truncate">${k.text}</span>
     </div>`).join('');
 }
 
@@ -1125,13 +1128,13 @@ function getDirectHitZone(target, hitX, hitZ) {
   return 'side';
 }
 
-function showHitIndicator(label, cssClass) {
+function showHitIndicator(label, colorClass) {
   const el = document.getElementById('hit-indicator');
   if (!el) return;
   el.textContent = label;
-  el.className = `font-arcade text-xs font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-lg border shadow-lg ${cssClass}`;
+  el.className = `wdl-event-line font-arcade text-[10px] sm:text-xs font-bold uppercase tracking-wider ${colorClass}`;
   el.classList.remove('hidden');
-  hitIndicatorTimer = 0.85;
+  hitIndicatorTimer = 0.72;
 }
 
 function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce, hitZone, ignoreFrontArmor, isRam) {
@@ -1181,19 +1184,19 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
   const impDist = ((attacker && attacker.isPlayer) || target.isPlayer) ? 0 : (playerATV ? target.pos.distanceTo(playerATV.pos) : 999);
   if (attacker && attacker.isPlayer && attacker !== target) {
     sound.playImpact({ isFatal, hitZone, isFlame: !!ignoreFrontArmor, dist: 0 });
-    if (hitZone === 'rear' || isFatal) triggerHitStop(isFatal ? 0.045 : 0.030);
-    if (ignoreFrontArmor && hitZone === 'front') showHitIndicator(`ARMOR MELT -${dmg}`, 'bg-orange-500/40 border-orange-300 text-orange-100');
-    else if (hitZone === 'rear') showHitIndicator(`REAR CRIT! -${dmg}`, 'bg-amber-500/35 border-amber-300 text-amber-100');
-    else if (hitZone === 'front') showHitIndicator(`FRONT ARMOR -${dmg}`, 'bg-sky-500/30 border-sky-300 text-sky-100');
-    else if (hitZone === 'side') showHitIndicator(`DIRECT HIT -${dmg}`, 'bg-white/20 border-white/50 text-white');
+    if (hitZone === 'rear' || isFatal) triggerHitStop(isFatal ? 0.045 : 0.028);
+    if (ignoreFrontArmor && hitZone === 'front') showHitIndicator(`ARMOR MELT -${dmg}`, 'text-orange-300');
+    else if (hitZone === 'rear') showHitIndicator(`REAR CRIT! -${dmg}`, 'text-amber-300');
+    else if (hitZone === 'front') showHitIndicator(`FRONT ARMOR -${dmg}`, 'text-sky-300');
+    else if (hitZone === 'side') showHitIndicator(`HIT -${dmg}`, 'text-white');
   } else if (target.isPlayer) {
     sound.playImpact({ isFatal, hitZone, isFlame: !!ignoreFrontArmor, dist: 0 });
     if (attacker && attacker !== target) triggerDirectionalThreat(attacker.pos);
-    if (hitZone === 'rear' || isFatal) triggerHitStop(isFatal ? 0.045 : 0.030);
+    if (hitZone === 'rear' || isFatal) triggerHitStop(isFatal ? 0.045 : 0.028);
     if (typeof addCameraShake === 'function') addCameraShake(hitZone === 'rear' ? 0.78 : (hitZone === 'front' ? 0.28 : 0.48));
     flashDamageVignette(hitZone);
-    if (hitZone === 'rear') showHitIndicator(`REAR HIT! -${dmg}`, 'bg-red-600/50 border-red-300 text-red-100');
-    else if (hitZone === 'front' && !ignoreFrontArmor) showHitIndicator(`ARMOR BLOCK -${dmg}`, 'bg-sky-500/30 border-sky-300 text-sky-100');
+    if (hitZone === 'rear') showHitIndicator(`REAR HIT! -${dmg}`, 'text-red-400');
+    else if (hitZone === 'front' && !ignoreFrontArmor) showHitIndicator(`ARMOR BLOCK -${dmg}`, 'text-sky-300');
   } else if (impDist < 95 && hitZone) {
     sound.playImpact({ isFatal, hitZone, isFlame: !!ignoreFrontArmor, dist: impDist });
   }
@@ -1696,22 +1699,42 @@ function updateVehicleRamming() {
         b.pos.z += nz * overlap * (mA / totM);
 
         const relSpd = Math.hypot(a.vel.x - b.vel.x, a.vel.z - b.vel.z);
+        const vn = (b.vel.x - a.vel.x) * nx + (b.vel.z - a.vel.z) * nz;
+        if (vn < 0) {
+          const impulse = -vn * 1.15;
+          a.vel.x -= nx * impulse * (mB / totM);
+          a.vel.z -= nz * impulse * (mB / totM);
+          b.vel.x += nx * impulse * (mA / totM);
+          b.vel.z += nz * impulse * (mA / totM);
+          a.speed *= 0.85;
+          b.speed *= 0.85;
+        }
         if (relSpd > 16) {
           const ramA = (a.loadout ? a.loadout.ramBonus : 1.0) * (a.overdriveTimer > 0 ? 1.5 : 1.0);
           const ramB = (b.loadout ? b.loadout.ramBonus : 1.0) * (b.overdriveTimer > 0 ? 1.5 : 1.0);
           const isTurboRam = ramA > 1.2 || ramB > 1.2;
-          const ramDist = (a.isPlayer || b.isPlayer) ? 0 : (playerATV ? Math.hypot(playerATV.pos.x - a.pos.x, playerATV.pos.z - a.pos.z) : 999);
-          if (ramDist < 90) sound.playRamImpact(relSpd, isTurboRam, ramDist);
-          if ((a.isPlayer || b.isPlayer) && isTurboRam) triggerHitStop(0.030);
+          let landedRam = false;
           if (mA * ramA > mB * 1.15 && (a.ramCooldown || 0) <= 0) {
             a.ramCooldown = 0.7;
             const dmg = Math.min(34, Math.round((relSpd - 12) * 0.65 * (mA / mB) * ramA));
-            if (dmg >= 6) applyVehicleDamage(b, dmg, a, nx, nz, 18 * (mA / mB), null, false, true);
+            if (dmg >= 6) {
+              applyVehicleDamage(b, dmg, a, nx, nz, 18 * (mA / mB), null, false, true);
+              landedRam = true;
+            }
           }
           if (mB * ramB > mA * 1.15 && (b.ramCooldown || 0) <= 0) {
             b.ramCooldown = 0.7;
             const dmg = Math.min(34, Math.round((relSpd - 12) * 0.65 * (mB / mA) * ramB));
-            if (dmg >= 6) applyVehicleDamage(a, dmg, b, -nx, -nz, 18 * (mB / mA), null, false, true);
+            if (dmg >= 6) {
+              applyVehicleDamage(a, dmg, b, -nx, -nz, 18 * (mB / mA), null, false, true);
+              landedRam = true;
+            }
+          }
+          if (landedRam || ((a.ramCooldown || 0) <= 0 && (b.ramCooldown || 0) <= 0 && vn < -10)) {
+            if (!landedRam) { a.ramCooldown = 0.35; b.ramCooldown = 0.35; }
+            const ramDist = (a.isPlayer || b.isPlayer) ? 0 : (playerATV ? Math.hypot(playerATV.pos.x - a.pos.x, playerATV.pos.z - a.pos.z) : 999);
+            if (ramDist < 90) sound.playRamImpact(relSpd, isTurboRam, ramDist);
+            if (landedRam && (a.isPlayer || b.isPlayer) && isTurboRam) triggerHitStop(0.028);
           }
         }
       }
@@ -2153,7 +2176,7 @@ function updateCombatSystem(dt) {
     }
   }
 
-  if (killFeed.length > 0 && performance.now() - killFeed[killFeed.length - 1].ts > 5200) {
+  if (killFeed.length > 0 && performance.now() - killFeed[killFeed.length - 1].ts > 4000) {
     renderKillFeed();
   }
 }

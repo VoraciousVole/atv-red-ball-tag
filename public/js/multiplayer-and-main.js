@@ -655,6 +655,7 @@ function updateCamera(dt) {
 function animate() {
   requestAnimationFrame(animate);
   const realDt = Math.min(0.05, clock.getDelta());
+  if (hitStopCooldown > 0) hitStopCooldown = Math.max(0, hitStopCooldown - realDt);
   let timeScale = 1.0;
   if (hitStopTimer > 0) {
     hitStopTimer = Math.max(0, hitStopTimer - realDt);

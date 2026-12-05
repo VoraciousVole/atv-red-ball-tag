@@ -206,6 +206,7 @@ const searchlights = [];
 const combatFlashLights = [];
 const arenaEventState = { nextTimer: 42, activeTimer: 0, type: '', count: 0 };
 let hitStopTimer = 0;
+let hitStopCooldown = 0;
 let finalSlowMoTimer = 0;
 let introCamTimer = 0;
 let cameraFovKick = 0;
@@ -213,7 +214,11 @@ let announcerTimer = 0;
 const threatArcTimers = { front: 0, right: 0, rear: 0, left: 0 };
 let crtFilterEnabled = true;
 try { crtFilterEnabled = localStorage.getItem('wdl_crt_filter') !== '0'; } catch (e) {}
-function triggerHitStop(dur) { hitStopTimer = Math.max(hitStopTimer, dur || 0.035); }
+function triggerHitStop(dur) {
+  if (hitStopCooldown > 0) return;
+  hitStopTimer = Math.max(hitStopTimer, dur || 0.032);
+  hitStopCooldown = 0.45;
+}
 function addCameraFovKick(deg) { cameraFovKick = Math.max(-6, Math.min(9, cameraFovKick + (deg || 0))); }
 
 class SoundEngine {

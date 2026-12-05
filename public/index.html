@@ -35,19 +35,22 @@
       <div id="hit-indicator" class="hidden"></div>
     </div>
 
-    <!-- Top-Left WDL Combat Standings (toggleable via ☰ HUD) -->
-    <div id="hud-leaderboard-card" class="wdl-hud-panel fixed top-2.5 left-2.5 rounded-lg p-2 w-48 sm:w-60">
-      <div class="flex items-center justify-between border-b border-amber-400/25 pb-1 mb-1 gap-1">
-        <span class="font-wdl text-[10px] uppercase text-amber-300 font-bold">Standings</span>
-        <div class="flex items-center gap-1">
-          <span id="hud-net-badge" class="hidden text-[9px] font-wdl px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">⚡ P2P</span>
-          <span id="hud-diff-tag" class="text-[9px] font-wdl uppercase px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-white/10">MED</span>
+    <!-- Top-Left WDL Standings & Compact Event Feed (boxless text in corner) -->
+    <div class="fixed top-2.5 left-2.5 flex flex-col items-start gap-1.5 pointer-events-none z-20 max-w-[46vw] sm:max-w-xs">
+      <div id="hud-leaderboard-card" class="wdl-hud-panel rounded-lg p-2 w-48 sm:w-60">
+        <div class="flex items-center justify-between border-b border-amber-400/25 pb-1 mb-1 gap-1">
+          <span class="font-wdl text-[10px] uppercase text-amber-300 font-bold">Standings</span>
+          <div class="flex items-center gap-1">
+            <span id="hud-net-badge" class="hidden text-[9px] font-wdl px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">⚡ P2P</span>
+            <span id="hud-diff-tag" class="text-[9px] font-wdl uppercase px-1.5 py-0.5 rounded bg-slate-900 text-slate-300 border border-white/10">MED</span>
+          </div>
         </div>
+        <div id="leaderboard-list" class="space-y-1 text-xs"></div>
       </div>
-      <div id="leaderboard-list" class="space-y-1 text-xs"></div>
+      <div id="kill-feed" class="flex flex-col items-start gap-0.5"></div>
     </div>
 
-    <!-- Top-Center WDL Steel Timer, Status, Shield & Kill Feed -->
+    <!-- Top-Center WDL Steel Timer, Status, Shield & Broadcast Ticker -->
     <div class="fixed top-2.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1">
       <div class="wdl-hud-panel rounded-lg px-3.5 py-1.5 flex items-center gap-2.5">
         <div class="text-center">
@@ -66,14 +69,13 @@
         </div>
         <span id="immunity-text" class="font-wdl text-[10px] font-bold text-white">2.5s</span>
       </div>
-      <div id="tipped-banner" class="hidden rounded px-3.5 py-1 bg-red-600/95 border-2 border-amber-300 font-wdl text-xs font-bold uppercase text-white shadow-lg">
+      <div id="tipped-banner" class="hidden rounded px-3 py-0.5 bg-red-600/90 border border-amber-300 font-wdl text-[10px] sm:text-xs font-bold uppercase text-white shadow-lg">
         WIPED OUT! Press [R] to Recover
       </div>
-      <div id="wdl-announcer" class="hidden wdl-announcer-card rounded-lg px-4 py-1.5 text-center pointer-events-none">
-        <div id="wdl-announcer-title" class="font-logo italic text-sm sm:text-lg tracking-wider text-amber-300 uppercase leading-none"></div>
-        <div id="wdl-announcer-sub" class="font-wdl text-[9px] sm:text-[10px] text-slate-200 uppercase mt-0.5"></div>
+      <div id="wdl-announcer" class="hidden wdl-announcer-card text-center pointer-events-none px-1 py-0.5">
+        <div id="wdl-announcer-title" class="font-logo italic text-xs sm:text-base tracking-wider text-amber-300 uppercase leading-none"></div>
+        <div id="wdl-announcer-sub" class="font-wdl text-[8px] sm:text-[10px] text-slate-100 uppercase mt-0.5"></div>
       </div>
-      <div id="kill-feed" class="mt-0.5 flex flex-col items-center gap-1"></div>
     </div>
 
     <!-- Top-Right Collapsible WDL HUD Drawer (All Controls Toggleable!) -->

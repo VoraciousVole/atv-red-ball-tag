@@ -271,9 +271,12 @@ body.is-touch #minimap-container { bottom: 9.25rem; }
   100% { transform: scale(1) translateY(0); opacity: 1; }
 }
 .wdl-announcer-card {
-  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94) 0%, rgba(127, 29, 29, 0.90) 100%);
-  border: 2px solid #facc15;
-  box-shadow: 0 0 22px rgba(245, 158, 11, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-  animation: wdlAnnouncePop 0.18s ease-out;
+  background: transparent;
+  border: none;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.96), 0 0 12px rgba(0, 0, 0, 0.85);
+  animation: wdlAnnouncePop 0.16s ease-out;
 }
-
+.wdl-event-line {
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98), 0 0 6px rgba(0, 0, 0, 0.92);
+  line-height: 1.25;
+}
