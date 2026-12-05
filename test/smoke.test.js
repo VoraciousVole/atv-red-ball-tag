@@ -5,9 +5,15 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { createServer } = require('../server');
+const {
+  createServer,
+  createRoomStore,
+  clampNum,
+  applySelfPatch,
+  sanitizeEventPayload
+} = require('../server');
 
-describe('ATV Red Ball Tag smoke tests', () => {
+describe('Thy Kingdom Come smoke tests', () => {
   let server;
   let baseUrl;
 
@@ -22,8 +28,8 @@ describe('ATV Red Ball Tag smoke tests', () => {
     await new Promise((resolve) => server.close(resolve));
   });
 
-  async function postJson(path, body) {
-    const res = await fetch(`${baseUrl}${path}`, {
+  async function postJson(apiPath, body) {
+    const res = await fetch(`${baseUrl}${apiPath}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
@@ -35,13 +41,11 @@ describe('ATV Red Ball Tag smoke tests', () => {
   it('has valid JavaScript syntax in server.js and all inline scripts in public/index.html', () => {
     const rootDir = path.join(__dirname, '..');
 
-    // 1. Validate server.js syntax
     const serverSrc = fs.readFileSync(path.join(rootDir, 'server.js'), 'utf8');
     assert.doesNotThrow(() => {
       new vm.Script(serverSrc, { filename: 'server.js' });
     }, 'server.js contains a JavaScript syntax error');
 
-    // 2. Validate every inline <script> block in public/index.html
     const html = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
     const scriptRegex = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
     let match;
@@ -60,176 +64,510 @@ describe('ATV Red Ball Tag smoke tests', () => {
     assert.ok(inlineCount >= 2, `expected at least 2 inline scripts in public/index.html, found ${inlineCount}`);
   });
 
+  it('references only valid static DOM element IDs in public/index.html', () => {
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const declaredIds = new Set();
+    const idAttrRegex = /\bid=["']([^"']+)["']/g;
+    let m;
+    while ((m = idAttrRegex.exec(html)) !== null) {
+      declaredIds.add(m[1]);
+    }
+
+    const getByIdRegex = /getElementById\(\s*['"]([^'"]+)['"]\s*\)/g;
+    const missing = [];
+    while ((m = getByIdRegex.exec(html)) !== null) {
+      if (!declaredIds.has(m[1])) {
+        missing.push(m[1]);
+      }
+    }
+    assert.deepEqual(missing, [], `Missing DOM element IDs referenced in script: ${missing.join(', ')}`);
+  });
+
   it('serves healthy status at /healthz', async () => {
     const res = await fetch(`${baseUrl}/healthz`);
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.ok, true);
     assert.equal(data.status, 'ok');
+    assert.equal(data.game, 'Thy Kingdom Come');
     assert.equal(typeof data.rooms, 'number');
   });
 
-  it('serves the 3D game HTML at / with local API config and all 4 arena maps', async () => {
+  it('serves the Thy Kingdom Come 3D game HTML at / with Hell Creek roster, Dev Mode, and Solo saves', async () => {
     const res = await fetch(`${baseUrl}/`);
     assert.equal(res.status, 200);
     assert.match(res.headers.get('content-type') || '', /text\/html/);
     const html = await res.text();
-    assert.match(html, /<title>ATV Red Ball Tag 3D<\/title>/);
-    assert.match(html, /"restUrl":"\/api\/atv-tag\/v1"/);
-    assert.doesNotMatch(html, /stafstromhome\.com/);
-    for (const mapId of ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin']) {
-      assert.ok(html.includes(mapId), `expected map ${mapId} in HTML`);
+    assert.match(html, /<title>Thy Kingdom Come/);
+    assert.match(html, /"restUrl":"\/api\/tkc\/v1"/);
+    for (const token of ['trex', 'dakotaraptor', 'triceratops', 'Hell Creek', 'dev-growth-slider', 'tkc_solo_saves_v1']) {
+      assert.ok(html.includes(token), `expected ${token} in HTML`);
     }
   });
 
-  it('runs a complete multiplayer room, WebRTC signaling, match sync, and host migration lifecycle', async () => {
-    const hostId = 'p_host01';
-    const guestId = 'p_guest1';
+  it('clamps NaN, Infinity, and out-of-bounds values cleanly in clampNum, applySelfPatch, and sanitizeEventPayload', () => {
+    assert.equal(clampNum(NaN, -1000, 1000, 42), 42);
+    assert.equal(clampNum(Infinity, -1000, 1000, 42), 42);
+    assert.equal(clampNum(-Infinity, -1000, 1000, 42), 42);
+    assert.equal(clampNum(null, -1000, 1000, 42), 42);
+    assert.equal(clampNum('', -1000, 1000, 42), 42);
+    assert.equal(clampNum(false, -1000, 1000, 42), 42);
+    assert.equal(clampNum(-0, -1000, 1000, 42), 0);
+    assert.equal(clampNum(999999, -1000, 1000, 0), 1000);
+    assert.equal(clampNum(-999999, -1000, 1000, 0), -1000);
 
-    // 1. Create room
-    const created = await postJson('/api/atv-tag/v1/room/create', {
+    const player = {
+      species: 'trex',
+      skin: 'floodplain_camo',
+      growth: 0.45,
+      x: 12,
+      y: 2,
+      z: -8,
+      vx: 1,
+      vy: 0,
+      vz: -1,
+      heading: 0.5,
+      lookYaw: 0.6,
+      speed: 5,
+      gait: 'trot',
+      action: 'none',
+      hp: 150,
+      maxHp: 200,
+      bleed: 10,
+      fractured: false,
+      alive: true,
+      latchedTo: null
+    };
+
+    applySelfPatch(player, {
+      x: NaN,
+      y: Infinity,
+      z: -Infinity,
+      vx: 99999,
+      vy: -99999,
+      vz: 'NaN',
+      speed: 5000,
+      heading: 500,
+      lookYaw: -500,
+      hp: NaN,
+      maxHp: 500000,
+      bleed: 999,
+      growth: Infinity
+    });
+
+    assert.equal(player.x, 12);
+    assert.equal(player.y, 2);
+    assert.equal(player.z, -8);
+    assert.equal(player.vx, 1000);
+    assert.equal(player.vy, -1000);
+    assert.equal(player.vz, -1);
+    assert.equal(player.speed, 1000);
+    assert.equal(player.heading, 100);
+    assert.equal(player.lookYaw, -100);
+    assert.equal(player.hp, 150);
+    assert.equal(player.maxHp, 100000);
+    assert.equal(player.bleed, 100);
+    assert.equal(player.growth, 0.45);
+
+    const ev = sanitizeEventPayload('p_1', {
+      kind: 'hit',
+      targetId: 'p_2',
+      amount: Infinity,
+      bleed: 500,
+      growth: 99,
+      x: 99999,
+      y: NaN,
+      z: -99999
+    }, 123456);
+    assert.equal(ev.kind, 'hit');
+    assert.equal(ev.ts, 123456);
+    assert.equal(ev.amount, undefined);
+    assert.equal(ev.bleed, 100);
+    assert.equal(ev.growth, 1.2);
+    assert.equal(ev.x, 1000);
+    assert.equal(ev.y, undefined);
+    assert.equal(ev.z, -1000);
+  });
+
+  it('runs a complete multiplayer survival lifecycle including late-join, events, reconnect preservation, clamping, WebRTC relay, and host migration', async () => {
+    const hostId = 'p_host01';
+    const guest1Id = 'p_guest1';
+    const guest2Id = 'p_guest2';
+
+    // 1. Create room on primary /api/tkc/v1
+    const created = await postJson('/api/tkc/v1/room/create', {
       playerId: hostId,
-      name: 'HostRider',
-      duration: 5,
-      botCount: 2,
-      difficulty: 'hard',
-      map: 'desert_dunes'
+      name: 'ApexRex',
+      species: 'trex',
+      skin: 'cypress_tiger',
+      mpGrowthMult: 2.5,
+      respawnMode: 'family',
+      botCount: 4,
+      stageCinematics: true
     });
     assert.equal(created.status, 200);
     assert.equal(created.data.ok, true);
     assert.match(created.data.roomCode, /^[A-Z0-9]{4}$/);
     assert.equal(created.data.hostId, hostId);
-    assert.equal(created.data.settings.map, 'desert_dunes');
+    assert.equal(created.data.settings.mpGrowthMult, 2.5);
+    assert.equal(created.data.settings.respawnMode, 'family');
+    assert.equal(created.data.settings.botCount, 4);
     assert.equal(created.data.players.length, 1);
+    assert.equal(created.data.players[0].species, 'trex');
 
     const { roomCode } = created.data;
 
-    // 2. Invalid room code fails cleanly
-    const badJoin = await postJson('/api/atv-tag/v1/room/join', {
+    // 2. Invalid room code fails cleanly with 404
+    const badJoin = await postJson('/api/tkc/v1/room/join', {
       roomCode: 'ZZZZ',
-      playerId: guestId,
-      name: 'GuestRider'
+      playerId: guest1Id,
+      name: 'RaptorPack'
     });
     assert.equal(badJoin.status, 404);
     assert.equal(badJoin.data.ok, false);
 
-    // 3. Guest joins room
-    const joined = await postJson('/api/atv-tag/v1/room/join', {
+    // 3. Guest 1 joins room in lobby
+    const joined1 = await postJson('/api/tkc/v1/room/join', {
       roomCode,
-      playerId: guestId,
-      name: 'GuestRider'
+      playerId: guest1Id,
+      name: 'RaptorPack',
+      species: 'dakotaraptor',
+      skin: 'badlands_ochre'
     });
-    assert.equal(joined.status, 200);
-    assert.equal(joined.data.ok, true);
-    assert.equal(joined.data.players.length, 2);
-    assert.notEqual(joined.data.players[0].color, joined.data.players[1].color);
+    assert.equal(joined1.status, 200);
+    assert.equal(joined1.data.ok, true);
+    assert.equal(joined1.data.status, 'lobby');
+    assert.equal(joined1.data.players.length, 2);
+    assert.equal(joined1.data.players[1].species, 'dakotaraptor');
 
-    // 4. WebRTC signaling relay (guest -> host)
-    const guestOffer = await postJson('/api/atv-tag/v1/room/sync', {
+    // 4. WebRTC signaling relay (guest1 -> host and host -> guest1)
+    const guestOffer = await postJson('/api/tkc/v1/room/sync', {
       roomCode,
-      playerId: guestId,
-      name: 'GuestRider',
+      playerId: guest1Id,
+      name: 'RaptorPack',
       rtcOut: [{ to: hostId, type: 'offer', data: { type: 'offer', sdp: 'v=0-mock' } }]
     });
     assert.equal(guestOffer.status, 200);
     assert.equal(guestOffer.data.ok, true);
 
-    const hostPoll = await postJson('/api/atv-tag/v1/room/sync', {
+    const hostPoll = await postJson('/api/tkc/v1/room/sync', {
       roomCode,
       playerId: hostId,
-      name: 'HostRider'
+      name: 'ApexRex',
+      rtcOut: [{ to: guest1Id, type: 'answer', data: { type: 'answer', sdp: 'v=0-ans' } }]
     });
     assert.equal(hostPoll.status, 200);
     assert.equal(hostPoll.data.rtcIn.length, 1);
-    assert.equal(hostPoll.data.rtcIn[0].from, guestId);
+    assert.equal(hostPoll.data.rtcIn[0].from, guest1Id);
     assert.equal(hostPoll.data.rtcIn[0].type, 'offer');
 
-    // 5. Non-host cannot start match
-    const guestStart = await postJson('/api/atv-tag/v1/room/start', {
+    const guestAnswerPoll = await postJson('/api/tkc/v1/room/sync', {
       roomCode,
-      playerId: guestId
+      playerId: guest1Id,
+      name: 'RaptorPack'
+    });
+    assert.equal(guestAnswerPoll.status, 200);
+    assert.equal(guestAnswerPoll.data.rtcIn.length, 1);
+    assert.equal(guestAnswerPoll.data.rtcIn[0].from, hostId);
+    assert.equal(guestAnswerPoll.data.rtcIn[0].type, 'answer');
+
+    // 5. Non-host cannot start ecosystem (403)
+    const guestStart = await postJson('/api/tkc/v1/room/start', {
+      roomCode,
+      playerId: guest1Id
     });
     assert.equal(guestStart.status, 403);
     assert.equal(guestStart.data.ok, false);
 
-    // 6. Host starts match
-    const hostStart = await postJson('/api/atv-tag/v1/room/start', {
+    // 6. Host starts ecosystem
+    const hostStart = await postJson('/api/tkc/v1/room/start', {
       roomCode,
       playerId: hostId,
-      settings: { duration: 1, botCount: 1, difficulty: 'medium', map: 'frozen_basin' }
+      settings: { mpGrowthMult: 4, respawnMode: 'family', botCount: 5, stageCinematics: false, biomeSeed: 7742 }
     });
     assert.equal(hostStart.status, 200);
     assert.equal(hostStart.data.ok, true);
     assert.equal(hostStart.data.status, 'playing');
-    assert.equal(hostStart.data.settings.map, 'frozen_basin');
+    assert.equal(hostStart.data.settings.mpGrowthMult, 4);
+    assert.equal(hostStart.data.settings.biomeSeed, 7742);
 
-    // 7. Guest sends position + pickup claim; host receives claim and publishes state
-    const guestClaim = await postJson('/api/atv-tag/v1/room/sync', {
+    // 7. Late-Join test: Guest 2 joins via /api/atv-tag/v1 after status is already 'playing'
+    const lateJoin = await postJson('/api/atv-tag/v1/room/join', {
       roomCode,
-      playerId: guestId,
-      name: 'GuestRider',
-      self: { x: 10, y: 2, z: -5, vx: 1, vy: 0, vz: 0, heading: 0.5, speed: 12, tipped: false },
-      claim: { kind: 'pickup', ts: Date.now() }
+      playerId: guest2Id,
+      name: 'TrikeBull',
+      species: 'triceratops',
+      skin: 'creekbed_slate'
     });
-    assert.equal(guestClaim.status, 200);
-    assert.equal(guestClaim.data.status, 'playing');
+    assert.equal(lateJoin.status, 200);
+    assert.equal(lateJoin.data.ok, true);
+    assert.equal(lateJoin.data.status, 'playing');
+    assert.equal(lateJoin.data.settings.biomeSeed, 7742);
+    assert.equal(lateJoin.data.players.length, 3);
 
-    const hostSync = await postJson('/api/atv-tag/v1/room/sync', {
+    // 8. Guest 1 sends dinosaur snapshot + combat/call/carcass eventsOut; Host receives claimsIn and publishes hostState
+    const guestSync = await postJson('/api/tkc/v1/room/sync', {
+      roomCode,
+      playerId: guest1Id,
+      name: 'RaptorPack',
+      self: {
+        species: 'dakotaraptor',
+        skin: 'badlands_ochre',
+        growth: 0.42,
+        x: 18.5,
+        y: 1.2,
+        z: -12.0,
+        heading: 1.1,
+        lookYaw: 1.15,
+        speed: 14.2,
+        gait: 'sprint',
+        action: 'special',
+        hp: 112,
+        maxHp: 130,
+        bleed: 15,
+        fractured: true,
+        alive: true
+      },
+      eventsOut: [
+        { kind: 'hit', targetId: guest2Id, amount: 24, bleed: 22, fracture: false },
+        { kind: 'call', callType: 'call1', x: 18.5, z: -12.0 },
+        { kind: 'feed_carcass', carcassId: 'carc_1', amount: 18 }
+      ]
+    });
+    assert.equal(guestSync.status, 200);
+    assert.equal(guestSync.data.status, 'playing');
+
+    const hostSync = await postJson('/api/tkc/v1/room/sync', {
       roomCode,
       playerId: hostId,
-      name: 'HostRider',
+      name: 'ApexRex',
       hostState: {
-        ball: { x: 10, y: 4, z: -5, vx: 0, vy: 0, vz: 0 },
-        carrierId: guestId,
-        immunity: 1.5,
-        timeRemaining: 55,
-        bots: [],
+        worldTime: 14.25,
+        weather: 'rain',
+        botDinos: [{ id: 'bot_0', name: 'T. rex AI', species: 'trex', skin: 'floodplain_camo', growth: 0.55, x: 30, z: 12 }],
         players: {},
-        holdTimes: { [hostId]: 0, [guestId]: 5 }
+        carcasses: [{ id: 'carc_1', x: 12, z: -5, meat: 90, maxMeat: 120 }]
       }
     });
     assert.equal(hostSync.status, 200);
-    assert.equal(hostSync.data.claimsIn.length, 1);
-    assert.equal(hostSync.data.claimsIn[0].from, guestId);
-    assert.equal(hostSync.data.claimsIn[0].kind, 'pickup');
+    assert.equal(hostSync.data.claimsIn.length, 3);
+    assert.equal(hostSync.data.claimsIn[0].from, guest1Id);
+    assert.equal(hostSync.data.claimsIn[0].kind, 'hit');
+    assert.equal(hostSync.data.claimsIn[0].targetId, guest2Id);
+    assert.equal(hostSync.data.claimsIn[1].kind, 'call');
+    assert.equal(hostSync.data.claimsIn[2].kind, 'feed_carcass');
+    assert.equal(hostSync.data.claimsIn[2].carcassId, 'carc_1');
+    assert.equal(hostSync.data.claimsIn[2].amount, 18);
 
-    // 8. Guest receives host state
-    const guestStateSync = await postJson('/api/atv-tag/v1/room/sync', {
+    // 9. Late-joiner receives live world state & guest1 snapshot (including via /wp-json/atv-tag/v1)
+    const guest2State = await postJson('/wp-json/atv-tag/v1/room/sync', {
       roomCode,
-      playerId: guestId,
-      name: 'GuestRider'
+      playerId: guest2Id,
+      name: 'TrikeBull'
     });
-    assert.equal(guestStateSync.status, 200);
-    assert.equal(guestStateSync.data.state.carrierId, guestId);
-    assert.equal(guestStateSync.data.state.timeRemaining, 55);
+    assert.equal(guest2State.status, 200);
+    assert.equal(guest2State.data.status, 'playing');
+    assert.equal(guest2State.data.state.weather, 'rain');
+    assert.equal(guest2State.data.state.botDinos.length, 1);
+    const g1InRoster = guest2State.data.players.find((p) => p.id === guest1Id);
+    assert.equal(g1InRoster.growth, 0.42);
+    assert.equal(g1InRoster.bleed, 15);
+    assert.equal(g1InRoster.fractured, true);
 
-    // 9. Host ends match -> room returns to lobby
-    const endSync = await postJson('/api/atv-tag/v1/room/sync', {
+    // 10. Player reconnect within TTL preserves growth, hp, bleed, fractured, alive, and position
+    const reconnect = await postJson('/api/tkc/v1/room/join', {
+      roomCode,
+      playerId: guest1Id,
+      name: 'RaptorPack',
+      growth: null
+    });
+    assert.equal(reconnect.status, 200);
+    assert.equal(reconnect.data.status, 'playing');
+    const g1Reconnected = reconnect.data.players.find((p) => p.id === guest1Id);
+    assert.equal(g1Reconnected.growth, 0.42);
+    assert.equal(g1Reconnected.hp, 112);
+    assert.equal(g1Reconnected.maxHp, 130);
+    assert.equal(g1Reconnected.bleed, 15);
+    assert.equal(g1Reconnected.fractured, true);
+    assert.equal(g1Reconnected.alive, true);
+    assert.equal(g1Reconnected.x, 18.5);
+    assert.equal(g1Reconnected.y, 1.2);
+    assert.equal(g1Reconnected.z, -12.0);
+
+    // 11. Out-of-bounds and NaN-equivalent HTTP payloads are clamped safely without corrupting state
+    const clampedSync = await postJson('/api/tkc/v1/room/sync', {
+      roomCode,
+      playerId: guest2Id,
+      name: 'TrikeBull',
+      self: {
+        x: 999999,
+        y: -999999,
+        z: 50000,
+        vx: -5000,
+        vy: 5000,
+        vz: 2500,
+        speed: 9999,
+        heading: 500,
+        lookYaw: -500,
+        hp: 500000,
+        maxHp: 500000,
+        bleed: 999,
+        growth: 5.0
+      },
+      eventsOut: [
+        { kind: 'hit', targetId: hostId, amount: 999999, bleed: 500, x: 99999, z: -99999 },
+        { kind: 'hit', targetId: hostId, amount: -50, bleed: -10 },
+        { kind: 'call', callType: 'call2', x: 'NaN', z: null }
+      ]
+    });
+    assert.equal(clampedSync.status, 200);
+    const g2Clamped = clampedSync.data.players.find((p) => p.id === guest2Id);
+    assert.equal(g2Clamped.x, 1000);
+    assert.equal(g2Clamped.y, -1000);
+    assert.equal(g2Clamped.z, 1000);
+    assert.equal(g2Clamped.vx, -1000);
+    assert.equal(g2Clamped.vy, 1000);
+    assert.equal(g2Clamped.vz, 1000);
+    assert.equal(g2Clamped.speed, 1000);
+    assert.equal(g2Clamped.heading, 100);
+    assert.equal(g2Clamped.lookYaw, -100);
+    assert.equal(g2Clamped.hp, 100000);
+    assert.equal(g2Clamped.maxHp, 100000);
+    assert.equal(g2Clamped.bleed, 100);
+    assert.equal(g2Clamped.growth, 1.2);
+
+    const nanSync = await postJson('/api/tkc/v1/room/sync', {
+      roomCode,
+      playerId: guest2Id,
+      name: 'TrikeBull',
+      self: {
+        x: null,
+        y: 'NaN',
+        z: 'Infinity',
+        vx: 'NaN',
+        speed: null,
+        heading: 'NaN',
+        lookYaw: null,
+        hp: null,
+        maxHp: 'NaN',
+        bleed: null,
+        growth: 'NaN'
+      }
+    });
+    assert.equal(nanSync.status, 200);
+    const g2AfterNan = nanSync.data.players.find((p) => p.id === guest2Id);
+    assert.equal(g2AfterNan.x, 1000);
+    assert.equal(g2AfterNan.y, -1000);
+    assert.equal(g2AfterNan.hp, 100000);
+    assert.equal(g2AfterNan.maxHp, 100000);
+    assert.equal(g2AfterNan.bleed, 100);
+    assert.equal(g2AfterNan.growth, 1.2);
+
+    const hostClampedClaims = await postJson('/api/tkc/v1/room/sync', {
       roomCode,
       playerId: hostId,
-      hostState: { timeRemaining: 0, matchEnded: true, holdTimes: { [guestId]: 60 } }
+      name: 'ApexRex'
     });
-    assert.equal(endSync.status, 200);
-    assert.equal(endSync.data.status, 'lobby');
+    assert.equal(hostClampedClaims.status, 200);
+    assert.equal(hostClampedClaims.data.claimsIn.length, 3);
+    assert.equal(hostClampedClaims.data.claimsIn[0].amount, 10000);
+    assert.equal(hostClampedClaims.data.claimsIn[0].bleed, 100);
+    assert.equal(hostClampedClaims.data.claimsIn[0].x, 1000);
+    assert.equal(hostClampedClaims.data.claimsIn[0].z, -1000);
+    assert.equal(hostClampedClaims.data.claimsIn[1].amount, 0);
+    assert.equal(hostClampedClaims.data.claimsIn[1].bleed, 0);
+    assert.equal(hostClampedClaims.data.claimsIn[2].x, undefined);
+    assert.equal(hostClampedClaims.data.claimsIn[2].z, undefined);
 
-    // 10. Host leaves -> host migrates to guest; guest leaves -> room deleted
-    const hostLeave = await postJson('/api/atv-tag/v1/room/leave', { roomCode, playerId: hostId });
+    // 12. Host leaves -> Host migrates to Guest 1 while ecosystem stays 'playing' and state persists
+    const hostLeave = await postJson('/api/tkc/v1/room/leave', { roomCode, playerId: hostId });
     assert.equal(hostLeave.status, 200);
 
-    const guestAfterHostLeave = await postJson('/api/atv-tag/v1/room/sync', {
+    const guest1AfterLeave = await postJson('/api/tkc/v1/room/sync', {
       roomCode,
-      playerId: guestId,
-      name: 'GuestRider'
+      playerId: guest1Id,
+      name: 'RaptorPack'
     });
-    assert.equal(guestAfterHostLeave.status, 200);
-    assert.equal(guestAfterHostLeave.data.hostId, guestId);
+    assert.equal(guest1AfterLeave.status, 200);
+    assert.equal(guest1AfterLeave.data.hostId, guest1Id);
+    assert.equal(guest1AfterLeave.data.status, 'playing');
+    assert.equal(guest1AfterLeave.data.state.weather, 'rain');
 
-    await postJson('/api/atv-tag/v1/room/leave', { roomCode, playerId: guestId });
-    const afterEmpty = await postJson('/api/atv-tag/v1/room/join', {
+    // 13. Remaining players leave -> room cleaned up (404 on subsequent join)
+    await postJson('/api/tkc/v1/room/leave', { roomCode, playerId: guest1Id });
+    await postJson('/api/tkc/v1/room/leave', { roomCode, playerId: guest2Id });
+    const afterEmpty = await postJson('/api/tkc/v1/room/join', {
       roomCode,
       playerId: hostId,
-      name: 'HostRider'
+      name: 'ApexRex'
     });
     assert.equal(afterEmpty.status, 404);
+  });
+
+  it('supports all three REST API prefixes, rejects non-object JSON payloads, and cleans up expired rooms', async () => {
+    for (const prefix of ['/api/tkc/v1', '/api/atv-tag/v1', '/wp-json/atv-tag/v1']) {
+      const created = await postJson(`${prefix}/room/create`, { playerId: 'p_pref1', name: 'PrefixHost' });
+      assert.equal(created.status, 200);
+      assert.equal(created.data.ok, true);
+      const roomCode = created.data.roomCode;
+
+      const joined = await postJson(`${prefix}/room/join`, { roomCode, playerId: 'p_pref2', name: 'PrefixGuest' });
+      assert.equal(joined.status, 200);
+      assert.equal(joined.data.players.length, 2);
+
+      const left1 = await postJson(`${prefix}/room/leave`, { roomCode, playerId: 'p_pref1' });
+      const left2 = await postJson(`${prefix}/room/leave`, { roomCode, playerId: 'p_pref2' });
+      assert.equal(left1.status, 200);
+      assert.equal(left2.status, 200);
+    }
+
+    // Non-object JSON body returns 400 cleanly
+    const resNull = await fetch(`${baseUrl}/api/tkc/v1/room/create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: 'null'
+    });
+    assert.equal(resNull.status, 400);
+
+    // OPTIONS preflight and GET ?payload= fallback work identically
+    const resOpt = await fetch(`${baseUrl}/api/tkc/v1/room/create`, { method: 'OPTIONS' });
+    assert.equal(resOpt.status, 204);
+
+    const getPayload = encodeURIComponent(JSON.stringify({ playerId: 'p_get1', name: 'GetHost', species: 'trex' }));
+    const resGetCreate = await fetch(`${baseUrl}/api/tkc/v1/room/create?payload=${getPayload}`);
+    assert.equal(resGetCreate.status, 200);
+    const getCreateData = await resGetCreate.json();
+    assert.equal(getCreateData.ok, true);
+    assert.match(getCreateData.roomCode, /^[A-Z0-9]{4}$/);
+
+    const resGetNull = await fetch(`${baseUrl}/api/tkc/v1/room/create?payload=null`);
+    assert.equal(resGetNull.status, 400);
+
+    // Rejoin within TTL supports explicit valid clamped overrides & store prunes expired rooms
+    const store = createRoomStore({ playerTtlMs: 30, roomTtlMs: 100 });
+    const c = store.createRoom({ playerId: 'h1', name: 'Host' });
+    const rc = c.body.roomCode;
+    store.joinRoom({ roomCode: rc, playerId: 'g1', name: 'Guest' });
+    store.syncRoom({
+      roomCode: rc,
+      playerId: 'g1',
+      self: { growth: 0.65, hp: 180, bleed: 20, x: 40, y: 1.5, z: -25 }
+    });
+    const rejoinedOverride = store.joinRoom({
+      roomCode: rc,
+      playerId: 'g1',
+      name: 'Guest',
+      x: 9999,
+      hp: 500000
+    });
+    const g1 = rejoinedOverride.body.players.find((p) => p.id === 'g1');
+    assert.equal(g1.growth, 0.65);
+    assert.equal(g1.bleed, 20);
+    assert.equal(g1.x, 1000);
+    assert.equal(g1.hp, 100000);
+
+    await new Promise((r) => setTimeout(r, 50));
+    const afterTtl = store.joinRoom({ roomCode: rc, playerId: 'g2', name: 'Late' });
+    assert.equal(afterTtl.statusCode, 404);
   });
 });

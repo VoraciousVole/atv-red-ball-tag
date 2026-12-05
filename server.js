@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '1.4.8';
+const VERSION = '2.0.0';
+const GAME_TITLE = 'Thy Kingdom Come';
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PLAYER_COLORS = [
   '#38bdf8',
@@ -17,34 +18,140 @@ const PLAYER_COLORS = [
   '#06b6d4',
   '#f43f5e'
 ];
-const VALID_MAPS = new Set(['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin']);
-const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
-const VALID_DURATIONS = new Set([1, 5, 10, 15]);
-const MAX_PLAYERS = 8;
-const MAX_BODY_BYTES = 256 * 1024;
-const PLAYER_TTL_MS = 20_000;
-const ROOM_TTL_MS = 60 * 60 * 1000;
 
-function sanitizeName(name, fallback = 'Rider') {
-  const cleaned = String(name || '').trim().slice(0, 14);
+const VALID_SPECIES = new Set(['trex', 'dakotaraptor', 'triceratops']);
+const VALID_SKINS = new Set([
+  'floodplain_camo',
+  'cypress_tiger',
+  'badlands_ochre',
+  'creekbed_slate',
+  'melanistic_night'
+]);
+const VALID_GAITS = new Set(['idle', 'crouch', 'walk', 'trot', 'sprint', 'swim', 'limp']);
+const VALID_ACTIONS = new Set([
+  'none',
+  'bite',
+  'special',
+  'eat',
+  'drink',
+  'rest',
+  'sleep',
+  'call1',
+  'call2',
+  'call3',
+  'call4',
+  'pounce_latch',
+  'guard'
+]);
+const VALID_GROWTH_MULTS = [1, 1.5, 2.5, 4, 6];
+const VALID_RESPAWN_MODES = new Set(['permadeath', 'family']);
+
+const MAX_PLAYERS = 8;
+const MAX_BODY_BYTES = 512 * 1024;
+const PLAYER_TTL_MS = 25_000;
+const ROOM_TTL_MS = 2 * 60 * 60 * 1000;
+
+function sanitizeName(name, fallback = 'Survivor') {
+  if (typeof name !== 'string' && typeof name !== 'number') return fallback;
+  const cleaned = String(name).trim().slice(0, 16);
   return cleaned || fallback;
 }
 
 function sanitizeId(id) {
-  return String(id || '').trim().slice(0, 40);
+  if (typeof id !== 'string' && typeof id !== 'number') return '';
+  return String(id).trim().slice(0, 48);
+}
+
+function clampNum(val, min, max, fallback = Math.max(min, Math.min(max, 0))) {
+  if (typeof val !== 'number' && typeof val !== 'string') return fallback;
+  if (typeof val === 'string' && val.trim() === '') return fallback;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  const clamped = Math.max(min, Math.min(max, n));
+  return clamped === 0 ? 0 : clamped;
+}
+
+function sanitizeSpecies(species, fallback = 'trex') {
+  if (typeof species !== 'string') return fallback;
+  const s = species.trim().toLowerCase();
+  return VALID_SPECIES.has(s) ? s : fallback;
+}
+
+function sanitizeSkin(skin, fallback = 'floodplain_camo') {
+  if (typeof skin !== 'string') return fallback;
+  const s = skin.trim().toLowerCase();
+  return VALID_SKINS.has(s) ? s : fallback;
+}
+
+function sanitizeGrowth(growth, fallback = 0.08) {
+  return clampNum(growth, 0.08, 1.2, fallback);
+}
+
+function sanitizeGait(gait, fallback = 'idle') {
+  if (typeof gait !== 'string') return fallback;
+  const g = gait.trim().toLowerCase();
+  return VALID_GAITS.has(g) ? g : fallback;
+}
+
+function sanitizeAction(action, fallback = 'none') {
+  if (typeof action !== 'string') return fallback;
+  const a = action.trim().toLowerCase();
+  return VALID_ACTIONS.has(a) ? a : fallback;
+}
+
+function sanitizeGrowthMult(val, fallback = 2.5) {
+  if (typeof val !== 'number' && typeof val !== 'string') return fallback;
+  if (typeof val === 'string' && val.trim() === '') return fallback;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  if (VALID_GROWTH_MULTS.includes(n)) return n;
+  let closest = fallback;
+  let bestDist = Infinity;
+  for (const m of VALID_GROWTH_MULTS) {
+    const d = Math.abs(m - n);
+    if (d < bestDist) {
+      bestDist = d;
+      closest = m;
+    }
+  }
+  return closest;
 }
 
 function sanitizeSettings(input = {}, base = {}) {
-  const durationNum = Number(input.duration ?? base.duration ?? 5);
-  const botCountNum = Number(input.botCount ?? base.botCount ?? 3);
-  const difficulty = String(input.difficulty ?? base.difficulty ?? 'medium');
-  const map = String(input.map ?? base.map ?? 'pine_valley');
+  const safeInput = input && typeof input === 'object' ? input : {};
+  const safeBase = base && typeof base === 'object' ? base : {};
+
+  const fallbackMult = sanitizeGrowthMult(safeBase.mpGrowthMult, 2.5);
+  const mpGrowthMult = sanitizeGrowthMult(
+    safeInput.mpGrowthMult ?? safeBase.mpGrowthMult ?? 2.5,
+    fallbackMult
+  );
+  const rawRespawn = String(safeInput.respawnMode ?? safeBase.respawnMode ?? 'permadeath').trim().toLowerCase();
+  const respawnMode = VALID_RESPAWN_MODES.has(rawRespawn) ? rawRespawn : 'permadeath';
+
+  const fallbackBots = Math.round(clampNum(safeBase.botCount, 0, 8, 5));
+  const botCount = Math.round(
+    clampNum(safeInput.botCount ?? safeBase.botCount ?? 5, 0, 8, fallbackBots)
+  );
+
+  const stageCinematics =
+    typeof safeInput.stageCinematics === 'boolean'
+      ? safeInput.stageCinematics
+      : typeof safeBase.stageCinematics === 'boolean'
+        ? safeBase.stageCinematics
+        : true;
+
+  const fallbackSeed = Math.round(clampNum(safeBase.biomeSeed, 1, 99999, 6600));
+  const biomeSeed = Math.round(
+    clampNum(safeInput.biomeSeed ?? safeBase.biomeSeed ?? 6600, 1, 99999, fallbackSeed)
+  );
 
   return {
-    duration: VALID_DURATIONS.has(durationNum) ? durationNum : 5,
-    botCount: Number.isFinite(botCountNum) ? Math.max(0, Math.min(6, Math.round(botCountNum))) : 3,
-    difficulty: VALID_DIFFICULTIES.has(difficulty) ? difficulty : 'medium',
-    map: VALID_MAPS.has(map) ? map : 'pine_valley'
+    mpGrowthMult,
+    respawnMode,
+    botCount,
+    stageCinematics,
+    biomeSeed
   };
 }
 
@@ -68,11 +175,78 @@ function pickColor(playersMap) {
   return PLAYER_COLORS[playersMap.size % PLAYER_COLORS.length];
 }
 
+function createPlayerRecord({
+  id,
+  name,
+  color,
+  species = 'trex',
+  skin = 'floodplain_camo',
+  growth = 0.08,
+  now = Date.now()
+}) {
+  return {
+    id,
+    name,
+    color,
+    species: sanitizeSpecies(species),
+    skin: sanitizeSkin(skin),
+    growth: sanitizeGrowth(growth),
+    x: 0,
+    y: 0,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    heading: 0,
+    lookYaw: 0,
+    speed: 0,
+    gait: 'idle',
+    action: 'none',
+    hp: 100,
+    maxHp: 100,
+    bleed: 0,
+    fractured: false,
+    alive: true,
+    latchedTo: null,
+    lastSeen: now
+  };
+}
+
+function applySelfPatch(player, self) {
+  if (!player || !self || typeof self !== 'object') return;
+  if (typeof self.species === 'string') player.species = sanitizeSpecies(self.species, player.species);
+  if (typeof self.skin === 'string') player.skin = sanitizeSkin(self.skin, player.skin);
+  if (self.growth !== undefined) player.growth = sanitizeGrowth(self.growth, player.growth);
+  if (self.x !== undefined) player.x = clampNum(self.x, -1000, 1000, player.x);
+  if (self.y !== undefined) player.y = clampNum(self.y, -1000, 1000, player.y);
+  if (self.z !== undefined) player.z = clampNum(self.z, -1000, 1000, player.z);
+  if (self.vx !== undefined) player.vx = clampNum(self.vx, -1000, 1000, player.vx);
+  if (self.vy !== undefined) player.vy = clampNum(self.vy, -1000, 1000, player.vy);
+  if (self.vz !== undefined) player.vz = clampNum(self.vz, -1000, 1000, player.vz);
+  if (self.heading !== undefined) player.heading = clampNum(self.heading, -100, 100, player.heading);
+  if (self.lookYaw !== undefined) player.lookYaw = clampNum(self.lookYaw, -100, 100, player.lookYaw);
+  if (self.speed !== undefined) player.speed = clampNum(self.speed, -1000, 1000, player.speed);
+  if (typeof self.gait === 'string') player.gait = sanitizeGait(self.gait, player.gait);
+  if (typeof self.action === 'string') player.action = sanitizeAction(self.action, player.action);
+  if (self.hp !== undefined) player.hp = clampNum(self.hp, 0, 100000, player.hp);
+  if (self.maxHp !== undefined) player.maxHp = clampNum(self.maxHp, 1, 100000, player.maxHp);
+  if (self.bleed !== undefined) player.bleed = clampNum(self.bleed, 0, 100, player.bleed);
+  if (typeof self.fractured === 'boolean') player.fractured = self.fractured;
+  if (typeof self.alive === 'boolean') player.alive = self.alive;
+  if (self.latchedTo === null || typeof self.latchedTo === 'string') {
+    const latched = self.latchedTo ? sanitizeId(self.latchedTo) : '';
+    player.latchedTo = latched || null;
+  }
+}
+
 function serializePlayers(room) {
   return Array.from(room.players.values()).map((p) => ({
     id: p.id,
     name: p.name,
     color: p.color,
+    species: p.species,
+    skin: p.skin,
+    growth: p.growth,
     x: p.x,
     y: p.y,
     z: p.z,
@@ -80,10 +254,61 @@ function serializePlayers(room) {
     vy: p.vy,
     vz: p.vz,
     heading: p.heading,
+    lookYaw: p.lookYaw,
     speed: p.speed,
-    tipped: p.tipped,
-    holdTime: p.holdTime
+    gait: p.gait,
+    action: p.action,
+    hp: p.hp,
+    maxHp: p.maxHp,
+    bleed: p.bleed,
+    fractured: p.fractured,
+    alive: p.alive,
+    latchedTo: p.latchedTo,
+    lastSeen: p.lastSeen
   }));
+}
+
+function sanitizeEventPayload(fromId, raw, now) {
+  if (!raw || typeof raw !== 'object' || typeof raw.kind !== 'string') return null;
+  const kind = raw.kind.trim().slice(0, 32);
+  if (!kind) return null;
+  const ev = {
+    from: fromId,
+    kind,
+    ts: clampNum(raw.ts, 0, 9e15, now)
+  };
+  if (typeof raw.targetId === 'string') ev.targetId = sanitizeId(raw.targetId);
+  if (typeof raw.carcassId === 'string') ev.carcassId = sanitizeId(raw.carcassId);
+  if (typeof raw.critterId === 'string') ev.critterId = sanitizeId(raw.critterId);
+  if (typeof raw.species === 'string') ev.species = sanitizeSpecies(raw.species);
+  if (typeof raw.callType === 'string') ev.callType = raw.callType.trim().slice(0, 24);
+  if (typeof raw.action === 'string') ev.action = sanitizeAction(raw.action);
+  if (raw.amount !== undefined) {
+    const amount = clampNum(raw.amount, 0, 10000, null);
+    if (amount !== null) ev.amount = amount;
+  }
+  if (raw.bleed !== undefined) {
+    const bleed = clampNum(raw.bleed, 0, 100, null);
+    if (bleed !== null) ev.bleed = bleed;
+  }
+  if (typeof raw.fracture === 'boolean') ev.fracture = raw.fracture;
+  if (raw.growth !== undefined) {
+    const growth = clampNum(raw.growth, 0.08, 1.2, null);
+    if (growth !== null) ev.growth = growth;
+  }
+  if (raw.x !== undefined) {
+    const x = clampNum(raw.x, -1000, 1000, null);
+    if (x !== null) ev.x = x;
+  }
+  if (raw.y !== undefined) {
+    const y = clampNum(raw.y, -1000, 1000, null);
+    if (y !== null) ev.y = y;
+  }
+  if (raw.z !== undefined) {
+    const z = clampNum(raw.z, -1000, 1000, null);
+    if (z !== null) ev.z = z;
+  }
+  return ev;
 }
 
 function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS } = {}) {
@@ -119,30 +344,47 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
     }
   }
 
-  function createRoom({ playerId, name, duration, botCount, difficulty, map }) {
+  function createRoom(params = {}) {
+    const {
+      playerId,
+      name,
+      species,
+      skin,
+      growth,
+      mpGrowthMult,
+      respawnMode,
+      botCount,
+      stageCinematics,
+      biomeSeed
+    } = params && typeof params === 'object' ? params : {};
+
     const pid = sanitizeId(playerId);
     if (!pid) return { statusCode: 400, body: { ok: false, error: 'Missing playerId.' } };
 
     const now = Date.now();
     const roomCode = generateRoomCode(rooms);
-    const settings = sanitizeSettings({ duration, botCount, difficulty, map });
-    const players = new Map();
-    players.set(pid, {
-      id: pid,
-      name: sanitizeName(name, 'Host'),
-      color: PLAYER_COLORS[0],
-      x: 0,
-      y: 0,
-      z: 72,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      heading: 0,
-      speed: 0,
-      tipped: false,
-      holdTime: 0,
-      lastSeen: now
+    const defaultSeed = Math.floor(Math.random() * 99999) + 1;
+    const settings = sanitizeSettings({
+      mpGrowthMult,
+      respawnMode,
+      botCount,
+      stageCinematics,
+      biomeSeed: biomeSeed ?? defaultSeed
     });
+
+    const players = new Map();
+    players.set(
+      pid,
+      createPlayerRecord({
+        id: pid,
+        name: sanitizeName(name, 'Alpha'),
+        color: PLAYER_COLORS[0],
+        species,
+        skin,
+        growth,
+        now
+      })
+    );
 
     const room = {
       roomCode,
@@ -165,13 +407,31 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
         hostId: room.hostId,
         status: room.status,
         settings: room.settings,
-        players: serializePlayers(room)
+        players: serializePlayers(room),
+        state: room.state
       }
     };
   }
 
-  function joinRoom({ roomCode, playerId, name }) {
-    const code = String(roomCode || '').trim().toUpperCase();
+  function joinRoom(params = {}) {
+    const {
+      roomCode,
+      playerId,
+      name,
+      species,
+      skin,
+      growth,
+      hp,
+      maxHp,
+      bleed,
+      fractured,
+      alive,
+      x,
+      y,
+      z
+    } = params && typeof params === 'object' ? params : {};
+
+    const code = typeof roomCode === 'string' ? roomCode.trim().toUpperCase() : '';
     const pid = sanitizeId(playerId);
     if (code.length !== 4 || !pid) {
       return { statusCode: 400, body: { ok: false, error: 'Invalid room code or playerId.' } };
@@ -186,27 +446,44 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
     const existing = room.players.get(pid);
     if (existing) {
       existing.name = sanitizeName(name, existing.name);
+      applySelfPatch(existing, {
+        species,
+        skin,
+        growth,
+        x,
+        y,
+        z,
+        hp,
+        maxHp,
+        bleed,
+        fractured,
+        alive
+      });
       existing.lastSeen = now;
     } else {
       if (room.players.size >= MAX_PLAYERS) {
         return { statusCode: 409, body: { ok: false, error: 'Room is full.' } };
       }
-      room.players.set(pid, {
+      const player = createPlayerRecord({
         id: pid,
-        name: sanitizeName(name, 'Rider'),
+        name: sanitizeName(name, 'Survivor'),
         color: pickColor(room.players),
-        x: 0,
-        y: 0,
-        z: 72,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        heading: 0,
-        speed: 0,
-        tipped: false,
-        holdTime: 0,
-        lastSeen: now
+        species,
+        skin,
+        growth,
+        now
       });
+      applySelfPatch(player, {
+        x,
+        y,
+        z,
+        hp,
+        maxHp,
+        bleed,
+        fractured,
+        alive
+      });
+      room.players.set(pid, player);
     }
     room.updatedAt = now;
 
@@ -218,13 +495,15 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
         hostId: room.hostId,
         status: room.status,
         settings: room.settings,
-        players: serializePlayers(room)
+        players: serializePlayers(room),
+        state: room.state
       }
     };
   }
 
-  function leaveRoom({ roomCode, playerId }) {
-    const code = String(roomCode || '').trim().toUpperCase();
+  function leaveRoom(params = {}) {
+    const { roomCode, playerId } = params && typeof params === 'object' ? params : {};
+    const code = typeof roomCode === 'string' ? roomCode.trim().toUpperCase() : '';
     const pid = sanitizeId(playerId);
     const room = rooms.get(code);
     if (room && pid) {
@@ -240,8 +519,9 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
     return { statusCode: 200, body: { ok: true } };
   }
 
-  function startRoom({ roomCode, playerId, settings }) {
-    const code = String(roomCode || '').trim().toUpperCase();
+  function startRoom(params = {}) {
+    const { roomCode, playerId, settings } = params && typeof params === 'object' ? params : {};
+    const code = typeof roomCode === 'string' ? roomCode.trim().toUpperCase() : '';
     const pid = sanitizeId(playerId);
     const now = Date.now();
     const room = pruneRoom(code, now);
@@ -249,7 +529,7 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
       return { statusCode: 404, body: { ok: false, error: 'Room not found.' } };
     }
     if (room.hostId !== pid) {
-      return { statusCode: 403, body: { ok: false, error: 'Only the host can start the match.' } };
+      return { statusCode: 403, body: { ok: false, error: 'Only the host can start the ecosystem.' } };
     }
 
     if (settings && typeof settings === 'object') {
@@ -271,13 +551,26 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
         hostId: room.hostId,
         status: room.status,
         settings: room.settings,
-        players: serializePlayers(room)
+        players: serializePlayers(room),
+        state: room.state
       }
     };
   }
 
-  function syncRoom({ roomCode, playerId, name, rtcOut, settings, self, hostState, claim }) {
-    const code = String(roomCode || '').trim().toUpperCase();
+  function syncRoom(params = {}) {
+    const {
+      roomCode,
+      playerId,
+      name,
+      rtcOut,
+      settings,
+      self,
+      hostState,
+      claim,
+      eventsOut
+    } = params && typeof params === 'object' ? params : {};
+
+    const code = typeof roomCode === 'string' ? roomCode.trim().toUpperCase() : '';
     const pid = sanitizeId(playerId);
     if (code.length !== 4 || !pid) {
       return { statusCode: 400, body: { ok: false, error: 'Invalid room code or playerId.' } };
@@ -294,52 +587,34 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
       if (room.players.size >= MAX_PLAYERS) {
         return { statusCode: 409, body: { ok: false, error: 'Room is full.' } };
       }
-      player = {
+      player = createPlayerRecord({
         id: pid,
-        name: sanitizeName(name, 'Rider'),
+        name: sanitizeName(name, 'Survivor'),
         color: pickColor(room.players),
-        x: 0,
-        y: 0,
-        z: 72,
-        vx: 0,
-        vy: 0,
-        vz: 0,
-        heading: 0,
-        speed: 0,
-        tipped: false,
-        holdTime: 0,
-        lastSeen: now
-      };
+        now
+      });
       room.players.set(pid, player);
     } else {
       if (name) player.name = sanitizeName(name, player.name);
       player.lastSeen = now;
     }
 
-    if (self && typeof self === 'object') {
-      if (typeof self.x === 'number') player.x = self.x;
-      if (typeof self.y === 'number') player.y = self.y;
-      if (typeof self.z === 'number') player.z = self.z;
-      if (typeof self.vx === 'number') player.vx = self.vx;
-      if (typeof self.vy === 'number') player.vy = self.vy;
-      if (typeof self.vz === 'number') player.vz = self.vz;
-      if (typeof self.heading === 'number') player.heading = self.heading;
-      if (typeof self.speed === 'number') player.speed = self.speed;
-      if (typeof self.tipped === 'boolean') player.tipped = self.tipped;
-    }
+    applySelfPatch(player, self);
 
     if (Array.isArray(rtcOut)) {
       for (const sig of rtcOut.slice(0, 20)) {
-        if (!sig || !sig.to || !sig.type) continue;
+        if (!sig || typeof sig !== 'object' || !sig.to || typeof sig.type !== 'string') continue;
+        const sigType = sig.type.trim().slice(0, 24);
+        if (!sigType) continue;
         const targetId = sanitizeId(sig.to);
-        if (!room.players.has(targetId)) continue;
+        if (!targetId || !room.players.has(targetId)) continue;
         let q = room.rtcQueues.get(targetId);
         if (!q) {
           q = [];
           room.rtcQueues.set(targetId, q);
         }
         if (q.length < 60) {
-          q.push({ from: pid, type: sig.type, data: sig.data });
+          q.push({ from: pid, type: sigType, data: sig.data });
         }
       }
     }
@@ -349,25 +624,25 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
       if (settings && typeof settings === 'object' && room.status === 'lobby') {
         room.settings = sanitizeSettings(settings, room.settings);
       }
-      if (hostState && typeof hostState === 'object') {
+      if (hostState && typeof hostState === 'object' && !Array.isArray(hostState)) {
         room.state = hostState;
-        if (hostState.holdTimes && typeof hostState.holdTimes === 'object') {
-          for (const [id, ht] of Object.entries(hostState.holdTimes)) {
-            const target = room.players.get(id);
-            if (target && typeof ht === 'number') target.holdTime = ht;
-          }
-        }
-        if (hostState.matchEnded || (typeof hostState.timeRemaining === 'number' && hostState.timeRemaining <= 0)) {
+        if (hostState.returnToLobby === true) {
           room.status = 'lobby';
         }
       }
-    } else if (claim && typeof claim === 'object' && typeof claim.kind === 'string') {
-      if (room.claimsQueue.length < 40) {
-        room.claimsQueue.push({
-          from: pid,
-          kind: claim.kind,
-          ts: typeof claim.ts === 'number' ? claim.ts : now
-        });
+    } else {
+      if (claim && typeof claim === 'object') {
+        const sanitized = sanitizeEventPayload(pid, claim, now);
+        if (sanitized && room.claimsQueue.length < 80) {
+          room.claimsQueue.push(sanitized);
+        }
+      }
+      if (Array.isArray(eventsOut)) {
+        for (const rawEv of eventsOut.slice(0, 20)) {
+          if (room.claimsQueue.length >= 80) break;
+          const sanitized = sanitizeEventPayload(pid, rawEv, now);
+          if (sanitized) room.claimsQueue.push(sanitized);
+        }
       }
     }
 
@@ -410,6 +685,26 @@ function createRoomStore({ playerTtlMs = PLAYER_TTL_MS, roomTtlMs = ROOM_TTL_MS 
   };
 }
 
+function parseJsonObject(rawStr) {
+  if (typeof rawStr !== 'string') {
+    throw Object.assign(new Error('Invalid JSON payload'), { statusCode: 400 });
+  }
+  if (Buffer.byteLength(rawStr, 'utf8') > MAX_BODY_BYTES) {
+    throw Object.assign(new Error('Payload too large'), { statusCode: 413 });
+  }
+  if (rawStr.length === 0) return {};
+  try {
+    const parsed = JSON.parse(rawStr);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw Object.assign(new Error('JSON payload must be an object'), { statusCode: 400 });
+    }
+    return parsed;
+  } catch (err) {
+    if (err && err.statusCode) throw err;
+    throw Object.assign(new Error('Invalid JSON payload'), { statusCode: 400 });
+  }
+}
+
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
     let total = 0;
@@ -429,9 +724,9 @@ function readJsonBody(req) {
         return;
       }
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
-      } catch {
-        reject(Object.assign(new Error('Invalid JSON payload'), { statusCode: 400 }));
+        resolve(parseJsonObject(Buffer.concat(chunks).toString('utf8')));
+      } catch (err) {
+        reject(err);
       }
     });
     req.on('error', reject);
@@ -442,7 +737,8 @@ function sendJson(res, statusCode, data) {
   const payload = JSON.stringify(data);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store'
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*'
   });
   res.end(payload);
 }
@@ -456,13 +752,19 @@ function createServer(options = {}) {
   cleanupTimer.unref();
 
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    let url;
+    try {
+      url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'Invalid request URL.' });
+    }
     const pathname = url.pathname;
 
     if (req.method === 'GET' && pathname === '/healthz') {
       return sendJson(res, 200, {
         ok: true,
         status: 'ok',
+        game: GAME_TITLE,
         version: VERSION,
         rooms: store.size
       });
@@ -477,17 +779,31 @@ function createServer(options = {}) {
       return;
     }
 
-    const apiPrefix = pathname.startsWith('/api/atv-tag/v1/')
-      ? '/api/atv-tag/v1'
-      : pathname.startsWith('/wp-json/atv-tag/v1/')
-        ? '/wp-json/atv-tag/v1'
-        : null;
+    const apiPrefix = pathname.startsWith('/api/tkc/v1/')
+      ? '/api/tkc/v1'
+      : pathname.startsWith('/api/atv-tag/v1/')
+        ? '/api/atv-tag/v1'
+        : pathname.startsWith('/wp-json/atv-tag/v1/')
+          ? '/wp-json/atv-tag/v1'
+          : null;
 
-    if (apiPrefix && req.method === 'POST') {
+    if (apiPrefix && req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type'
+      });
+      res.end();
+      return;
+    }
+
+    if (apiPrefix && (req.method === 'POST' || (req.method === 'GET' && url.searchParams.has('payload')))) {
       const subPath = pathname.slice(apiPrefix.length);
       let body;
       try {
-        body = await readJsonBody(req);
+        body = req.method === 'GET'
+          ? parseJsonObject(url.searchParams.get('payload') || '')
+          : await readJsonBody(req);
       } catch (err) {
         return sendJson(res, err.statusCode || 400, { ok: false, error: err.message });
       }
@@ -526,8 +842,15 @@ if (require.main === module) {
   const host = process.env.HOST || '0.0.0.0';
   const server = createServer();
   server.listen(port, host, () => {
-    console.log(`ATV Red Ball Tag server listening on http://${host}:${port}`);
+    console.log(`${GAME_TITLE} server v${VERSION} listening on http://${host}:${port}`);
   });
 }
 
-module.exports = { createServer, createRoomStore };
+module.exports = {
+  createServer,
+  createRoomStore,
+  sanitizeSettings,
+  clampNum,
+  applySelfPatch,
+  sanitizeEventPayload
+};

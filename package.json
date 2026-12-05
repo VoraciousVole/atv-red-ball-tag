@@ -1,7 +1,7 @@
 {
   "name": "atv-red-ball-tag",
-  "version": "1.4.8",
-  "description": "ATV Red Ball Tag 3D multiplayer web game with Node.js room/signaling server and Render Blueprint",
+  "version": "2.0.0",
+  "description": "Thy Kingdom Come — 3D Hell Creek Dinosaur Survival multiplayer web game",
   "main": "server.js",
   "engines": {
     "node": ">=20.0.0"
@@ -11,7 +11,9 @@
     "test": "node --test test/smoke.test.js"
   },
   "keywords": [
-    "atv",
+    "dinosaur",
+    "survival",
+    "hell-creek",
     "threejs",
     "multiplayer",
     "webrtc",
