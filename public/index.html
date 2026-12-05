@@ -84,7 +84,8 @@
       <div id="hud-menu-drawer" class="flex flex-col items-end gap-1.5">
         <button id="toggle-cam-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-sky-300 cursor-pointer">📷 Chase Cam</button>
         <button id="toggle-minimap-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-emerald-300 cursor-pointer">🗺️ Hide Map</button>
-        <button id="toggle-crt-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-amber-300 cursor-pointer">📺 WDL TV: ON</button>
+        <button id="toggle-crt-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-amber-300 cursor-pointer">📺 WDL TV</button>
+        <button id="toggle-music-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-emerald-300 cursor-pointer">🎵 Music: ON</button>
         <button id="reset-atv-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-amber-300 cursor-pointer">[R] Reset</button>
         <button id="hud-fs-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-sky-300 cursor-pointer">⛶ Fullscreen</button>
         <div class="flex items-center gap-1.5">
@@ -292,6 +293,16 @@
               <button type="button" data-map="timber_creek" data-label="TIMBER CREEK" data-sub="Woodland Creek &amp; Bridges" class="select-pill"></button>
               <button type="button" data-map="desert_dunes" data-label="DESERT DUNES" data-sub="760m Mega-Dunes &amp; Oasis" class="select-pill"></button>
               <button type="button" data-map="frozen_basin" data-label="FROZEN BASIN" data-sub="Snow &amp; Slippery Ice Lake" class="select-pill"></button>
+            </div>
+          </div>
+
+          <!-- Classic WDL Game Mode -->
+          <div class="wdl-menu-row">
+            <span class="font-wdl wdl-row-label text-sm sm:text-lg">Mode</span>
+            <div id="game-mode-group" class="flex items-center gap-1.5">
+              <button type="button" data-gmode="deathmatch" class="select-pill active rounded px-2 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-[10px] sm:text-xs">DEATHMATCH</button>
+              <button type="button" data-gmode="koth" class="select-pill rounded px-2 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-[10px] sm:text-xs">KING OF HILL</button>
+              <button type="button" data-gmode="ctf" class="select-pill rounded px-2 py-1 border border-slate-500/50 bg-slate-950/75 font-wdl text-[10px] sm:text-xs">CAPTURE FLAG</button>
             </div>
           </div>
 

@@ -121,6 +121,7 @@ function getGfx() { return GRAPHICS_PRESETS[graphicsQuality] || GRAPHICS_PRESETS
 
 const config = {
   mode: 'solo',
+  gameMode: 'deathmatch',
   playerName: 'Player 1',
   durationMinutes: 5,
   lives: 3,
@@ -216,11 +217,31 @@ let crtFilterEnabled = true;
 try { crtFilterEnabled = localStorage.getItem('wdl_crt_filter') !== '0'; } catch (e) {}
 let announcerPack = 'wdl';
 let secretMenuUnlocked = false;
+let musicEnabled = true;
 try {
   const savedPack = localStorage.getItem('wdl_announcer_pack');
   if (savedPack === 'willie' || savedPack === 'wdl') announcerPack = savedPack;
   secretMenuUnlocked = localStorage.getItem('wdl_secret_booth') === '1' || announcerPack === 'willie';
+  musicEnabled = localStorage.getItem('wdl_music_enabled') !== '0';
 } catch (e) {}
+const modeState = {
+  type: 'deathmatch',
+  koth: { x: 0, z: 0, y: 0, radius: 16, rotateTimer: 35, holderId: '', contested: false, mesh: null, ringMat: null, beamMat: null, targetScore: 60 },
+  ctf: {
+    scores: { blue: 0, red: 0 },
+    targetScore: 3,
+    bases: { blue: { x: 0, z: -78 }, red: { x: 0, z: 78 } },
+    flags: {
+      blue: { x: 0, z: -78, y: 0, carrierId: '', atBase: true, dropTimer: 0, mesh: null, baseMesh: null },
+      red:  { x: 0, z:  78, y: 0, carrierId: '', atBase: true, dropTimer: 0, mesh: null, baseMesh: null }
+    }
+  }
+};
+function isEnemyVehicle(a, b) {
+  if (!a || !b || a === b) return false;
+  if (modeState.type === 'ctf' && a.team && b.team && a.team === b.team) return false;
+  return true;
+}
 function triggerHitStop(dur) {
   if (hitStopCooldown > 0) return;
   hitStopTimer = Math.max(hitStopTimer, dur || 0.032);
@@ -241,6 +262,12 @@ class SoundEngine {
     this.voiceLoading = {};
     this.currentVoiceSrc = null;
     this.voiceBusyUntil = 0;
+    // Subtle procedural industrial big-beat arena soundtrack
+    this.musicGain = null;
+    this.musicTimer = null;
+    this.musicRunning = false;
+    this.musicStep = 0;
+    this.musicNextTime = 0;
     // Continuous multi-layer vehicle engine rig
     this.eng = null;
     this._lastChassis = '';
@@ -1073,6 +1100,146 @@ class SoundEngine {
       this._loadVoiceBuffer(id, pack).then((buf) => {
         if (buf && (performance.now() - nowMs) < 1500) startBuf(buf);
       });
+    }
+  }
+
+  _ensureMusicBus() {
+    if (!this.ctx || this.musicGain) return;
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = 0.0001;
+    this.musicGain.connect(this.masterGain || this.ctx.destination);
+  }
+
+  startMusic() {
+    if (!musicEnabled || !this.ctx) return;
+    this._ensureMusicBus();
+    if (this.musicRunning) return;
+    this.musicRunning = true;
+    this.musicStep = 0;
+    this.musicNextTime = this.ctx.currentTime + 0.08;
+    if (this.musicTimer) clearInterval(this.musicTimer);
+    this.musicTimer = setInterval(() => this._tickMusic(), 95);
+  }
+
+  stopMusic() {
+    this.musicRunning = false;
+    if (this.musicTimer) { clearInterval(this.musicTimer); this.musicTimer = null; }
+    if (this.musicGain && this.ctx) {
+      this.musicGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.14);
+    }
+  }
+
+  setMusicEnabled(on) {
+    musicEnabled = !!on;
+    try { localStorage.setItem('wdl_music_enabled', musicEnabled ? '1' : '0'); } catch (e) {}
+    if (!musicEnabled) this.stopMusic();
+    else if (matchActive && this.ctx) this.startMusic();
+  }
+
+  _tickMusic() {
+    if (!this.musicRunning || !this.ctx || !musicEnabled) return;
+    const now = this.ctx.currentTime;
+    const intense = (matchActive && (timeRemaining <= 32 || (arenaEventState && arenaEventState.activeTimer > 0)));
+    const voiceActive = performance.now() < this.voiceBusyUntil;
+    const targetVol = this.muted ? 0.0001 : (voiceActive ? 0.065 : (intense ? 0.19 : 0.145));
+    if (this.musicGain) {
+      this.musicGain.gain.setTargetAtTime(targetVol, now, 0.12);
+    }
+    const bpm = intense ? 132 : 122;
+    const stepDur = 60 / bpm / 4; // 16th note
+    while (this.musicNextTime < now + 0.18) {
+      this._scheduleMusicStep(this.musicStep, this.musicNextTime, stepDur, intense);
+      this.musicStep = (this.musicStep + 1) % 64;
+      this.musicNextTime += stepDur;
+    }
+  }
+
+  _scheduleMusicStep(step, t, stepDur, intense) {
+    const ctx = this.ctx;
+    const out = this.musicGain;
+    if (!ctx || !out) return;
+    const s16 = step % 16;
+    const bar = Math.floor(step / 16); // 0..3
+
+    // 1. Subtle punchy breakbeat kick (steps 0, 6, 10, + extra 14 when intense)
+    if (s16 === 0 || s16 === 6 || s16 === 10 || (intense && s16 === 14)) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(98, t);
+      o.frequency.exponentialRampToValueAtTime(38, t + 0.11);
+      g.gain.setValueAtTime(s16 === 0 ? 0.34 : 0.25, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.13);
+      o.connect(g); g.connect(out);
+      o.start(t); o.stop(t + 0.14);
+    }
+
+    // 2. Tight muted industrial snare on 4 and 12
+    if ((s16 === 4 || s16 === 12) && this.whiteBuf) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.whiteBuf;
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.value = 1280;
+      flt.Q.value = 1.4;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.18, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.095);
+      src.connect(flt); flt.connect(g); g.connect(out);
+      src.start(t, Math.random() * 1.2, 0.11);
+    }
+
+    // 3. Soft hi-hat pulse on offbeats (and 16ths when intense)
+    if ((s16 % 2 === 1 || (intense && s16 % 2 === 0)) && this.whiteBuf) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.whiteBuf;
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'highpass';
+      flt.frequency.value = 6400;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(s16 % 4 === 2 ? 0.065 : 0.038, t);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.04);
+      src.connect(flt); flt.connect(g); g.connect(out);
+      src.start(t, Math.random() * 1.2, 0.05);
+    }
+
+    // 4. Driving D-minor industrial bassline (warm low-passed sawtooth)
+    const bassRoots = [73.42, 73.42, 65.41, 55.0]; // D2, D2, C2, A1
+    const bassPattern = [1, 0, 1, 0, 0, 0, 1.189, 0, 1, 0, 1.335, 0, 0, 0, 1.189, 1];
+    const mult = bassPattern[s16];
+    if (mult > 0) {
+      const freq = bassRoots[bar] * mult * 0.5; // D1..G1 sub-bass range
+      const o = ctx.createOscillator();
+      const flt = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(freq, t);
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(intense ? 340 : 250, t);
+      flt.Q.value = 2.2;
+      g.gain.setValueAtTime(0.24, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + stepDur * 1.65);
+      o.connect(flt); flt.connect(g); g.connect(out);
+      o.start(t); o.stop(t + stepDur * 1.75);
+    }
+
+    // 5. Subtle industrial fifth power-chord stab on bar downbeats (and beat 10 when intense)
+    if (s16 === 0 || (intense && s16 === 10)) {
+      const root = bassRoots[bar];
+      const notes = [root, root * 1.498]; // Root + fifth
+      for (let n = 0; n < notes.length; n++) {
+        const o = ctx.createOscillator();
+        const flt = ctx.createBiquadFilter();
+        const g = ctx.createGain();
+        o.type = 'sawtooth';
+        o.frequency.setValueAtTime(notes[n], t);
+        flt.type = 'lowpass';
+        flt.frequency.setValueAtTime(intense ? 760 : 540, t);
+        g.gain.setValueAtTime(0.065, t);
+        g.gain.exponentialRampToValueAtTime(0.0008, t + stepDur * 2.8);
+        o.connect(flt); flt.connect(g); g.connect(out);
+        o.start(t); o.stop(t + stepDur * 2.9);
+      }
     }
   }
 }

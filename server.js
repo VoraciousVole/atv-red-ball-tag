@@ -18,6 +18,7 @@ const PLAYER_COLORS = [
   '#f43f5e'
 ];
 const VALID_MAPS = new Set(['steel_mill', 'pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail']);
+const VALID_GAME_MODES = new Set(['deathmatch', 'koth', 'ctf']);
 const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
 const VALID_DURATIONS = new Set([1, 3, 5, 10, 15]);
 const VALID_TANKS = new Set(['abrams', 'goliath', 'rhino', 'mototank', 'hovertank', 'inferno', 'hornet']);
@@ -62,6 +63,7 @@ function sanitizeSettings(input = {}, base = {}) {
   const botCountNum = Number(input.botCount ?? base.botCount ?? 3);
   const difficulty = String(input.difficulty ?? base.difficulty ?? 'medium');
   const map = String(input.map ?? base.map ?? 'steel_mill');
+  const gameMode = String(input.gameMode ?? base.gameMode ?? 'deathmatch');
 
   return {
     duration: VALID_DURATIONS.has(durationNum) ? durationNum : 5,
@@ -69,7 +71,8 @@ function sanitizeSettings(input = {}, base = {}) {
     modBudget: Number.isFinite(modBudgetNum) ? Math.max(0, Math.min(5, Math.round(modBudgetNum))) : 3,
     botCount: Number.isFinite(botCountNum) ? Math.max(0, Math.min(6, Math.round(botCountNum))) : 3,
     difficulty: VALID_DIFFICULTIES.has(difficulty) ? difficulty : 'medium',
-    map: VALID_MAPS.has(map) ? map : 'steel_mill'
+    map: VALID_MAPS.has(map) ? map : 'steel_mill',
+    gameMode: VALID_GAME_MODES.has(gameMode) ? gameMode : 'deathmatch'
   };
 }
 

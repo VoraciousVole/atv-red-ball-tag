@@ -316,9 +316,11 @@ function updateParticles(dt) {
 }
 
 class ATV {
-  constructor({ id, name, color, hexColor, isPlayer, isRemote, startX, startZ, tankClass, mods }) {
+  constructor({ id, name, color, hexColor, isPlayer, isRemote, startX, startZ, tankClass, mods, team }) {
     this.id = id; this.name = name; this.color = color; this.hexColor = hexColor;
     this.isPlayer = !!isPlayer; this.isRemote = !!isRemote;
+    this.team = team || '';
+    this.modeScore = 0;
     this.tankClass = tankClass || 'abrams';
     this.mods = Object.assign({ gun: 'stock', engine: 'stock', utility: 'none' }, mods || {});
     this.loadout = (typeof resolveTankLoadout === 'function')
@@ -639,21 +641,46 @@ class ATV {
       }
     }
 
-    // 2. Find closest alive uncloaked enemy
+    // 2. Find closest alive uncloaked ENEMY (ignores teammates in CTF)
     let enemy = null, enemyDist = Infinity;
     for (let i = 0; i < atvs.length; i++) {
       const a = atvs[i];
-      if (a === this || !a.alive || a.respawnTimer > 0 || a.cloakTimer > 0) continue;
+      if (!isEnemyVehicle(this, a) || !a.alive || a.respawnTimer > 0 || a.cloakTimer > 0) continue;
       const d = Math.hypot(a.pos.x - this.pos.x, a.pos.z - this.pos.z);
       if (d < enemyDist) { enemyDist = d; enemy = a; }
     }
 
     let parkingBay = false;
+    let modeObjTarget = null;
+    if (modeState.type === 'koth' && modeState.koth.mesh) {
+      const k = modeState.koth;
+      if (Math.hypot(k.x - this.pos.x, k.z - this.pos.z) > k.radius * 0.72) {
+        modeObjTarget = { x: k.x, z: k.z };
+      }
+    } else if (modeState.type === 'ctf' && this.team) {
+      const enemyTm = this.team === 'blue' ? 'red' : 'blue';
+      const ownFlag = modeState.ctf.flags[this.team];
+      const enemyFlag = modeState.ctf.flags[enemyTm];
+      const ownBase = modeState.ctf.bases[this.team];
+      if (enemyFlag.carrierId === this.id) {
+        modeObjTarget = { x: ownBase.x, z: ownBase.z };
+      } else if (!ownFlag.atBase && !ownFlag.carrierId) {
+        modeObjTarget = { x: ownFlag.x, z: ownFlag.z };
+      } else if (ownFlag.carrierId) {
+        const thief = atvs.find((x) => x.id === ownFlag.carrierId);
+        if (thief) modeObjTarget = { x: thief.pos.x, z: thief.pos.z };
+      } else if (!enemyFlag.carrierId) {
+        modeObjTarget = { x: enemyFlag.x, z: enemyFlag.z };
+      }
+    }
+
     if (pickTarget && pickTarget.type === 'overcharge') {
       targetX = pickTarget.x; targetZ = pickTarget.z;
     } else if (bayTarget && (!pickTarget || pickTarget.type !== 'health' || bayDist <= pickDist)) {
       targetX = bayTarget.x; targetZ = bayTarget.z;
       parkingBay = true;
+    } else if (modeObjTarget) {
+      targetX = modeObjTarget.x; targetZ = modeObjTarget.z;
     } else if (pickTarget && (hpRatio < 0.48 || pickDist < 34)) {
       targetX = pickTarget.x; targetZ = pickTarget.z;
     } else if (enemy) {
@@ -702,6 +729,8 @@ class ATV {
     this.tipped = !!s.tipped; this.speed = s.speed || 0;
     this.vel.set(s.vx || 0, s.vy || 0, s.vz || 0);
     if (typeof s.turretYaw === 'number') this.netTurretYaw = s.turretYaw;
+    if (typeof s.modeScore === 'number') this.modeScore = s.modeScore;
+    if (typeof s.team === 'string') this.team = s.team;
     if (typeof s.hp === 'number') this.hp = s.hp;
     if (typeof s.lives === 'number') this.lives = s.lives;
     if (typeof s.kills === 'number') this.kills = s.kills;
@@ -768,7 +797,7 @@ class ATV {
       let hasLock = false;
       for (let i = 0; i < atvs.length; i++) {
         const foe = atvs[i];
-        if (foe === this || !foe.alive || foe.respawnTimer > 0 || foe.cloakTimer > 0) continue;
+        if (!isEnemyVehicle(this, foe) || !foe.alive || foe.respawnTimer > 0 || foe.cloakTimer > 0) continue;
         const dx = foe.pos.x - this.pos.x, dz = foe.pos.z - this.pos.z;
         const hd = Math.hypot(dx, dz);
         if (hd < 3.5 || hd > bestDist) continue;
@@ -1486,6 +1515,26 @@ function renderMinimap() {
       ctx.stroke();
     }
   }
+  // KOTH Broadcast Zone or CTF Team Bases & Flags on minimap
+  if (modeState.type === 'koth' && modeState.koth.mesh) {
+    const k = modeState.koth;
+    const kr = Math.max(6, (k.radius / ARENA_HALF) * (half - 8));
+    ctx.fillStyle = k.contested ? 'rgba(239, 68, 68, 0.28)' : 'rgba(250, 204, 21, 0.25)';
+    ctx.strokeStyle = k.contested ? '#ef4444' : '#facc15';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(toX(k.x), toY(k.z), kr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  } else if (modeState.type === 'ctf') {
+    ['blue', 'red'].forEach((tm) => {
+      const base = modeState.ctf.bases[tm];
+      const fl = modeState.ctf.flags[tm];
+      const col = tm === 'blue' ? '#38bdf8' : '#ef4444';
+      ctx.strokeStyle = col; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(toX(base.x), toY(base.z), 5.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.strokeStyle = '#fef08a'; ctx.lineWidth = fl.atBase ? 1 : 2;
+      ctx.beginPath(); ctx.arc(toX(fl.x), toY(fl.z), fl.atBase ? 3.5 : 4.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    });
+  }
   // Alive uncloaked vehicles
   for (let i = 0; i < atvs.length; i++) {
     const a = atvs[i];
@@ -1517,6 +1566,29 @@ function updateHUD() {
   } else if (playerATV && playerATV.respawnTimer > 0) {
     bEl.textContent = `RESPAWNING IN ${playerATV.respawnTimer.toFixed(1)}s`;
     bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-amber-500/25 border border-amber-400/50 text-amber-200 whitespace-nowrap';
+  } else if (modeState.type === 'koth') {
+    const k = modeState.koth;
+    const pPts = playerATV ? Math.floor(playerATV.modeScore || 0) : 0;
+    if (k.contested) {
+      bEl.textContent = `ZONE CONTESTED! (${pPts}/${k.targetScore})`;
+      bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-red-600/35 border border-red-400/60 text-red-200 whitespace-nowrap';
+    } else if (playerATV && k.holderId === playerATV.id) {
+      bEl.textContent = `👑 HOLDING ZONE ${pPts}/${k.targetScore}`;
+      bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-amber-500/30 border border-amber-300/70 text-amber-200 whitespace-nowrap';
+    } else {
+      bEl.textContent = `HILL: ${pPts}/${k.targetScore} PTS`;
+      bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 whitespace-nowrap';
+    }
+  } else if (modeState.type === 'ctf') {
+    const bSc = modeState.ctf.scores.blue, rSc = modeState.ctf.scores.red;
+    const holdingFlag = playerATV && (modeState.ctf.flags.red.carrierId === playerATV.id || modeState.ctf.flags.blue.carrierId === playerATV.id);
+    if (holdingFlag) {
+      bEl.textContent = `🚩 RETURN FLAG! (${bSc}-${rSc})`;
+      bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-amber-500/35 border border-amber-300/70 text-amber-200 whitespace-nowrap';
+    } else {
+      bEl.textContent = `BLUE ${bSc} — ${rSc} RED`;
+      bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 whitespace-nowrap';
+    }
   } else {
     bEl.textContent = `${aliveCount} TANKS ALIVE`;
     bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 whitespace-nowrap';
@@ -1567,8 +1639,13 @@ function updateHUD() {
 
     const livesEl = document.getElementById('hud-lives-text');
     if (livesEl) {
-      livesEl.textContent = playerATV.lives > 0 ? '♥'.repeat(Math.min(7, playerATV.lives)) : 'OUT';
-      livesEl.className = playerATV.lives > 1 ? 'font-arcade text-sm font-bold text-rose-400 tracking-wider' : 'font-arcade text-sm font-bold text-red-500 tracking-wider';
+      if (modeState.type !== 'deathmatch') {
+        livesEl.textContent = modeState.type === 'ctf' ? `${(playerATV.team || 'blue').toUpperCase()} TEAM` : '∞ RESPAWN';
+        livesEl.className = 'font-arcade text-xs font-bold text-sky-300 tracking-wider';
+      } else {
+        livesEl.textContent = playerATV.lives > 0 ? '♥'.repeat(Math.min(7, playerATV.lives)) : 'OUT';
+        livesEl.className = playerATV.lives > 1 ? 'font-arcade text-sm font-bold text-rose-400 tracking-wider' : 'font-arcade text-sm font-bold text-red-500 tracking-wider';
+      }
     }
     const killsEl = document.getElementById('hud-kills-text');
     if (killsEl) killsEl.textContent = `${playerATV.kills} KILLS`;
@@ -1608,7 +1685,11 @@ function updateHUD() {
     }
   }
 
-  const sorted = [...atvs].sort((a, b) => (b.alive - a.alive) || (b.lives - a.lives) || (b.kills - a.kills) || (b.hp - a.hp));
+  const sorted = [...atvs].sort((a, b) => {
+    if (modeState.type === 'koth') return ((b.modeScore || 0) - (a.modeScore || 0)) || (b.kills - a.kills);
+    if (modeState.type === 'ctf') return ((b.modeScore || 0) - (a.modeScore || 0)) || (b.kills - a.kills);
+    return (b.alive - a.alive) || (b.lives - a.lives) || (b.kills - a.kills) || (b.hp - a.hp);
+  });
   document.getElementById('leaderboard-list').innerHTML = sorted.map((a, idx) => `
     <div class="flex items-center justify-between px-2 py-0.5 rounded-lg ${!a.alive ? 'bg-slate-900/40 opacity-45' : (a.isPlayer ? 'bg-sky-500/20 border border-sky-400/40' : 'bg-white/5')}">
       <div class="flex items-center gap-1.5 truncate">
@@ -1617,8 +1698,11 @@ function updateHUD() {
         <span class="font-semibold truncate ${a.isPlayer ? 'text-sky-300' : 'text-slate-100'}">${a.name}</span>
       </div>
       <div class="flex items-center gap-1.5 ml-1.5 shrink-0 font-arcade text-[11px] font-bold">
-        <span class="text-amber-300">${a.kills}K</span>
-        <span class="${a.alive ? 'text-rose-400' : 'text-slate-500'}">${a.alive ? '♥' + a.lives : 'OUT'}</span>
+        ${modeState.type === 'koth'
+          ? `<span class="text-amber-300">${Math.floor(a.modeScore || 0)}P</span><span class="text-slate-400">${a.kills}K</span>`
+          : (modeState.type === 'ctf'
+            ? `<span class="${a.team === 'blue' ? 'text-sky-300' : 'text-red-400'}">${(a.team || '').toUpperCase()}</span><span class="text-amber-300">${a.kills}K</span>`
+            : `<span class="text-amber-300">${a.kills}K</span><span class="${a.alive ? 'text-rose-400' : 'text-slate-500'}">${a.alive ? '♥' + a.lives : 'OUT'}</span>`)}
       </div>
     </div>`).join('');
 }

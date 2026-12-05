@@ -200,6 +200,7 @@ function buildHostSnapshot() {
       vx: +a.vel.x.toFixed(2), vy: +a.vel.y.toFixed(2), vz: +a.vel.z.toFixed(2),
       heading: +a.heading.toFixed(3), turretYaw: +(a.turretYaw || 0).toFixed(3), speed: +a.speed.toFixed(2), tipped: a.tipped,
       hp: Math.round(a.hp), lives: a.lives, kills: a.kills, alive: a.alive,
+      team: a.team || '', modeScore: +(a.modeScore || 0).toFixed(1),
       respawnTimer: +a.respawnTimer.toFixed(2),
       spawnShieldTimer: +a.spawnShieldTimer.toFixed(2),
       shieldBoostTimer: +a.shieldBoostTimer.toFixed(2),
@@ -211,11 +212,22 @@ function buildHostSnapshot() {
     if (a.id.startsWith('bot_')) bots.push(snap);
     else players[a.id] = snap;
   });
+  const modeSnap = { type: modeState.type };
+  if (modeState.type === 'koth') {
+    modeSnap.koth = { x: +modeState.koth.x.toFixed(1), z: +modeState.koth.z.toFixed(1), y: +modeState.koth.y.toFixed(1), h: modeState.koth.holderId, c: modeState.koth.contested };
+  } else if (modeState.type === 'ctf') {
+    modeSnap.ctf = {
+      sb: modeState.ctf.scores.blue, sr: modeState.ctf.scores.red,
+      fb: { x: +modeState.ctf.flags.blue.x.toFixed(1), z: +modeState.ctf.flags.blue.z.toFixed(1), c: modeState.ctf.flags.blue.carrierId, b: modeState.ctf.flags.blue.atBase },
+      fr: { x: +modeState.ctf.flags.red.x.toFixed(1), z: +modeState.ctf.flags.red.z.toFixed(1), c: modeState.ctf.flags.red.carrierId, b: modeState.ctf.flags.red.atBase }
+    };
+  }
   return {
     timeRemaining: +timeRemaining.toFixed(2),
     bots,
     players,
     holdTimes,
+    mode: modeSnap,
     brokenIds: destructibles.filter((d) => !d.intact).map((d) => d.id),
     bays: repairBays.map((b) => ({ id: b.id, c: Math.round(b.charge), cd: +b.cooldown.toFixed(1) }))
   };
@@ -224,6 +236,25 @@ function buildHostSnapshot() {
 function applyHostSnapshot(s) {
   if (!s) return;
   if (typeof s.timeRemaining === 'number') timeRemaining = s.timeRemaining;
+  if (s.mode) {
+    if (s.mode.koth && modeState.type === 'koth') {
+      modeState.koth.x = s.mode.koth.x; modeState.koth.z = s.mode.koth.z; modeState.koth.y = s.mode.koth.y;
+      modeState.koth.holderId = s.mode.koth.h || ''; modeState.koth.contested = !!s.mode.koth.c;
+    } else if (s.mode.ctf && modeState.type === 'ctf') {
+      modeState.ctf.scores.blue = s.mode.ctf.sb || 0;
+      modeState.ctf.scores.red = s.mode.ctf.sr || 0;
+      if (s.mode.ctf.fb) {
+        const fb = modeState.ctf.flags.blue;
+        fb.x = s.mode.ctf.fb.x; fb.z = s.mode.ctf.fb.z; fb.y = getTerrainHeight(fb.x, fb.z);
+        fb.carrierId = s.mode.ctf.fb.c || ''; fb.atBase = !!s.mode.ctf.fb.b;
+      }
+      if (s.mode.ctf.fr) {
+        const fr = modeState.ctf.flags.red;
+        fr.x = s.mode.ctf.fr.x; fr.z = s.mode.ctf.fr.z; fr.y = getTerrainHeight(fr.x, fr.z);
+        fr.carrierId = s.mode.ctf.fr.c || ''; fr.atBase = !!s.mode.ctf.fr.b;
+      }
+    }
+  }
   if (Array.isArray(s.brokenIds)) {
     for (let i = 0; i < destructibles.length; i++) {
       const d = destructibles[i];
@@ -247,7 +278,7 @@ function applyHostSnapshot(s) {
     s.bots.forEach((b) => {
       let a = atvs.find((x) => x.id === b.id);
       if (!a) {
-        a = new ATV({ id: b.id, name: b.name, color: b.color, hexColor: parseInt(b.color.replace('#', ''), 16), isPlayer: false, isRemote: true, startX: b.x, startZ: b.z, tankClass: b.tankClass, mods: b.mods });
+        a = new ATV({ id: b.id, name: b.name, color: b.color, hexColor: parseInt(b.color.replace('#', ''), 16), isPlayer: false, isRemote: true, startX: b.x, startZ: b.z, tankClass: b.tankClass, mods: b.mods, team: b.team });
         atvs.push(a);
       }
       a.applyNetSnapshot(b);
@@ -267,6 +298,8 @@ function applyHostSnapshot(s) {
           if (typeof p.hp === 'number') a.hp = p.hp;
           if (typeof p.lives === 'number') a.lives = p.lives;
           if (typeof p.kills === 'number') a.kills = p.kills;
+          if (typeof p.modeScore === 'number') a.modeScore = p.modeScore;
+          if (typeof p.team === 'string') a.team = p.team;
           if (typeof p.alive === 'boolean') a.alive = p.alive;
           if (typeof p.respawnTimer === 'number') a.respawnTimer = p.respawnTimer;
           if (typeof p.spawnShieldTimer === 'number') a.spawnShieldTimer = p.spawnShieldTimer;
@@ -305,7 +338,7 @@ async function syncRoomOnce() {
   const body = { roomCode: mp.roomCode, playerId: mp.playerId, name: config.playerName, tankClass: config.tankClass, mods: config.mods };
   if (mp.rtcOutQueue.length) { body.rtcOut = mp.rtcOutQueue.splice(0, 20); }
   if (mp.isHost && !matchActive) {
-    body.settings = { duration: config.durationMinutes, lives: config.lives, modBudget: config.modBudget, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
+    body.settings = { duration: config.durationMinutes, lives: config.lives, modBudget: config.modBudget, botCount: config.botCount, difficulty: config.difficulty, map: config.map, gameMode: config.gameMode };
   }
   if (matchActive && playerATV) {
     body.self = { x: playerATV.pos.x, y: playerATV.pos.y, z: playerATV.pos.z, vx: playerATV.vel.x, vy: playerATV.vel.y, vz: playerATV.vel.z, heading: playerATV.heading, turretYaw: +(playerATV.turretYaw || 0).toFixed(3), speed: playerATV.speed, tipped: playerATV.tipped };
@@ -339,6 +372,10 @@ async function syncRoomOnce() {
       if (data.settings.map && data.settings.map !== currentMapId) {
         loadMap(data.settings.map);
         syncMapPills(data.settings.map);
+      }
+      if (data.settings.gameMode) {
+        config.gameMode = data.settings.gameMode;
+        document.querySelectorAll('#game-mode-group .select-pill').forEach((b) => b.classList.toggle('active', b.dataset.gmode === config.gameMode));
       }
     }
 
@@ -435,18 +472,33 @@ function startSoloMatch() {
   config.playerName = document.getElementById('player-name-input').value.trim() || 'Player 1';
   if (currentMapId !== config.map) loadMap(config.map);
   timeRemaining = config.durationMinutes * 60; stealImmunityTimer = 0;
+  const gMode = config.gameMode || 'deathmatch';
   document.getElementById('hud-diff-tag').textContent = DIFFICULTY_CONFIG[config.difficulty].label;
+  if (typeof spawnModeObjectives === 'function') spawnModeObjectives(gMode);
   const total = 1 + config.botCount;
   for (let i = 0; i < total; i++) {
-    const ang = (i / total) * Math.PI * 2, sx = Math.sin(ang) * 72, sz = Math.cos(ang) * 72;
+    const isCtf = gMode === 'ctf';
+    const team = isCtf ? (i % 2 === 0 ? 'blue' : 'red') : '';
+    let sx, sz;
+    if (isCtf) {
+      const base = modeState.ctf.bases[team];
+      const off = (Math.floor(i / 2) - 0.5) * 14;
+      sx = base.x + off;
+      sz = base.z + (team === 'blue' ? 12 : -12);
+    } else {
+      const ang = (i / total) * Math.PI * 2;
+      sx = Math.sin(ang) * 72; sz = Math.cos(ang) * 72;
+    }
+    const teamCol = team === 'blue' ? '#38bdf8' : '#ef4444';
+    const teamHex = team === 'blue' ? 0x0284c7 : 0xdc2626;
     if (i === 0) {
-      playerATV = new ATV({ id: 'solo_player', name: config.playerName, color: '#38bdf8', hexColor: 0x0284c7, isPlayer: true, isRemote: false, startX: sx, startZ: sz, tankClass: config.tankClass, mods: config.mods });
+      playerATV = new ATV({ id: 'solo_player', name: config.playerName, color: isCtf ? teamCol : '#38bdf8', hexColor: isCtf ? teamHex : 0x0284c7, isPlayer: true, isRemote: false, startX: sx, startZ: sz, tankClass: config.tankClass, mods: config.mods, team });
       atvs.push(playerATV);
     } else {
       const prof = BOT_PROFILES[(i - 1) % BOT_PROFILES.length];
       const botClass = BOT_TANK_ROSTER[(i - 1) % BOT_TANK_ROSTER.length];
       const botMods = pickBotMods(i - 1, config.modBudget);
-      atvs.push(new ATV({ id: 'bot_' + i, name: prof.name, color: prof.color, hexColor: prof.hex, isPlayer: false, isRemote: false, startX: sx, startZ: sz, tankClass: botClass, mods: botMods }));
+      atvs.push(new ATV({ id: 'bot_' + i, name: prof.name, color: isCtf ? teamCol : prof.color, hexColor: isCtf ? teamHex : prof.hex, isPlayer: false, isRemote: false, startX: sx, startZ: sz, tankClass: botClass, mods: botMods, team }));
     }
   }
   if (redBall) { redBall.group.visible = false; redBall.shadow.visible = false; }
@@ -458,9 +510,11 @@ function startSoloMatch() {
   if (typeof sound !== 'undefined' && sound.preloadVoiceLines) {
     sound.preloadVoiceLines(['match_start', 'first_blood', 'double_wreck', 'rampage', 'heavy_crush', 'rear_shred', 'knockout', 'times_up', 'slag_surge', 'overcharge_drop', 'overcharge_claimed', 'thirty_seconds', 'pit_stop', 'train_watch', 'crater']);
   }
+  if (typeof sound !== 'undefined' && sound.startMusic) sound.startMusic();
   if (typeof triggerAnnouncer === 'function') {
+    const modeSub = gMode === 'koth' ? 'HOLD THE HILL TO 60 PTS!' : (gMode === 'ctf' ? 'CAPTURE THE ENEMY FLAG — FIRST TO 3!' : 'CRUSH OR BE CRUSHED!');
     const mapLabel = (document.querySelector('#map-group .select-pill.active')?.dataset.label || currentMapId.replace(/_/g, ' ')).toUpperCase();
-    triggerAnnouncer('LIVE WDL BROADCAST', mapLabel + ' — CRUSH OR BE CRUSHED!', '#facc15', true, 'match_start');
+    triggerAnnouncer('LIVE WDL BROADCAST', `${mapLabel} — ${modeSub}`, '#facc15', true, 'match_start');
   }
   matchActive = true;
   document.getElementById('setup-overlay').classList.add('hidden');
@@ -475,6 +529,8 @@ function launchMultiplayerArena(settings) {
   if (typeof clearCombatEntities === 'function') clearCombatEntities();
   const mapToUse = settings.map || config.map || 'steel_mill';
   if (currentMapId !== mapToUse) loadMap(mapToUse);
+  const gMode = settings.gameMode || config.gameMode || 'deathmatch';
+  config.gameMode = gMode;
   timeRemaining = (settings.duration || config.durationMinutes) * 60;
   config.lives = settings.lives || config.lives || 3;
   if (typeof settings.modBudget === 'number') {
@@ -483,6 +539,7 @@ function launchMultiplayerArena(settings) {
   }
   stealImmunityTimer = 0;
   document.getElementById('hud-diff-tag').textContent = DIFFICULTY_CONFIG[settings.difficulty || config.difficulty].label;
+  if (typeof spawnModeObjectives === 'function') spawnModeObjectives(gMode);
 
   const roster = [...mp.players];
   if (!roster.some((p) => p.id === mp.playerId)) {
@@ -490,24 +547,48 @@ function launchMultiplayerArena(settings) {
   }
   const botCount = mp.isHost ? (settings.botCount ?? config.botCount) : 0;
   const total = roster.length + botCount;
+  const isCtf = gMode === 'ctf';
   roster.forEach((p, idx) => {
-    const ang = (idx / Math.max(1, total)) * Math.PI * 2, sx = Math.sin(ang) * 72, sz = Math.cos(ang) * 72;
+    const team = isCtf ? (idx % 2 === 0 ? 'blue' : 'red') : '';
+    let sx, sz;
+    if (isCtf) {
+      const base = modeState.ctf.bases[team];
+      sx = base.x + (Math.floor(idx / 2) - 0.5) * 14;
+      sz = base.z + (team === 'blue' ? 12 : -12);
+    } else {
+      const ang = (idx / Math.max(1, total)) * Math.PI * 2;
+      sx = Math.sin(ang) * 72; sz = Math.cos(ang) * 72;
+    }
     const isMe = (p.id === mp.playerId);
+    const col = isCtf ? (team === 'blue' ? '#38bdf8' : '#ef4444') : (p.color || '#38bdf8');
     const atv = new ATV({
-      id: p.id, name: p.name, color: p.color || '#38bdf8',
-      hexColor: parseInt((p.color || '#38bdf8').replace('#', ''), 16),
+      id: p.id, name: p.name, color: col,
+      hexColor: parseInt(col.replace('#', ''), 16),
       isPlayer: isMe, isRemote: !isMe, startX: sx, startZ: sz,
       tankClass: isMe ? config.tankClass : (p.tankClass || 'abrams'),
-      mods: isMe ? config.mods : (p.mods || null)
+      mods: isMe ? config.mods : (p.mods || null),
+      team
     });
     atvs.push(atv);
     if (isMe) playerATV = atv;
   });
   for (let b = 0; b < botCount; b++) {
-    const idx = roster.length + b, ang = (idx / total) * Math.PI * 2, prof = BOT_PROFILES[b % BOT_PROFILES.length];
+    const idx = roster.length + b, prof = BOT_PROFILES[b % BOT_PROFILES.length];
+    const team = isCtf ? (idx % 2 === 0 ? 'blue' : 'red') : '';
+    let sx, sz;
+    if (isCtf) {
+      const base = modeState.ctf.bases[team];
+      sx = base.x + (Math.floor(idx / 2) - 0.5) * 14;
+      sz = base.z + (team === 'blue' ? 12 : -12);
+    } else {
+      const ang = (idx / total) * Math.PI * 2;
+      sx = Math.sin(ang) * 72; sz = Math.cos(ang) * 72;
+    }
     const botClass = BOT_TANK_ROSTER[b % BOT_TANK_ROSTER.length];
     const botMods = pickBotMods(b, config.modBudget);
-    atvs.push(new ATV({ id: 'bot_' + b, name: prof.name, color: prof.color, hexColor: prof.hex, isPlayer: false, isRemote: false, startX: Math.sin(ang) * 72, startZ: Math.cos(ang) * 72, tankClass: botClass, mods: botMods }));
+    const col = isCtf ? (team === 'blue' ? '#38bdf8' : '#ef4444') : prof.color;
+    const hex = isCtf ? (team === 'blue' ? 0x0284c7 : 0xdc2626) : prof.hex;
+    atvs.push(new ATV({ id: 'bot_' + b, name: prof.name, color: col, hexColor: hex, isPlayer: false, isRemote: false, startX: sx, startZ: sz, tankClass: botClass, mods: botMods, team }));
   }
   if (redBall) { redBall.group.visible = false; redBall.shadow.visible = false; }
   if (typeof spawnArenaPickups === 'function') spawnArenaPickups();
@@ -518,9 +599,11 @@ function launchMultiplayerArena(settings) {
   if (typeof sound !== 'undefined' && sound.preloadVoiceLines) {
     sound.preloadVoiceLines(['match_start', 'first_blood', 'double_wreck', 'rampage', 'heavy_crush', 'rear_shred', 'knockout', 'times_up', 'slag_surge', 'overcharge_drop', 'overcharge_claimed', 'thirty_seconds', 'pit_stop', 'train_watch', 'crater']);
   }
+  if (typeof sound !== 'undefined' && sound.startMusic) sound.startMusic();
   if (typeof triggerAnnouncer === 'function') {
+    const modeSub = gMode === 'koth' ? 'HOLD THE HILL TO 60 PTS!' : (gMode === 'ctf' ? 'CAPTURE THE ENEMY FLAG — FIRST TO 3!' : 'CRUSH OR BE CRUSHED!');
     const mapLabel = (document.querySelector('#map-group .select-pill.active')?.dataset.label || currentMapId.replace(/_/g, ' ')).toUpperCase();
-    triggerAnnouncer('LIVE WDL BROADCAST', mapLabel + ' — CRUSH OR BE CRUSHED!', '#facc15', true, 'match_start');
+    triggerAnnouncer('LIVE WDL BROADCAST', `${mapLabel} — ${modeSub}`, '#facc15', true, 'match_start');
   }
   matchActive = true;
   document.getElementById('setup-overlay').classList.add('hidden');
@@ -533,7 +616,9 @@ function launchMultiplayerArena(settings) {
 function endMatch() {
   if (!matchActive) return;
   matchActive = false;
-  sound.updateEngine(0, false); sound.playFanfare();
+  sound.updateEngine(0, false);
+  if (sound.stopMusic) sound.stopMusic();
+  sound.playFanfare();
   if (timeRemaining <= 0 && sound.playVoiceLine) sound.playVoiceLine('times_up', true);
   if (mp.active && mp.isHost) {
     const hs = buildHostSnapshot(); hs.timeRemaining = 0; hs.matchEnded = true;
@@ -541,16 +626,34 @@ function endMatch() {
     Object.values(mp.peers).forEach((p) => { if (p.open && p.dc) try { p.dc.send(endPayload); } catch (e) {} });
     apiPost('/room/sync', { roomCode: mp.roomCode, playerId: mp.playerId, hostState: hs }).catch(() => {});
   }
-  const sorted = [...atvs].sort((a, b) => (b.alive - a.alive) || (b.lives - a.lives) || (b.kills - a.kills) || (b.hp - a.hp));
-  const w = sorted[0] || { name: 'Nobody', kills: 0, lives: 0 };
+  const sorted = [...atvs].sort((a, b) => {
+    if (modeState.type === 'koth' || modeState.type === 'ctf') return ((b.modeScore || 0) - (a.modeScore || 0)) || (b.kills - a.kills);
+    return (b.alive - a.alive) || (b.lives - a.lives) || (b.kills - a.kills) || (b.hp - a.hp);
+  });
+  const w = sorted[0] || { name: 'Nobody', kills: 0, lives: 0, modeScore: 0 };
   const reasonEl = document.getElementById('gameover-reason');
-  if (reasonEl) reasonEl.textContent = timeRemaining <= 0 ? 'Time Expired' : 'Last Tank Standing';
-  document.getElementById('winner-headline').textContent = `${w.name.toUpperCase()} WINS!`;
-  document.getElementById('winner-subtext').textContent = `${w.kills} Kills • ${w.lives > 0 ? w.lives + ' Lives Left' : 'Final Survivor'}`;
+  if (modeState.type === 'ctf') {
+    const bSc = modeState.ctf.scores.blue, rSc = modeState.ctf.scores.red;
+    if (reasonEl) reasonEl.textContent = 'Capture the Flag';
+    document.getElementById('winner-headline').textContent = bSc === rSc ? 'DRAW MATCH!' : (bSc > rSc ? 'BLUE TEAM WINS!' : 'RED TEAM WINS!');
+    document.getElementById('winner-subtext').textContent = `Blue ${bSc} — ${rSc} Red • Top MVP: ${w.name}`;
+  } else if (modeState.type === 'koth') {
+    if (reasonEl) reasonEl.textContent = 'King of the Hill';
+    document.getElementById('winner-headline').textContent = `${w.name.toUpperCase()} WINS!`;
+    document.getElementById('winner-subtext').textContent = `${Math.floor(w.modeScore || 0)} Zone Pts • ${w.kills} Kills`;
+  } else {
+    if (reasonEl) reasonEl.textContent = timeRemaining <= 0 ? 'Time Expired' : 'Last Tank Standing';
+    document.getElementById('winner-headline').textContent = `${w.name.toUpperCase()} WINS!`;
+    document.getElementById('winner-subtext').textContent = `${w.kills} Kills • ${w.lives > 0 ? w.lives + ' Lives Left' : 'Final Survivor'}`;
+  }
   document.getElementById('final-standings-list').innerHTML = sorted.map((a, i) => `
     <div class="flex items-center justify-between px-3 py-2 rounded-xl ${i === 0 ? 'bg-amber-500/20 border border-amber-400/50' : 'bg-slate-900/75 border border-white/10'}">
       <div class="flex items-center gap-2"><span class="font-arcade font-bold w-6">${i === 0 ? '🏆' : '#' + (i + 1)}</span><span class="w-3 h-3 rounded-full" style="background:${a.color}"></span><span class="font-bold text-sm ${a.isPlayer ? 'text-sky-300' : 'text-white'}">${a.name}</span><span class="text-[10px] font-arcade text-slate-400 uppercase">[${a.tankClass || 'abrams'}]</span></div>
-      <span class="font-arcade font-bold text-xs"><span class="text-amber-300 mr-2">${a.kills} KILLS</span><span class="${a.alive ? 'text-rose-400' : 'text-slate-500'}">${a.alive ? '♥' + a.lives : 'OUT'}</span></span>
+      <span class="font-arcade font-bold text-xs">${modeState.type === 'koth'
+        ? `<span class="text-amber-300 mr-2">${Math.floor(a.modeScore || 0)} PTS</span><span class="text-slate-300">${a.kills}K</span>`
+        : (modeState.type === 'ctf'
+          ? `<span class="${a.team === 'blue' ? 'text-sky-300' : 'text-red-400'} mr-2">${(a.team || '').toUpperCase()}</span><span class="text-amber-300">${a.kills}K</span>`
+          : `<span class="text-amber-300 mr-2">${a.kills} KILLS</span><span class="${a.alive ? 'text-rose-400' : 'text-slate-500'}">${a.alive ? '♥' + a.lives : 'OUT'}</span>`)}</span>
     </div>`).join('');
   document.getElementById('gameover-overlay').classList.remove('hidden');
 }
@@ -843,6 +946,14 @@ function setupUI() {
   if (mapNextBtn) mapNextBtn.addEventListener('click', () => cycleMap(1));
   syncMapPills(config.map || 'steel_mill');
 
+  document.querySelectorAll('#game-mode-group .select-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (mp.active && !mp.isHost) return;
+      document.querySelectorAll('#game-mode-group .select-pill').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active'); config.gameMode = btn.dataset.gmode || 'deathmatch';
+    });
+  });
+
   document.querySelectorAll('#duration-group .select-pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (mp.active && !mp.isHost) return;
@@ -967,7 +1078,7 @@ function setupUI() {
   document.getElementById('start-match-btn').addEventListener('click', async () => {
     if (config.mode === 'solo') { openGarage(true); return; }
     if (!mp.active || !mp.isHost) return;
-    const settings = { duration: config.durationMinutes, lives: config.lives, modBudget: config.modBudget, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
+    const settings = { duration: config.durationMinutes, lives: config.lives, modBudget: config.modBudget, botCount: config.botCount, difficulty: config.difficulty, map: config.map, gameMode: config.gameMode };
     try {
       const d = await apiPost('/room/start', { roomCode: mp.roomCode, playerId: mp.playerId, settings });
       if (d.ok) { mp.players = d.players || mp.players; launchMultiplayerArena(d.settings || settings); }
@@ -981,6 +1092,7 @@ function setupUI() {
   });
   document.getElementById('quit-btn').addEventListener('click', () => {
     matchActive = false; sound.updateEngine(0, false);
+    if (sound.stopMusic) sound.stopMusic();
     document.getElementById('hud-layer').classList.add('hidden');
     document.getElementById('setup-overlay').classList.remove('hidden');
   });
@@ -1067,6 +1179,23 @@ function setupUI() {
   const crtBtnEl = document.getElementById('toggle-crt-btn');
   if (crtBtnEl) crtBtnEl.addEventListener('click', toggleCrtFilter);
 
+  const applyMusicUI = () => {
+    const btn = document.getElementById('toggle-music-btn');
+    if (btn) {
+      btn.textContent = musicEnabled ? '🎵 Music: ON' : '🎵 Music: OFF';
+      btn.classList.toggle('text-emerald-300', musicEnabled);
+      btn.classList.toggle('text-slate-400', !musicEnabled);
+    }
+  };
+  const toggleMusic = () => {
+    sound.init();
+    if (sound.setMusicEnabled) sound.setMusicEnabled(!musicEnabled);
+    applyMusicUI();
+  };
+  applyMusicUI();
+  const musicBtnEl = document.getElementById('toggle-music-btn');
+  if (musicBtnEl) musicBtnEl.addEventListener('click', toggleMusic);
+
   // Secret WDL Cheat Booth Announcer Switcher (Tap/Click WDL logo 5x to unlock Steamboat Willie!)
   const applyVoicePackUI = () => {
     const row = document.getElementById('secret-announcer-row');
@@ -1123,6 +1252,7 @@ function setupUI() {
     if (e.code === 'KeyH' && matchActive) toggleHud();
     if ((e.code === 'KeyC' || e.code === 'KeyV') && matchActive && !e.repeat) toggleCameraMode();
     if (e.code === 'KeyB' && !e.repeat && document.activeElement?.tagName !== 'INPUT') toggleCrtFilter();
+    if (e.code === 'KeyN' && !e.repeat && document.activeElement?.tagName !== 'INPUT') toggleMusic();
     if (e.code === 'Space' && matchActive) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });

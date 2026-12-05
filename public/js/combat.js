@@ -70,6 +70,17 @@ function clearCombatEntities() {
   arenaEventState.type = '';
   arenaEventState.count = 0;
   arenaEventState.warned30 = false;
+  if (modeState.koth.mesh && modeState.koth.mesh.parent) modeState.koth.mesh.parent.remove(modeState.koth.mesh);
+  modeState.koth.mesh = null; modeState.koth.ringMat = null; modeState.koth.beamMat = null;
+  modeState.koth.holderId = ''; modeState.koth.contested = false; modeState.koth.rotateTimer = 35;
+  ['blue', 'red'].forEach((tm) => {
+    const f = modeState.ctf.flags[tm];
+    if (f.mesh && f.mesh.parent) f.mesh.parent.remove(f.mesh);
+    if (f.baseMesh && f.baseMesh.parent) f.baseMesh.parent.remove(f.baseMesh);
+    f.mesh = null; f.baseMesh = null; f.carrierId = ''; f.atBase = true; f.dropTimer = 0;
+  });
+  modeState.ctf.scores.blue = 0;
+  modeState.ctf.scores.red = 0;
   threatArcTimers.front = 0;
   threatArcTimers.right = 0;
   threatArcTimers.rear = 0;
@@ -744,7 +755,7 @@ function updateTargetLockReticle() {
   let locked = false;
   for (let i = 0; i < atvs.length; i++) {
     const t = atvs[i];
-    if (t === playerATV || !t.alive || t.respawnTimer > 0 || t.cloakTimer > 0) continue;
+    if (!isEnemyVehicle(playerATV, t) || !t.alive || t.respawnTimer > 0 || t.cloakTimer > 0) continue;
     const dx = t.pos.x - playerATV.pos.x, dz = t.pos.z - playerATV.pos.z;
     const hd = Math.hypot(dx, dz);
     if (hd < 4 || hd > 135) continue;
@@ -840,7 +851,7 @@ function updateMines(dt) {
     if (!triggered && m.armTimer <= 0) {
       for (let j = 0; j < atvs.length; j++) {
         const a = atvs[j];
-        if (!a.alive || a.respawnTimer > 0 || a === m.owner) continue;
+        if (!a.alive || a.respawnTimer > 0 || !isEnemyVehicle(m.owner, a)) continue;
         // Classic WDL/BattleTanx rule: HoverTanks glide right over ground mines!
         if (a.loadout && a.loadout.hover) continue;
         const dx = a.pos.x - m.x, dz = a.pos.z - m.z;
@@ -901,7 +912,7 @@ function computeAutoPitch(shooter, muzzlePos, fwdX, fwdZ, projSpeed, projGrav) {
   let bestDist = 135;
   for (let i = 0; i < atvs.length; i++) {
     const t = atvs[i];
-    if (t === shooter || !t.alive || t.respawnTimer > 0) continue;
+    if (!isEnemyVehicle(shooter, t) || !t.alive || t.respawnTimer > 0) continue;
     const dx = t.pos.x - muzzlePos.x;
     const dz = t.pos.z - muzzlePos.z;
     const hd = Math.hypot(dx, dz);
@@ -1081,7 +1092,12 @@ function getSafeRespawnPoint() {
 }
 
 function respawnVehicle(atv) {
-  const pt = getSafeRespawnPoint();
+  let pt = getSafeRespawnPoint();
+  if (modeState.type === 'ctf' && atv.team && modeState.ctf.bases[atv.team]) {
+    const base = modeState.ctf.bases[atv.team];
+    const spreadAng = Math.random() * Math.PI * 2;
+    pt = findClearArenaSpot(base.x + Math.cos(spreadAng) * 14, base.z + Math.sin(spreadAng) * 14);
+  }
   const yOff = (atv.loadout && atv.loadout.hover) ? 0.85 : 0.5;
   atv.pos.set(pt.x, getTerrainHeight(pt.x, pt.z) + yOff, pt.z);
   atv.vel.set(0, 0, 0);
@@ -1108,6 +1124,7 @@ function respawnVehicle(atv) {
 
 function checkLastTankStanding() {
   if (!matchActive || matchEndDelayTimer > 0) return;
+  if (modeState.type !== 'deathmatch') return;
   if (atvs.length <= 1) return;
   const aliveList = atvs.filter((a) => a.alive);
   if (aliveList.length <= 1) {
@@ -1145,6 +1162,8 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
   if (!isAuth) return;
 
   if (target.spawnShieldTimer > 0) return;
+  // No friendly fire in Capture the Flag team battles
+  if (attacker && attacker !== target && !isEnemyVehicle(attacker, target)) return;
 
   // Directional armor multiplier applies on direct hits (Inferno flamethrower ignores front armor!)
   let armorMult = 1.0;
@@ -1209,7 +1228,23 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
     if (target.isPlayer && typeof addCameraShake === 'function') addCameraShake(1.15);
     target.deaths += 1;
     target.killStreak = 0;
-    target.lives = Math.max(0, target.lives - 1);
+    if (modeState.type === 'ctf') {
+      ['blue', 'red'].forEach((tm) => {
+        const fl = modeState.ctf.flags[tm];
+        if (fl.carrierId === target.id) {
+          fl.carrierId = '';
+          fl.atBase = false;
+          fl.dropTimer = 16.0;
+          fl.x = target.pos.x;
+          fl.z = target.pos.z;
+          fl.y = getTerrainHeight(fl.x, fl.z);
+          pushKillFeed(`${tm.toUpperCase()} FLAG DROPPED!`, tm === 'blue' ? '#38bdf8' : '#ef4444');
+        }
+      });
+    }
+    if (modeState.type === 'deathmatch') {
+      target.lives = Math.max(0, target.lives - 1);
+    }
     if (attacker && attacker !== target) {
       const isFirstBlood = atvs.every((a) => (a.kills || 0) === 0);
       attacker.kills += 1;
@@ -1234,7 +1269,7 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
       pushKillFeed(`${target.name} WAS DESTROYED!`, target.color);
     }
 
-    if (target.lives > 0) {
+    if (modeState.type !== 'deathmatch' || target.lives > 0) {
       target.respawnTimer = RESPAWN_DELAY;
       target.group.visible = false;
     } else {
@@ -1328,7 +1363,7 @@ function updateProjectiles(dt) {
       let best = null, bestD = 95;
       for (let j = 0; j < atvs.length; j++) {
         const a = atvs[j];
-        if (a === p.owner || !a.alive || a.respawnTimer > 0 || a.cloakTimer > 0) continue;
+        if (!isEnemyVehicle(p.owner, a) || !a.alive || a.respawnTimer > 0 || a.cloakTimer > 0) continue;
         const d = p.pos.distanceTo(a.pos);
         if (d < bestD) { bestD = d; best = a; }
       }
@@ -1367,7 +1402,7 @@ function updateProjectiles(dt) {
     // 1. Direct hit against vehicles
     for (let j = 0; j < atvs.length; j++) {
       const a = atvs[j];
-      if (a === p.owner || !a.alive || a.respawnTimer > 0) continue;
+      if (!isEnemyVehicle(p.owner, a) || !a.alive || a.respawnTimer > 0) continue;
       const sc = (a.loadout && a.loadout.scale) || 1.0;
       const hr = (a.loadout && a.loadout.hitRadius) || 2.5;
       const dx = p.pos.x - a.pos.x;
@@ -2144,6 +2179,247 @@ function updateArenaEvents(dt) {
   }
 }
 
+// ---- Classic WDL Game Mode Objectives (King of the Hill & Capture the Flag) ----
+function _pickKothSpot() {
+  const candidates = [
+    { x: 0, z: 0 },
+    { x: 56, z: 0 }, { x: -56, z: 0 },
+    { x: 0, z: 56 }, { x: 0, z: -56 }
+  ];
+  const pick = candidates[Math.floor(Math.random() * candidates.length)];
+  const pt = findClearArenaSpot(pick.x, pick.z);
+  return { x: pt.x, z: pt.z, y: getTerrainHeight(pt.x, pt.z) };
+}
+
+function _buildFlagMesh(colorHex) {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.11, 0.13, 5.2, 8),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.3, metalness: 0.8 })
+  );
+  pole.position.y = 2.6;
+  g.add(pole);
+  const cloth = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 1.45, 0.12),
+    new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 0.45, roughness: 0.4 })
+  );
+  cloth.position.set(1.3, 4.35, 0);
+  g.add(cloth);
+  const orb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.30, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15 })
+  );
+  orb.position.y = 5.3;
+  g.add(orb);
+  return g;
+}
+
+function spawnModeObjectives(gameMode) {
+  modeState.type = gameMode || 'deathmatch';
+  const grp = ensureCombatGroup();
+  if (!grp) return;
+
+  if (modeState.type === 'koth') {
+    const pt = findClearArenaSpot(0, 0);
+    const y = getTerrainHeight(pt.x, pt.z);
+    const k = modeState.koth;
+    k.x = pt.x; k.z = pt.z; k.y = y;
+    k.rotateTimer = 35;
+    k.holderId = '';
+    k.contested = false;
+
+    const g = new THREE.Group();
+    g.position.set(k.x, k.y, k.z);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(k.radius - 1.1, k.radius, 36), ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.22; g.add(ring);
+
+    const beamMat = new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.14, side: THREE.DoubleSide, depthWrite: false });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(k.radius * 0.92, k.radius, 42, 24, 1, true), beamMat);
+    beam.position.y = 21; g.add(beam);
+
+    grp.add(g);
+    k.mesh = g; k.ringMat = ringMat; k.beamMat = beamMat;
+  } else if (modeState.type === 'ctf') {
+    modeState.ctf.scores.blue = 0;
+    modeState.ctf.scores.red = 0;
+    const basePts = {
+      blue: findClearArenaSpot(0, -78),
+      red:  findClearArenaSpot(0,  78)
+    };
+    ['blue', 'red'].forEach((tm) => {
+      const pt = basePts[tm];
+      const y = getTerrainHeight(pt.x, pt.z);
+      const hex = tm === 'blue' ? 0x38bdf8 : 0xef4444;
+      modeState.ctf.bases[tm] = { x: pt.x, z: pt.z, y };
+
+      const baseGrp = new THREE.Group();
+      baseGrp.position.set(pt.x, y, pt.z);
+      const pad = new THREE.Mesh(
+        new THREE.RingGeometry(5.2, 6.4, 28),
+        new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+      );
+      pad.rotation.x = -Math.PI / 2; pad.position.y = 0.18; baseGrp.add(pad);
+      const pillar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.6, 1.4, 34, 10, 1, true),
+        new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.13, side: THREE.DoubleSide, depthWrite: false })
+      );
+      pillar.position.y = 17; baseGrp.add(pillar);
+      grp.add(baseGrp);
+
+      const flagMesh = _buildFlagMesh(hex);
+      flagMesh.position.set(pt.x, y, pt.z);
+      grp.add(flagMesh);
+
+      const f = modeState.ctf.flags[tm];
+      f.x = pt.x; f.z = pt.z; f.y = y;
+      f.carrierId = ''; f.atBase = true; f.dropTimer = 0;
+      f.mesh = flagMesh; f.baseMesh = baseGrp;
+    });
+  }
+}
+
+function updateModeObjectives(dt) {
+  if (!matchActive) return;
+  const isAuth = (!mp.active || mp.isHost);
+  const t = gfxElapsedTime || 0;
+
+  if (modeState.type === 'koth') {
+    const k = modeState.koth;
+    if (!k.mesh) return;
+    k.mesh.position.set(k.x, k.y, k.z);
+
+    if (isAuth) {
+      k.rotateTimer -= dt;
+      if (k.rotateTimer <= 0) {
+        k.rotateTimer = 35;
+        const np = _pickKothSpot();
+        k.x = np.x; k.z = np.z; k.y = np.y;
+        triggerAnnouncer('ZONE SHIFTED!', 'CAPTURE THE NEW WDL HILL!', '#38bdf8', false);
+        pushKillFeed('📡 KOTH ZONE MOVED!', '#38bdf8');
+      }
+
+      const inside = [];
+      for (let i = 0; i < atvs.length; i++) {
+        const a = atvs[i];
+        if (!a.alive || a.respawnTimer > 0) continue;
+        if (Math.hypot(a.pos.x - k.x, a.pos.z - k.z) <= k.radius) inside.push(a);
+      }
+      if (inside.length === 1) {
+        k.contested = false;
+        k.holderId = inside[0].id;
+        inside[0].modeScore = (inside[0].modeScore || 0) + dt;
+        if (inside[0].modeScore >= k.targetScore && matchEndDelayTimer <= 0) {
+          matchEndDelayTimer = 1.4;
+          finalSlowMoTimer = 0.9;
+          triggerAnnouncer('KING OF THE HILL!', `${inside[0].name.toUpperCase()} CLAIMS THE CROWN!`, '#facc15', true, 'knockout');
+        }
+      } else if (inside.length > 1) {
+        k.contested = true;
+        k.holderId = '';
+      } else {
+        k.contested = false;
+        k.holderId = '';
+      }
+    }
+
+    const holder = k.holderId ? atvs.find((a) => a.id === k.holderId) : null;
+    const colHex = k.contested ? 0xef4444 : (holder ? holder.hexColor : 0xfacc15);
+    if (k.ringMat) {
+      k.ringMat.color.setHex(colHex);
+      k.ringMat.opacity = k.contested ? (0.45 + 0.4 * Math.abs(Math.sin(t * 10))) : 0.72;
+    }
+    if (k.beamMat) {
+      k.beamMat.color.setHex(colHex);
+      k.beamMat.opacity = holder ? 0.20 : 0.12;
+    }
+  } else if (modeState.type === 'ctf') {
+    ['blue', 'red'].forEach((tm) => {
+      const fl = modeState.ctf.flags[tm];
+      const base = modeState.ctf.bases[tm];
+      if (!fl.mesh) return;
+      const carrier = fl.carrierId ? atvs.find((a) => a.id === fl.carrierId && a.alive && a.respawnTimer <= 0) : null;
+
+      if (carrier) {
+        const sc = (carrier.loadout && carrier.loadout.scale) || 1.2;
+        fl.x = carrier.pos.x;
+        fl.z = carrier.pos.z;
+        fl.y = carrier.pos.y + 1.4 * sc;
+        fl.mesh.position.set(fl.x, fl.y, fl.z);
+        fl.mesh.rotation.y = t * 2.5;
+
+        // Check capture at carrier's own team base!
+        const ownBase = modeState.ctf.bases[carrier.team];
+        const ownFlag = modeState.ctf.flags[carrier.team];
+        if (isAuth && ownBase && ownFlag && ownFlag.atBase) {
+          if (Math.hypot(carrier.pos.x - ownBase.x, carrier.pos.z - ownBase.z) < 8.5) {
+            modeState.ctf.scores[carrier.team] += 1;
+            carrier.modeScore = (carrier.modeScore || 0) + 1;
+            fl.carrierId = '';
+            fl.atBase = true;
+            fl.dropTimer = 0;
+            fl.x = base.x; fl.z = base.z; fl.y = base.y;
+            const bSc = modeState.ctf.scores.blue, rSc = modeState.ctf.scores.red;
+            const winTeam = carrier.team.toUpperCase();
+            const acc = carrier.team === 'blue' ? '#38bdf8' : '#ef4444';
+            pushKillFeed(`🚩 ${carrier.name} CAPTURED THE FLAG! (${bSc}-${rSc})`, acc);
+            if (typeof sound !== 'undefined' && sound.playPickup) sound.playPickup();
+            if (modeState.ctf.scores[carrier.team] >= modeState.ctf.targetScore && matchEndDelayTimer <= 0) {
+              matchEndDelayTimer = 1.5;
+              finalSlowMoTimer = 0.9;
+              triggerAnnouncer(`${winTeam} TEAM WINS!`, `FINAL SCORE ${bSc} — ${rSc}`, acc, true, 'knockout');
+            } else {
+              triggerAnnouncer(`${winTeam} SCORES!`, `${carrier.name.toUpperCase()} CAPTURED THE FLAG! (${bSc}-${rSc})`, acc, true, 'overcharge_claimed');
+            }
+          }
+        }
+      } else {
+        if (isAuth && fl.carrierId) {
+          // Carrier died or disappeared
+          fl.carrierId = '';
+          fl.atBase = false;
+          fl.dropTimer = 16.0;
+        }
+        if (isAuth && !fl.atBase) {
+          fl.dropTimer -= dt;
+          if (fl.dropTimer <= 0) {
+            fl.atBase = true;
+            fl.x = base.x; fl.z = base.z; fl.y = base.y;
+            pushKillFeed(`${tm.toUpperCase()} FLAG RETURNED TO BASE!`, tm === 'blue' ? '#38bdf8' : '#ef4444');
+          }
+        }
+        fl.mesh.position.set(fl.x, fl.y + Math.sin(t * 3.5) * 0.18, fl.z);
+        fl.mesh.rotation.y = Math.sin(t * 2.2) * 0.35;
+
+        if (isAuth) {
+          for (let i = 0; i < atvs.length; i++) {
+            const a = atvs[i];
+            if (!a.alive || a.respawnTimer > 0) continue;
+            if (Math.hypot(a.pos.x - fl.x, a.pos.z - fl.z) < 5.5 && Math.abs(a.pos.y - fl.y) < 3.5) {
+              if (a.team === tm && !fl.atBase) {
+                fl.atBase = true; fl.dropTimer = 0;
+                fl.x = base.x; fl.z = base.z; fl.y = base.y;
+                pushKillFeed(`${a.name} RETURNED THE ${tm.toUpperCase()} FLAG!`, tm === 'blue' ? '#38bdf8' : '#ef4444');
+                if (a.isPlayer && typeof sound !== 'undefined') sound.playPickup();
+                break;
+              } else if (a.team && a.team !== tm) {
+                fl.carrierId = a.id;
+                fl.atBase = false;
+                fl.dropTimer = 0;
+                const acc = a.team === 'blue' ? '#38bdf8' : '#ef4444';
+                pushKillFeed(`🚩 ${a.name} STOLE THE ${tm.toUpperCase()} FLAG!`, acc);
+                triggerAnnouncer('FLAG STOLEN!', `${a.name.toUpperCase()} HAS THE ${tm.toUpperCase()} FLAG!`, acc, false);
+                if (a.isPlayer && typeof sound !== 'undefined') sound.playSteal();
+                break;
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+}
+
 function updateCombatSystem(dt) {
   updateProjectiles(dt);
   updateExplosions(dt);
@@ -2157,6 +2433,7 @@ function updateCombatSystem(dt) {
   updateMines(dt);
   updateArenaChokepoints(dt);
   updateArenaEvents(dt);
+  updateModeObjectives(dt);
   updateVehicleRamming();
   updateTargetLockReticle();
   updateDirectionalThreatUI(dt);
