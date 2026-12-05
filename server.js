@@ -498,7 +498,11 @@ const STATIC_MIME_TYPES = {
   '.ico': 'image/x-icon',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
-  '.hdr': 'application/octet-stream'
+  '.hdr': 'application/octet-stream',
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.wav': 'audio/wav'
 };
 
 function createServer(options = {}) {

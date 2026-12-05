@@ -69,6 +69,7 @@ function clearCombatEntities() {
   arenaEventState.activeTimer = 0;
   arenaEventState.type = '';
   arenaEventState.count = 0;
+  arenaEventState.warned30 = false;
   threatArcTimers.front = 0;
   threatArcTimers.right = 0;
   threatArcTimers.rear = 0;
@@ -372,7 +373,7 @@ function updateDebrisChunks(dt) {
 }
 
 // ---- WDL Broadcast TV Announcer & Directional Threat Ring ----
-function triggerAnnouncer(title, subtitle, accentHex, isMajor) {
+function triggerAnnouncer(title, subtitle, accentHex, isMajor, voiceId) {
   const el = document.getElementById('wdl-announcer');
   const tEl = document.getElementById('wdl-announcer-title');
   const sEl = document.getElementById('wdl-announcer-sub');
@@ -383,8 +384,9 @@ function triggerAnnouncer(title, subtitle, accentHex, isMajor) {
   el.style.borderColor = accentHex || '#facc15';
   el.classList.remove('hidden');
   announcerTimer = isMajor ? 2.8 : 2.0;
-  if (typeof sound !== 'undefined' && sound.playAnnouncerSting) {
-    sound.playAnnouncerSting(!!isMajor);
+  if (typeof sound !== 'undefined') {
+    if (voiceId && sound.playVoiceLine) sound.playVoiceLine(voiceId, !!isMajor);
+    else if (sound.playAnnouncerSting) sound.playAnnouncerSting(!!isMajor);
   }
 }
 
@@ -1111,7 +1113,7 @@ function checkLastTankStanding() {
   if (aliveList.length <= 1) {
     matchEndDelayTimer = 1.6;
     finalSlowMoTimer = 1.05;
-    triggerAnnouncer('KNOCKOUT!', 'LAST TANK STANDING!', '#facc15', true);
+    triggerAnnouncer('KNOCKOUT!', 'LAST TANK STANDING!', '#facc15', true, 'knockout');
   }
 }
 
@@ -1216,15 +1218,15 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
       pushKillFeed(`${attacker.name} ${taunt} ${target.name}!`, attacker.color);
 
       if (attacker.killStreak >= 3) {
-        triggerAnnouncer('WDL RAMPAGE!', `${attacker.name.toUpperCase()} — ${attacker.killStreak} TANK STREAK!`, '#ef4444', true);
+        triggerAnnouncer('WDL RAMPAGE!', `${attacker.name.toUpperCase()} — ${attacker.killStreak} TANK STREAK!`, '#ef4444', true, 'rampage');
       } else if (attacker.killStreak === 2) {
-        triggerAnnouncer('DOUBLE WRECK!', `${attacker.name.toUpperCase()} IS ON FIRE!`, '#f97316', false);
+        triggerAnnouncer('DOUBLE WRECK!', `${attacker.name.toUpperCase()} IS ON FIRE!`, '#f97316', false, 'double_wreck');
       } else if (isFirstBlood) {
-        triggerAnnouncer('FIRST BLOOD!', `${attacker.name.toUpperCase()} DRAWS FIRST METAL!`, '#facc15', false);
+        triggerAnnouncer('FIRST BLOOD!', `${attacker.name.toUpperCase()} DRAWS FIRST METAL!`, '#facc15', false, 'first_blood');
       } else if (isRam) {
-        triggerAnnouncer('HEAVY METAL CRUSH!', `${attacker.name.toUpperCase()} RAMMED ${target.name.toUpperCase()}!`, '#38bdf8', false);
+        triggerAnnouncer('HEAVY METAL CRUSH!', `${attacker.name.toUpperCase()} RAMMED ${target.name.toUpperCase()}!`, '#38bdf8', false, 'heavy_crush');
       } else if (hitZone === 'rear') {
-        triggerAnnouncer('REAR ARMOR SHREDDED!', `${attacker.name.toUpperCase()} CRIT ${target.name.toUpperCase()}!`, '#facc15', false);
+        triggerAnnouncer('REAR ARMOR SHREDDED!', `${attacker.name.toUpperCase()} CRIT ${target.name.toUpperCase()}!`, '#facc15', false, 'rear_shred');
       }
     } else {
       pushKillFeed(`${target.name} WAS DESTROYED!`, target.color);
@@ -1248,6 +1250,9 @@ function detonateAt(x, y, z, def, attacker, directTarget) {
   const isBig = (def.id === 'nuke' || def.splashRadius >= 10);
   if (!isFlame) {
     spawnExplosion(x, y, z, def.splashRadius, def.color, isBig);
+    if (def.id === 'nuke' && typeof sound !== 'undefined' && sound.playVoiceLine) {
+      sound.playVoiceLine('crater', false);
+    }
     if (y <= getTerrainHeight(x, z) + 2.5 && typeof spawnScorchDecal === 'function') {
       spawnScorchDecal(x, z, Math.max(2.6, def.splashRadius * 0.65));
     }
@@ -1544,7 +1549,7 @@ function applyPickupToVehicle(atv, pk) {
     atv.weaponAmmo = WEAPON_DEFS[atv.weaponType].ammo;
     updateHealthBarSprite(atv);
     if (atv.isPlayer) addCameraFovKick(5.5);
-    triggerAnnouncer('OVERCHARGE CLAIMED!', `${atv.name.toUpperCase()} SEIZED THE GOLDEN CRATE!`, '#facc15', false);
+    triggerAnnouncer('OVERCHARGE CLAIMED!', `${atv.name.toUpperCase()} SEIZED THE GOLDEN CRATE!`, '#facc15', false, 'overcharge_claimed');
   } else if (pk.type === 'health') {
     atv.hp = Math.min(atv.maxHp || MAX_HP, atv.hp + 40);
     updateHealthBarSprite(atv);
@@ -2022,6 +2027,9 @@ function updateArenaChokepoints(dt) {
           if (a.isPlayer) {
             playerWelding = true;
             if (typeof sound !== 'undefined' && sound.playWeldTick) sound.playWeldTick();
+            if (a.hp >= (a.maxHp || MAX_HP) - 0.5 && typeof sound !== 'undefined' && sound.playVoiceLine) {
+              sound.playVoiceLine('pit_stop', false);
+            }
           }
           if (bay.charge <= 0.1) {
             bay.charge = 0;
@@ -2105,6 +2113,10 @@ function spawnOverchargeDrop() {
 
 function updateArenaEvents(dt) {
   if (!matchActive) return;
+  if (!arenaEventState.warned30 && timeRemaining > 0 && timeRemaining <= 30) {
+    arenaEventState.warned30 = true;
+    triggerAnnouncer('30 SECONDS LEFT!', "FINISH 'EM OFF!", '#ef4444', true, 'thirty_seconds');
+  }
   if (arenaEventState.activeTimer > 0) {
     arenaEventState.activeTimer = Math.max(0, arenaEventState.activeTimer - dt);
     if (arenaEventState.activeTimer <= 0) arenaEventState.type = '';
@@ -2118,13 +2130,13 @@ function updateArenaEvents(dt) {
     if (currentMapId === 'steel_mill' && arenaEventState.count % 2 === 1) {
       arenaEventState.type = 'slag_surge';
       arenaEventState.activeTimer = 8.0;
-      triggerAnnouncer('⚠️ FOUNDRY SLAG SURGE', 'MOLTEN PITS ERUPTING — STAY CLEAR!', '#f97316', true);
+      triggerAnnouncer('⚠️ FOUNDRY SLAG SURGE', 'MOLTEN PITS ERUPTING — STAY CLEAR!', '#f97316', true, 'slag_surge');
       pushKillFeed('⚠️ FOUNDRY SLAG SURGE ACTIVE!', '#f97316');
     } else {
       arenaEventState.type = 'overcharge_drop';
       arenaEventState.activeTimer = 10.0;
       if (!mp.active || mp.isHost) spawnOverchargeDrop();
-      triggerAnnouncer('⚡ WDL OVERCHARGE DROP', 'CONTEST GOLDEN SUPPLY CRATE!', '#facc15', true);
+      triggerAnnouncer('⚡ WDL OVERCHARGE DROP', 'CONTEST GOLDEN SUPPLY CRATE!', '#facc15', true, 'overcharge_drop');
       pushKillFeed('⚡ GOLDEN OVERCHARGE CRATE DROPPED!', '#facc15');
     }
   }

@@ -454,10 +454,13 @@ function startSoloMatch() {
   if (typeof spawnArenaBarrels === 'function') spawnArenaBarrels();
   if (typeof spawnArenaSmashables === 'function') spawnArenaSmashables();
   if (typeof spawnArenaChokepoints === 'function') spawnArenaChokepoints();
-  introCamTimer = 1.45; finalSlowMoTimer = 0; hitStopTimer = 0; cameraFovKick = 0;
+  introCamTimer = 1.45; finalSlowMoTimer = 0; hitStopTimer = 0; hitStopCooldown = 0; cameraFovKick = 0;
+  if (typeof sound !== 'undefined' && sound.preloadVoiceLines) {
+    sound.preloadVoiceLines(['match_start', 'first_blood', 'double_wreck', 'rampage', 'heavy_crush', 'rear_shred', 'knockout', 'times_up', 'slag_surge', 'overcharge_drop', 'overcharge_claimed', 'thirty_seconds', 'pit_stop', 'train_watch', 'crater']);
+  }
   if (typeof triggerAnnouncer === 'function') {
     const mapLabel = (document.querySelector('#map-group .select-pill.active')?.dataset.label || currentMapId.replace(/_/g, ' ')).toUpperCase();
-    triggerAnnouncer('LIVE WDL BROADCAST', mapLabel + ' — CRUSH OR BE CRUSHED!', '#facc15', true);
+    triggerAnnouncer('LIVE WDL BROADCAST', mapLabel + ' — CRUSH OR BE CRUSHED!', '#facc15', true, 'match_start');
   }
   matchActive = true;
   document.getElementById('setup-overlay').classList.add('hidden');
@@ -511,10 +514,13 @@ function launchMultiplayerArena(settings) {
   if (typeof spawnArenaBarrels === 'function') spawnArenaBarrels();
   if (typeof spawnArenaSmashables === 'function') spawnArenaSmashables();
   if (typeof spawnArenaChokepoints === 'function') spawnArenaChokepoints();
-  introCamTimer = 1.45; finalSlowMoTimer = 0; hitStopTimer = 0; cameraFovKick = 0;
+  introCamTimer = 1.45; finalSlowMoTimer = 0; hitStopTimer = 0; hitStopCooldown = 0; cameraFovKick = 0;
+  if (typeof sound !== 'undefined' && sound.preloadVoiceLines) {
+    sound.preloadVoiceLines(['match_start', 'first_blood', 'double_wreck', 'rampage', 'heavy_crush', 'rear_shred', 'knockout', 'times_up', 'slag_surge', 'overcharge_drop', 'overcharge_claimed', 'thirty_seconds', 'pit_stop', 'train_watch', 'crater']);
+  }
   if (typeof triggerAnnouncer === 'function') {
     const mapLabel = (document.querySelector('#map-group .select-pill.active')?.dataset.label || currentMapId.replace(/_/g, ' ')).toUpperCase();
-    triggerAnnouncer('LIVE WDL BROADCAST', mapLabel + ' — CRUSH OR BE CRUSHED!', '#facc15', true);
+    triggerAnnouncer('LIVE WDL BROADCAST', mapLabel + ' — CRUSH OR BE CRUSHED!', '#facc15', true, 'match_start');
   }
   matchActive = true;
   document.getElementById('setup-overlay').classList.add('hidden');
@@ -528,6 +534,7 @@ function endMatch() {
   if (!matchActive) return;
   matchActive = false;
   sound.updateEngine(0, false); sound.playFanfare();
+  if (timeRemaining <= 0 && sound.playVoiceLine) sound.playVoiceLine('times_up', true);
   if (mp.active && mp.isHost) {
     const hs = buildHostSnapshot(); hs.timeRemaining = 0; hs.matchEnded = true;
     const endPayload = JSON.stringify({ t: 'world', d: hs });

@@ -204,7 +204,7 @@ const repairBays = [];
 const boostPads = [];
 const searchlights = [];
 const combatFlashLights = [];
-const arenaEventState = { nextTimer: 42, activeTimer: 0, type: '', count: 0 };
+const arenaEventState = { nextTimer: 42, activeTimer: 0, type: '', count: 0, warned30: false };
 let hitStopTimer = 0;
 let hitStopCooldown = 0;
 let finalSlowMoTimer = 0;
@@ -230,6 +230,10 @@ class SoundEngine {
     this.whiteBuf = null;
     this.gritBuf = null;
     this.lastPlayed = {};
+    this.voiceBuffers = {};
+    this.voiceLoading = {};
+    this.currentVoiceSrc = null;
+    this.voiceBusyUntil = 0;
     // Continuous multi-layer vehicle engine rig
     this.eng = null;
     this._lastChassis = '';
@@ -973,6 +977,67 @@ class SoundEngine {
     const jit = 0.90 + Math.random() * 0.20;
     this._toneSweep(now, 0.16, 'sine', 110 * jit, 32, 0.20, att, 260, true);
     this._noiseBurst(now, 0.18, 'bandpass', 1150 * jit, 240, 1.1, 0.20, att, true);
+  }
+
+  preloadVoiceLines(ids) {
+    if (!this.ctx || !Array.isArray(ids)) return;
+    for (let i = 0; i < ids.length; i++) {
+      this._loadVoiceBuffer(ids[i]);
+    }
+  }
+
+  _loadVoiceBuffer(id) {
+    if (!this.ctx || !id) return Promise.resolve(null);
+    if (this.voiceBuffers[id]) return Promise.resolve(this.voiceBuffers[id]);
+    if (this.voiceLoading[id]) return this.voiceLoading[id];
+    const p = fetch(`/audio/announcer/${id}.mp3`)
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((buf) => (buf && this.ctx ? this.ctx.decodeAudioData(buf) : null))
+      .then((decoded) => {
+        if (decoded) this.voiceBuffers[id] = decoded;
+        return decoded;
+      })
+      .catch(() => null);
+    this.voiceLoading[id] = p;
+    return p;
+  }
+
+  playVoiceLine(id, interrupt) {
+    if (!this.ctx || this.muted || !id) return;
+    const nowMs = performance.now();
+    // Avoid overlapping lines unless a major broadcast callout interrupts a minor one
+    if (!interrupt && nowMs < this.voiceBusyUntil) return;
+    if (!this._canPlay('vo_' + id, interrupt ? 900 : 3500)) return;
+
+    const startBuf = (buf) => {
+      if (!buf || !this.ctx || this.muted) return;
+      const tMs = performance.now();
+      if (!interrupt && tMs < this.voiceBusyUntil) return;
+      if (this.currentVoiceSrc) {
+        try { this.currentVoiceSrc.stop(); } catch (e) {}
+        this.currentVoiceSrc = null;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.92;
+      src.connect(g);
+      g.connect(this.masterGain || this.ctx.destination);
+      src.onended = () => {
+        if (this.currentVoiceSrc === src) this.currentVoiceSrc = null;
+      };
+      this.currentVoiceSrc = src;
+      this.voiceBusyUntil = tMs + Math.round(buf.duration * 1000) + 180;
+      src.start();
+    };
+
+    if (this.voiceBuffers[id]) {
+      startBuf(this.voiceBuffers[id]);
+    } else {
+      this._loadVoiceBuffer(id).then((buf) => {
+        if (buf && (performance.now() - nowMs) < 1200) startBuf(buf);
+      });
+    }
   }
 }
 const sound = new SoundEngine();

@@ -537,6 +537,9 @@ function updateIronRailTrain(dt) {
       if (Math.abs(diff) < 0.10) {
         const dPlayer = playerATV ? Math.hypot(playerATV.pos.x - loco.x, playerATV.pos.z - loco.z) : 40;
         sound.playTrainHorn(dPlayer);
+        if (dPlayer < 32 && sound.playVoiceLine && sound._canPlay('vo_train_gap', 24000)) {
+          sound.playVoiceLine('train_watch', false);
+        }
         break;
       }
     }
@@ -571,6 +574,9 @@ function updateIronRailTrain(dt) {
         atv.vel.y = Math.max(atv.vel.y, 13.5);
         atv.grounded = false;
         if (!atv.tipped) atv.triggerTipOver(pushSign);
+        if (atv.isPlayer && typeof sound !== 'undefined' && sound.playVoiceLine) {
+          sound.playVoiceLine('train_watch', false);
+        }
         if (typeof applyVehicleDamage === 'function') {
           applyVehicleDamage(atv, 35, null, outX, outZ, 0);
         }
