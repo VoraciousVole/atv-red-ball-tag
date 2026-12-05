@@ -395,7 +395,7 @@ function triggerAnnouncer(title, subtitle, accentHex, isMajor, voiceId) {
   el.style.borderColor = accentHex || '#facc15';
   el.classList.remove('hidden');
   announcerTimer = isMajor ? 2.8 : 2.0;
-  if (typeof sound !== 'undefined') {
+  if (typeof sound !== 'undefined' && announcerPack !== 'off') {
     if (voiceId && sound.playVoiceLine) sound.playVoiceLine(voiceId, !!isMajor);
     else if (sound.playAnnouncerSting) sound.playAnnouncerSting(!!isMajor);
   }

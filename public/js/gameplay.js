@@ -1611,38 +1611,39 @@ function updateHUD() {
 
   const aliveCount = atvs.filter((a) => a.alive).length;
   const bEl = document.getElementById('status-banner');
+  const baseCls = 'font-wdl text-[10px] sm:text-[11px] font-bold uppercase whitespace-nowrap leading-none';
   if (playerATV && !playerATV.alive) {
     bEl.textContent = 'ELIMINATED — SPECTATING';
-    bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-red-600/35 border border-red-400/60 text-red-200 whitespace-nowrap';
+    bEl.className = `${baseCls} text-red-300`;
   } else if (playerATV && playerATV.respawnTimer > 0) {
-    bEl.textContent = `RESPAWNING IN ${playerATV.respawnTimer.toFixed(1)}s`;
-    bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-amber-500/25 border border-amber-400/50 text-amber-200 whitespace-nowrap';
+    bEl.textContent = `RESPAWNING ${playerATV.respawnTimer.toFixed(1)}s`;
+    bEl.className = `${baseCls} text-amber-300`;
   } else if (modeState.type === 'koth') {
     const k = modeState.koth;
     const pPts = playerATV ? Math.floor(playerATV.modeScore || 0) : 0;
     if (k.contested) {
-      bEl.textContent = `ZONE CONTESTED! (${pPts}/${k.targetScore})`;
-      bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-red-600/35 border border-red-400/60 text-red-200 whitespace-nowrap';
+      bEl.textContent = `ZONE CONTESTED (${pPts}/${k.targetScore})`;
+      bEl.className = `${baseCls} text-red-300`;
     } else if (playerATV && k.holderId === playerATV.id) {
-      bEl.textContent = `👑 HOLDING ZONE ${pPts}/${k.targetScore}`;
-      bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-amber-500/30 border border-amber-300/70 text-amber-200 whitespace-nowrap';
+      bEl.textContent = `👑 HOLDING ${pPts}/${k.targetScore}`;
+      bEl.className = `${baseCls} text-amber-300`;
     } else {
-      bEl.textContent = `HILL: ${pPts}/${k.targetScore} PTS`;
-      bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 whitespace-nowrap';
+      bEl.textContent = `HILL ${pPts}/${k.targetScore}`;
+      bEl.className = `${baseCls} text-sky-200`;
     }
   } else if (modeState.type === 'ctf') {
     const bSc = modeState.ctf.scores.blue, rSc = modeState.ctf.scores.red;
     const holdingFlag = playerATV && (modeState.ctf.flags.red.carrierId === playerATV.id || modeState.ctf.flags.blue.carrierId === playerATV.id);
     if (holdingFlag) {
-      bEl.textContent = `🚩 RETURN FLAG! (${bSc}-${rSc})`;
-      bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-amber-500/35 border border-amber-300/70 text-amber-200 whitespace-nowrap';
+      bEl.textContent = `🚩 RETURN FLAG (${bSc}-${rSc})`;
+      bEl.className = `${baseCls} text-amber-300`;
     } else {
       bEl.textContent = `BLUE ${bSc} — ${rSc} RED`;
-      bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 whitespace-nowrap';
+      bEl.className = `${baseCls} text-sky-200`;
     }
   } else {
     bEl.textContent = `${aliveCount} TANKS ALIVE`;
-    bEl.className = 'font-arcade text-xs sm:text-sm font-bold uppercase px-2.5 py-0.5 rounded-xl bg-sky-500/20 border border-sky-400/40 text-sky-200 whitespace-nowrap';
+    bEl.className = `${baseCls} text-sky-200`;
   }
 
   // Spawn / Armor Shield / Cloak bar

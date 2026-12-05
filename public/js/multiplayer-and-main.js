@@ -1216,9 +1216,13 @@ function setupUI() {
     });
   };
   const setVoicePack = (pack, preview) => {
-    announcerPack = (pack === 'willie') ? 'willie' : 'wdl';
+    announcerPack = (pack === 'willie' || pack === 'off') ? pack : 'wdl';
     try { localStorage.setItem('wdl_announcer_pack', announcerPack); } catch (e) {}
     applyVoicePackUI();
+    if (announcerPack === 'off') {
+      if (sound.stopVoiceLine) sound.stopVoiceLine();
+      return;
+    }
     if (preview) {
       sound.init();
       if (sound.playVoiceLine) {

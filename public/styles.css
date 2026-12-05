@@ -280,3 +280,9 @@ body.is-touch #minimap-container { bottom: 9.25rem; }
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.98), 0 0 6px rgba(0, 0, 0, 0.92);
   line-height: 1.25;
 }
+.wdl-hud-floating {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.98), 0 0 8px rgba(0, 0, 0, 0.9);
+}

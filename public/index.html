@@ -50,15 +50,12 @@
       <div id="kill-feed" class="flex flex-col items-start gap-0.5"></div>
     </div>
 
-    <!-- Top-Center WDL Steel Timer, Status, Shield & Broadcast Ticker -->
-    <div class="fixed top-2.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1">
-      <div class="wdl-hud-panel rounded-lg px-3.5 py-1.5 flex items-center gap-2.5">
-        <div class="text-center">
-          <div class="text-[8px] font-wdl uppercase text-slate-400 leading-none">Time</div>
-          <div id="hud-timer" class="font-wdl text-lg sm:text-xl font-bold tracking-wider text-amber-300 leading-tight">05:00</div>
-        </div>
-        <div class="h-6 w-px bg-amber-400/25"></div>
-        <div id="status-banner" class="font-wdl text-[10px] sm:text-xs font-bold uppercase px-2 py-0.5 rounded bg-slate-950/80 border border-sky-400/40 text-sky-300 whitespace-nowrap">
+    <!-- Top-Center Compact Transparent Timer, Status, Shield & Broadcast Ticker -->
+    <div class="fixed top-1.5 left-1/2 -translate-x-1/2 flex flex-col items-center gap-0.5">
+      <div class="wdl-hud-floating flex items-center gap-2 px-1">
+        <div id="hud-timer" class="font-wdl text-xs sm:text-sm font-bold tracking-wider text-amber-300 leading-none">05:00</div>
+        <span class="text-amber-400/50 text-[10px] leading-none">•</span>
+        <div id="status-banner" class="font-wdl text-[10px] sm:text-[11px] font-bold uppercase text-sky-200 whitespace-nowrap leading-none">
           4 TANKS ALIVE
         </div>
       </div>
@@ -223,9 +220,10 @@
         <!-- Secret WDL Cheat Booth Announcer Switcher (Unlocked by tapping WDL logo 5x!) -->
         <div id="secret-announcer-row" class="hidden wdl-menu-row rounded px-2 border border-amber-400/50 bg-amber-950/35">
           <span class="font-wdl text-xs sm:text-sm text-amber-300 uppercase tracking-wider">🎩 Cheat Booth: Voice</span>
-          <div id="voice-pack-group" class="flex items-center gap-1.5">
+          <div id="voice-pack-group" class="flex items-center gap-1.5 flex-wrap justify-end">
             <button type="button" data-voice="wdl" class="select-pill active rounded px-2 py-0.5 border border-slate-500/60 bg-slate-950/80 font-wdl text-[10px] sm:text-xs">WDL PRO</button>
             <button type="button" data-voice="willie" class="select-pill rounded px-2 py-0.5 border border-amber-400/60 bg-slate-950/80 font-wdl text-[10px] sm:text-xs text-amber-200">🚢 STEAMBOAT WILLIE</button>
+            <button type="button" data-voice="off" class="select-pill rounded px-2 py-0.5 border border-slate-500/60 bg-slate-950/80 font-wdl text-[10px] sm:text-xs text-slate-300">🔇 OFF</button>
           </div>
         </div>
 

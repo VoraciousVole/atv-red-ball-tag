@@ -220,8 +220,8 @@ let secretMenuUnlocked = false;
 let musicEnabled = true;
 try {
   const savedPack = localStorage.getItem('wdl_announcer_pack');
-  if (savedPack === 'willie' || savedPack === 'wdl') announcerPack = savedPack;
-  secretMenuUnlocked = localStorage.getItem('wdl_secret_booth') === '1' || announcerPack === 'willie';
+  if (savedPack === 'willie' || savedPack === 'wdl' || savedPack === 'off') announcerPack = savedPack;
+  secretMenuUnlocked = localStorage.getItem('wdl_secret_booth') === '1' || announcerPack === 'willie' || announcerPack === 'off';
   musicEnabled = localStorage.getItem('wdl_music_enabled') !== '0';
 } catch (e) {}
 const modeState = {
@@ -1016,9 +1016,18 @@ class SoundEngine {
   preloadVoiceLines(ids, packOverride) {
     if (!this.ctx || !Array.isArray(ids)) return;
     const pack = packOverride || announcerPack || 'wdl';
+    if (pack === 'off') return;
     for (let i = 0; i < ids.length; i++) {
       this._loadVoiceBuffer(ids[i], pack);
     }
+  }
+
+  stopVoiceLine() {
+    if (this.currentVoiceSrc) {
+      try { this.currentVoiceSrc.stop(); } catch (e) {}
+      this.currentVoiceSrc = null;
+    }
+    this.voiceBusyUntil = 0;
   }
 
   _resolveVoiceUrl(id, pack) {
@@ -1047,6 +1056,7 @@ class SoundEngine {
   _loadVoiceBuffer(id, packOverride) {
     if (!this.ctx || !id) return Promise.resolve(null);
     const pack = packOverride || announcerPack || 'wdl';
+    if (pack === 'off') return Promise.resolve(null);
     const key = `${pack}:${id}`;
     if (this.voiceBuffers[key]) return Promise.resolve(this.voiceBuffers[key]);
     if (this.voiceLoading[key]) return this.voiceLoading[key];
@@ -1066,6 +1076,7 @@ class SoundEngine {
   playVoiceLine(id, interrupt, packOverride) {
     if (!this.ctx || this.muted || !id) return;
     const pack = packOverride || announcerPack || 'wdl';
+    if (pack === 'off') return;
     const key = `${pack}:${id}`;
     const nowMs = performance.now();
     // Avoid overlapping lines unless a major broadcast callout interrupts a minor one
