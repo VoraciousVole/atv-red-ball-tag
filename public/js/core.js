@@ -1289,6 +1289,7 @@ function getDesertDuneBoost(x, z) {
 }
 
 function getBaseTerrainHeight(x, z) {
+  if (currentMapId === 'metro_city') return 0;
   const dist = Math.hypot(x, z);
   if (currentMapId === 'steel_mill') {
     let h = 0.25 + Math.sin(x * 0.015) * Math.cos(z * 0.015) * 0.55;

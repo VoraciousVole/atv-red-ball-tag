@@ -17,7 +17,7 @@ const PLAYER_COLORS = [
   '#06b6d4',
   '#f43f5e'
 ];
-const VALID_MAPS = new Set(['steel_mill', 'pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail']);
+const VALID_MAPS = new Set(['steel_mill', 'metro_city', 'pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail']);
 const VALID_GAME_MODES = new Set(['deathmatch', 'koth', 'ctf']);
 const VALID_DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
 const VALID_DURATIONS = new Set([1, 3, 5, 10, 15]);

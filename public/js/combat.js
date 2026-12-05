@@ -1076,6 +1076,7 @@ function getSafeRespawnPoint() {
     const x = Math.cos(ang) * rad;
     const z = Math.sin(ang) * rad;
     if (typeof isInLavaZone === 'function' && isInLavaZone(x, z, 0)) continue;
+    if (currentMapId === 'metro_city' && !_isSpotClearOfHazards(x, z, 4)) continue;
     let minD = Infinity;
     for (let i = 0; i < atvs.length; i++) {
       const a = atvs[i];
@@ -1463,7 +1464,29 @@ function updateProjectiles(dt) {
       }
     }
 
-    // 5. Obstacles / train / arena rim (bounce rail/plasma bolts once!)
+    // 5. Obstacles / solid city buildings / train / arena rim (bounce rail/plasma bolts once!)
+    if (!hit && !bounced) {
+      for (let j = 0; j < boxObstacles.length; j++) {
+        const bo = boxObstacles[j];
+        const dx = p.pos.x - bo.x, dz = p.pos.z - bo.z;
+        const maxH = bo.hh || 18;
+        if (Math.abs(dx) < bo.hw + 0.45 && Math.abs(dz) < bo.hd + 0.45 && p.pos.y < maxH) {
+          if (p.bouncesLeft > 0) {
+            p.bouncesLeft -= 1;
+            if (Math.abs(dx) / bo.hw > Math.abs(dz) / bo.hd) p.vel.x *= -1;
+            else p.vel.z *= -1;
+            p.mesh.rotation.y = Math.atan2(p.vel.x, p.vel.z);
+            spawnParticle(p.pos.x, p.pos.y, p.pos.z, 0, 5, 0, p.def.color, 0.55);
+            const rDist = playerATV ? playerATV.pos.distanceTo(p.pos) : 0;
+            sound.playRicochet(rDist, true);
+            bounced = true;
+          } else {
+            hit = true;
+          }
+          break;
+        }
+      }
+    }
     if (!hit && !bounced) {
       for (let j = 0; j < obstacles.length; j++) {
         const o = obstacles[j];
@@ -1539,6 +1562,10 @@ function spawnArenaPickups() {
     const r = (i === 5) ? 0 : (i % 2 === 0 ? ringR * 0.65 : ringR);
     let x = Math.cos(ang) * r;
     let z = Math.sin(ang) * r;
+    if (currentMapId === 'metro_city') {
+      const clr = findClearArenaSpot(x, z);
+      x = clr.x; z = clr.z;
+    }
     if (typeof isInLavaZone === 'function' && isInLavaZone(x, z, 0)) {
       x *= 0.45; z *= 0.45;
     }
@@ -1664,6 +1691,7 @@ function spawnArenaBarrels() {
     const cx = Math.cos(ang) * dist;
     const cz = Math.sin(ang) * dist;
     if (typeof isInLavaZone === 'function' && isInLavaZone(cx, cz, 0)) continue;
+    if (currentMapId === 'metro_city' && !_isSpotClearOfHazards(cx, cz, 4)) continue;
     const countInCluster = (c % 3 === 0) ? 3 : 2;
 
     for (let k = 0; k < countInCluster; k++) {
@@ -1932,15 +1960,17 @@ function spawnArenaChokepoints() {
 
   const bayCandidates = currentMapId === 'steel_mill'
     ? [{ x: -62, z: 0 }, { x: 62, z: 0 }]
-    : (currentMapId === 'iron_rail'
-      ? [{ x: -66, z: 0 }, { x: 66, z: 0 }]
-      : (currentMapId === 'timber_creek'
-        ? [{ x: -64, z: 54 }, { x: 64, z: -54 }]
-        : (currentMapId === 'desert_dunes'
-          ? [{ x: -95, z: -36 }, { x: 92, z: -48 }]
-          : (currentMapId === 'frozen_basin'
-            ? [{ x: -68, z: -46 }, { x: 68, z: 46 }]
-            : [{ x: -66, z: 0 }, { x: 66, z: 0 }]))));
+    : (currentMapId === 'metro_city'
+      ? [{ x: -72, z: 0 }, { x: 72, z: 0 }]
+      : (currentMapId === 'iron_rail'
+        ? [{ x: -66, z: 0 }, { x: 66, z: 0 }]
+        : (currentMapId === 'timber_creek'
+          ? [{ x: -64, z: 54 }, { x: 64, z: -54 }]
+          : (currentMapId === 'desert_dunes'
+            ? [{ x: -95, z: -36 }, { x: 92, z: -48 }]
+            : (currentMapId === 'frozen_basin'
+              ? [{ x: -68, z: -46 }, { x: 68, z: 46 }]
+              : [{ x: -66, z: 0 }, { x: 66, z: 0 }])))));
 
   const padMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.65 });
   const postMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.4 });

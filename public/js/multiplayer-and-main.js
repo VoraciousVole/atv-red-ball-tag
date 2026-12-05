@@ -488,6 +488,9 @@ function startSoloMatch() {
     } else {
       const ang = (i / total) * Math.PI * 2;
       sx = Math.sin(ang) * 72; sz = Math.cos(ang) * 72;
+      if (currentMapId === 'metro_city' && typeof findClearArenaSpot === 'function') {
+        const clr = findClearArenaSpot(sx, sz); sx = clr.x; sz = clr.z;
+      }
     }
     const teamCol = team === 'blue' ? '#38bdf8' : '#ef4444';
     const teamHex = team === 'blue' ? 0x0284c7 : 0xdc2626;
@@ -558,6 +561,9 @@ function launchMultiplayerArena(settings) {
     } else {
       const ang = (idx / Math.max(1, total)) * Math.PI * 2;
       sx = Math.sin(ang) * 72; sz = Math.cos(ang) * 72;
+      if (currentMapId === 'metro_city' && typeof findClearArenaSpot === 'function') {
+        const clr = findClearArenaSpot(sx, sz); sx = clr.x; sz = clr.z;
+      }
     }
     const isMe = (p.id === mp.playerId);
     const col = isCtf ? (team === 'blue' ? '#38bdf8' : '#ef4444') : (p.color || '#38bdf8');
@@ -583,6 +589,9 @@ function launchMultiplayerArena(settings) {
     } else {
       const ang = (idx / total) * Math.PI * 2;
       sx = Math.sin(ang) * 72; sz = Math.cos(ang) * 72;
+      if (currentMapId === 'metro_city' && typeof findClearArenaSpot === 'function') {
+        const clr = findClearArenaSpot(sx, sz); sx = clr.x; sz = clr.z;
+      }
     }
     const botClass = BOT_TANK_ROSTER[b % BOT_TANK_ROSTER.length];
     const botMods = pickBotMods(b, config.modBudget);

@@ -170,7 +170,7 @@ function buildWorld() {
 }
 
 function loadMap(mapId) {
-  const valid = ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail', 'steel_mill'];
+  const valid = ['pine_valley', 'timber_creek', 'desert_dunes', 'frozen_basin', 'iron_rail', 'steel_mill', 'metro_city'];
   currentMapId = valid.includes(mapId) ? mapId : 'steel_mill';
   config.map = currentMapId;
   destructibles.length = 0;
@@ -185,6 +185,12 @@ function loadMap(mapId) {
   if (currentMapId === 'steel_mill') {
     scene.background = new THREE.Color(0x1e1410);
     if (typeof buildSteelMillWorld === 'function') buildSteelMillWorld();
+    bakeMinimapTerrain();
+    return;
+  }
+  if (currentMapId === 'metro_city') {
+    scene.background = new THREE.Color(0x141b2d);
+    if (typeof buildMetroCityWorld === 'function') buildMetroCityWorld();
     bakeMinimapTerrain();
     return;
   }
@@ -1232,7 +1238,7 @@ class ATV {
       } else { this.stuckTimer = 0; this.lastAnchorPos.set(this.pos.x, 0, this.pos.z); }
     } else { this.stuckTimer = 0; this.lastAnchorPos.set(this.pos.x, 0, this.pos.z); }
 
-    const edgeR = currentMapId === 'iron_rail' ? 142 : BOWL_EDGE_RADIUS;
+    const edgeR = currentMapId === 'iron_rail' ? 142 : (currentMapId === 'metro_city' ? 160 : BOWL_EDGE_RADIUS);
     const rad = Math.hypot(this.pos.x, this.pos.z);
     if (rad > edgeR) {
       const nx = this.pos.x / rad, nz = this.pos.z / rad;
@@ -1404,6 +1410,12 @@ function bakeMinimapTerrain() {
         r = 52; g = 60; b = 74;
         if (typeof getSteelMillLavaFactor === 'function' && getSteelMillLavaFactor(wx, wz) > 0.35) { r = 235; g = 88; b = 12; }
         else if (Math.abs(wx) < 16 || Math.abs(wz) < 16) { r = 74; g = 84; b = 98; }
+      } else if (currentMapId === 'metro_city') {
+        r = 36; g = 42; b = 54;
+        if (Math.abs(wx) < 24 && Math.abs(wz) < 24) { r = 40; g = 104; b = 48; }
+        else if (Math.abs(wx) < 12 || Math.abs(wz) < 12 || Math.abs(Math.abs(wx) - 72) < 11 || Math.abs(Math.abs(wz) - 72) < 11) {
+          r = 56; g = 64; b = 78;
+        }
       } else if (currentMapId === 'desert_dunes') {
         const db = getDesertDuneBoost(wx, wz);
         const od = Math.hypot((wx - DESERT_OASIS.x) / DESERT_OASIS.rx, (wz - DESERT_OASIS.z) / DESERT_OASIS.rz);
@@ -1430,7 +1442,20 @@ function bakeMinimapTerrain() {
   ctx.putImageData(img, 0, 0);
   const toM = (w) => 80 + (w / ARENA_HALF) * 72;
   bridges.forEach((br) => { ctx.fillStyle = '#c28146'; ctx.fillRect(toM(br.x) - 3, toM(br.z) - 8, 6, 16); });
-  boxObstacles.forEach((bo) => { ctx.fillStyle = '#f59e0b'; ctx.fillRect(toM(bo.x) - 4, toM(bo.z) - 3, 8, 6); });
+  boxObstacles.forEach((bo) => {
+    if (currentMapId === 'metro_city') {
+      const bw = Math.max(4, (bo.hw * 2 / ARENA_HALF) * 72);
+      const bd = Math.max(4, (bo.hd * 2 / ARENA_HALF) * 72);
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 1;
+      ctx.fillRect(toM(bo.x) - bw * 0.5, toM(bo.z) - bd * 0.5, bw, bd);
+      ctx.strokeRect(toM(bo.x) - bw * 0.5, toM(bo.z) - bd * 0.5, bw, bd);
+    } else {
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(toM(bo.x) - 4, toM(bo.z) - 3, 8, 6);
+    }
+  });
   ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1;
   ctx.beginPath(); ctx.arc(80, 80, 38, 0, Math.PI * 2); ctx.stroke();
   ctx.beginPath(); ctx.arc(80, 80, 68, 0, Math.PI * 2); ctx.stroke();
