@@ -1741,6 +1741,9 @@ function updateVehicleRamming() {
         b.pos.z += nz * overlap * (mA / totM);
 
         const relSpd = Math.hypot(a.vel.x - b.vel.x, a.vel.z - b.vel.z);
+        // Each tank's own closing speed INTO the other tank (before bounce impulse)
+        const approachA = a.vel.x * nx + a.vel.z * nz;
+        const approachB = -(b.vel.x * nx + b.vel.z * nz);
         const vn = (b.vel.x - a.vel.x) * nx + (b.vel.z - a.vel.z) * nz;
         if (vn < 0) {
           const impulse = -vn * 1.15;
@@ -1751,22 +1754,26 @@ function updateVehicleRamming() {
           a.speed *= 0.85;
           b.speed *= 0.85;
         }
-        if (relSpd > 16) {
+        if (relSpd > 16 && isEnemyVehicle(a, b)) {
           const ramA = (a.loadout ? a.loadout.ramBonus : 1.0) * (a.overdriveTimer > 0 ? 1.5 : 1.0);
           const ramB = (b.loadout ? b.loadout.ramBonus : 1.0) * (b.overdriveTimer > 0 ? 1.5 : 1.0);
           const isTurboRam = ramA > 1.2 || ramB > 1.2;
           let landedRam = false;
-          if (mA * ramA > mB * 1.15 && (a.ramCooldown || 0) <= 0) {
+          // Only deal ram damage if the heavier/ramming tank is actually driving INTO the target
+          // (so a light tank bumping a stationary heavy tank won't blow itself up, while head-on collisions still crush!)
+          if (approachA > 11 && mA * ramA > mB * 1.15 && (a.ramCooldown || 0) <= 0) {
             a.ramCooldown = 0.7;
-            const dmg = Math.min(34, Math.round((relSpd - 12) * 0.65 * (mA / mB) * ramA));
+            const effSpdA = Math.min(relSpd, approachA + Math.max(0, approachB));
+            const dmg = Math.min(34, Math.round((effSpdA - 12) * 0.65 * (mA / mB) * ramA));
             if (dmg >= 6) {
               applyVehicleDamage(b, dmg, a, nx, nz, 18 * (mA / mB), null, false, true);
               landedRam = true;
             }
           }
-          if (mB * ramB > mA * 1.15 && (b.ramCooldown || 0) <= 0) {
+          if (approachB > 11 && mB * ramB > mA * 1.15 && (b.ramCooldown || 0) <= 0) {
             b.ramCooldown = 0.7;
-            const dmg = Math.min(34, Math.round((relSpd - 12) * 0.65 * (mB / mA) * ramB));
+            const effSpdB = Math.min(relSpd, approachB + Math.max(0, approachA));
+            const dmg = Math.min(34, Math.round((effSpdB - 12) * 0.65 * (mB / mA) * ramB));
             if (dmg >= 6) {
               applyVehicleDamage(a, dmg, b, -nx, -nz, 18 * (mB / mA), null, false, true);
               landedRam = true;
