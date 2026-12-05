@@ -66,9 +66,10 @@ async function handleRtcSignals(list) {
   }
 }
 
-function sendFireEvent(weaponType) {
+function sendFireEvent(weaponType, aimYaw) {
   if (!mp.active || !matchActive) return;
-  const payload = JSON.stringify({ t: 'fire', from: mp.playerId, w: weaponType || 'standard' });
+  const yawVal = (typeof aimYaw === 'number') ? +aimYaw.toFixed(3) : undefined;
+  const payload = JSON.stringify({ t: 'fire', from: mp.playerId, w: weaponType || 'standard', yaw: yawVal });
   if (mp.isHost) {
     Object.values(mp.peers).forEach((p) => { if (p.open && p.dc) try { p.dc.send(payload); } catch (e) {} });
   } else {
@@ -76,7 +77,10 @@ function sendFireEvent(weaponType) {
     if (hostPeer && hostPeer.open && hostPeer.dc) {
       try { hostPeer.dc.send(payload); } catch (e) {}
     } else {
-      mp.pendingClaim = { kind: 'fire:' + (weaponType || 'standard'), ts: Date.now() };
+      mp.pendingClaim = {
+        kind: 'fire:' + (weaponType || 'standard') + (yawVal !== undefined ? ':' + yawVal : ''),
+        ts: Date.now()
+      };
       syncRoomOnce();
     }
   }
@@ -103,9 +107,12 @@ function processGuestClaim(fromId, kind) {
   const guest = atvs.find((x) => x.id === fromId);
   if (!guest) return;
   if (typeof kind === 'string' && kind.startsWith('fire:')) {
-    const wType = kind.slice(5) || 'standard';
-    if (typeof fireVehicleWeapon === 'function') fireVehicleWeapon(guest, true, wType);
-    const payload = JSON.stringify({ t: 'fire', from: fromId, w: wType });
+    const parts = kind.split(':');
+    const wType = parts[1] || 'standard';
+    const parsedYaw = parts[2] !== undefined ? parseFloat(parts[2]) : NaN;
+    const aimYaw = Number.isFinite(parsedYaw) ? parsedYaw : undefined;
+    if (typeof fireVehicleWeapon === 'function') fireVehicleWeapon(guest, true, wType, aimYaw);
+    const payload = JSON.stringify({ t: 'fire', from: fromId, w: wType, yaw: aimYaw });
     Object.entries(mp.peers).forEach(([pid, p]) => {
       if (pid !== fromId && p.open && p.dc) try { p.dc.send(payload); } catch (e) {}
     });
@@ -152,11 +159,12 @@ function handleP2PMessage(fromId, msg) {
   } else if (msg.t === 'fire') {
     const shooterId = msg.from || fromId;
     const shooter = atvs.find((x) => x.id === shooterId);
+    const aimYaw = (typeof msg.yaw === 'number') ? msg.yaw : undefined;
     if (shooter && shooter !== playerATV && typeof fireVehicleWeapon === 'function') {
-      fireVehicleWeapon(shooter, true, msg.w || 'standard');
+      fireVehicleWeapon(shooter, true, msg.w || 'standard', aimYaw);
     }
     if (mp.isHost) {
-      const fwd = JSON.stringify({ t: 'fire', from: shooterId, w: msg.w || 'standard' });
+      const fwd = JSON.stringify({ t: 'fire', from: shooterId, w: msg.w || 'standard', yaw: aimYaw });
       Object.entries(mp.peers).forEach(([pid, p]) => {
         if (pid !== fromId && p.open && p.dc) try { p.dc.send(fwd); } catch (e) {}
       });
@@ -190,7 +198,7 @@ function buildHostSnapshot() {
       mods: a.mods || { gun: 'stock', engine: 'stock', utility: 'stock' },
       x: +a.pos.x.toFixed(2), y: +a.pos.y.toFixed(2), z: +a.pos.z.toFixed(2),
       vx: +a.vel.x.toFixed(2), vy: +a.vel.y.toFixed(2), vz: +a.vel.z.toFixed(2),
-      heading: +a.heading.toFixed(3), speed: +a.speed.toFixed(2), tipped: a.tipped,
+      heading: +a.heading.toFixed(3), turretYaw: +(a.turretYaw || 0).toFixed(3), speed: +a.speed.toFixed(2), tipped: a.tipped,
       hp: Math.round(a.hp), lives: a.lives, kills: a.kills, alive: a.alive,
       respawnTimer: +a.respawnTimer.toFixed(2),
       spawnShieldTimer: +a.spawnShieldTimer.toFixed(2),
@@ -207,13 +215,34 @@ function buildHostSnapshot() {
     timeRemaining: +timeRemaining.toFixed(2),
     bots,
     players,
-    holdTimes
+    holdTimes,
+    brokenIds: destructibles.filter((d) => !d.intact).map((d) => d.id),
+    bays: repairBays.map((b) => ({ id: b.id, c: Math.round(b.charge), cd: +b.cooldown.toFixed(1) }))
   };
 }
 
 function applyHostSnapshot(s) {
   if (!s) return;
   if (typeof s.timeRemaining === 'number') timeRemaining = s.timeRemaining;
+  if (Array.isArray(s.brokenIds)) {
+    for (let i = 0; i < destructibles.length; i++) {
+      const d = destructibles[i];
+      if (d.intact && s.brokenIds.indexOf(d.id) !== -1) {
+        if (typeof damageDestructible === 'function') damageDestructible(d, 9999, null);
+        else { d.intact = false; if (d.mesh) d.mesh.visible = false; }
+      }
+    }
+  }
+  if (Array.isArray(s.bays)) {
+    for (let i = 0; i < s.bays.length; i++) {
+      const bi = s.bays[i];
+      const bay = repairBays.find((x) => x.id === bi.id);
+      if (bay) {
+        if (typeof bi.c === 'number') bay.charge = bi.c;
+        if (typeof bi.cd === 'number') bay.cooldown = bi.cd;
+      }
+    }
+  }
   if (Array.isArray(s.bots)) {
     s.bots.forEach((b) => {
       let a = atvs.find((x) => x.id === b.id);
@@ -265,7 +294,7 @@ function sendP2PTick() {
   } else if (playerATV) {
     const hostPeer = mp.peers[mp.hostId];
     if (hostPeer && hostPeer.open && hostPeer.dc) {
-      const d = { x: +playerATV.pos.x.toFixed(2), y: +playerATV.pos.y.toFixed(2), z: +playerATV.pos.z.toFixed(2), vx: +playerATV.vel.x.toFixed(2), vy: +playerATV.vel.y.toFixed(2), vz: +playerATV.vel.z.toFixed(2), heading: +playerATV.heading.toFixed(3), speed: +playerATV.speed.toFixed(2), tipped: playerATV.tipped };
+      const d = { x: +playerATV.pos.x.toFixed(2), y: +playerATV.pos.y.toFixed(2), z: +playerATV.pos.z.toFixed(2), vx: +playerATV.vel.x.toFixed(2), vy: +playerATV.vel.y.toFixed(2), vz: +playerATV.vel.z.toFixed(2), heading: +playerATV.heading.toFixed(3), turretYaw: +(playerATV.turretYaw || 0).toFixed(3), speed: +playerATV.speed.toFixed(2), tipped: playerATV.tipped };
       try { hostPeer.dc.send(JSON.stringify({ t: 'self', d })); } catch (e) {}
     }
   }
@@ -279,7 +308,7 @@ async function syncRoomOnce() {
     body.settings = { duration: config.durationMinutes, lives: config.lives, modBudget: config.modBudget, botCount: config.botCount, difficulty: config.difficulty, map: config.map };
   }
   if (matchActive && playerATV) {
-    body.self = { x: playerATV.pos.x, y: playerATV.pos.y, z: playerATV.pos.z, vx: playerATV.vel.x, vy: playerATV.vel.y, vz: playerATV.vel.z, heading: playerATV.heading, speed: playerATV.speed, tipped: playerATV.tipped };
+    body.self = { x: playerATV.pos.x, y: playerATV.pos.y, z: playerATV.pos.z, vx: playerATV.vel.x, vy: playerATV.vel.y, vz: playerATV.vel.z, heading: playerATV.heading, turretYaw: +(playerATV.turretYaw || 0).toFixed(3), speed: playerATV.speed, tipped: playerATV.tipped };
     if (mp.isHost) body.hostState = buildHostSnapshot();
     else if (mp.pendingClaim) { body.claim = mp.pendingClaim; mp.pendingClaim = null; }
   }
@@ -382,7 +411,10 @@ function renderMpRoster() {
 }
 
 function clearATVs() {
-  atvs.forEach((a) => scene.remove(a.group));
+  atvs.forEach((a) => {
+    if (typeof a.dispose === 'function') a.dispose();
+    scene.remove(a.group);
+  });
   atvs.length = 0; playerATV = null; ballCarrier = null;
 }
 
@@ -420,6 +452,13 @@ function startSoloMatch() {
   if (redBall) { redBall.group.visible = false; redBall.shadow.visible = false; }
   if (typeof spawnArenaPickups === 'function') spawnArenaPickups();
   if (typeof spawnArenaBarrels === 'function') spawnArenaBarrels();
+  if (typeof spawnArenaSmashables === 'function') spawnArenaSmashables();
+  if (typeof spawnArenaChokepoints === 'function') spawnArenaChokepoints();
+  introCamTimer = 1.45; finalSlowMoTimer = 0; hitStopTimer = 0; cameraFovKick = 0;
+  if (typeof triggerAnnouncer === 'function') {
+    const mapLabel = (document.querySelector('#map-group .select-pill.active')?.dataset.label || currentMapId.replace(/_/g, ' ')).toUpperCase();
+    triggerAnnouncer('LIVE WDL BROADCAST', mapLabel + ' — CRUSH OR BE CRUSHED!', '#facc15', true);
+  }
   matchActive = true;
   document.getElementById('setup-overlay').classList.add('hidden');
   const go1 = document.getElementById('garage-overlay'); if (go1) go1.classList.add('hidden');
@@ -470,6 +509,13 @@ function launchMultiplayerArena(settings) {
   if (redBall) { redBall.group.visible = false; redBall.shadow.visible = false; }
   if (typeof spawnArenaPickups === 'function') spawnArenaPickups();
   if (typeof spawnArenaBarrels === 'function') spawnArenaBarrels();
+  if (typeof spawnArenaSmashables === 'function') spawnArenaSmashables();
+  if (typeof spawnArenaChokepoints === 'function') spawnArenaChokepoints();
+  introCamTimer = 1.45; finalSlowMoTimer = 0; hitStopTimer = 0; cameraFovKick = 0;
+  if (typeof triggerAnnouncer === 'function') {
+    const mapLabel = (document.querySelector('#map-group .select-pill.active')?.dataset.label || currentMapId.replace(/_/g, ' ')).toUpperCase();
+    triggerAnnouncer('LIVE WDL BROADCAST', mapLabel + ' — CRUSH OR BE CRUSHED!', '#facc15', true);
+  }
   matchActive = true;
   document.getElementById('setup-overlay').classList.add('hidden');
   const go2 = document.getElementById('garage-overlay'); if (go2) go2.classList.add('hidden');
@@ -539,9 +585,22 @@ const _camLookTarget = new THREE.Vector3();
 let _camLookInit = false;
 
 function updateCamera(dt) {
+  cameraFovKick *= Math.pow(0.04, dt);
   const activeTarget = (playerATV && playerATV.alive && playerATV.respawnTimer <= 0)
     ? playerATV
     : (matchActive ? atvs.find((a) => a.alive && a.respawnTimer <= 0) : null);
+
+  let targetFov = 62;
+  if (matchActive && activeTarget && cameraMode !== 'topdown') {
+    const camLo = activeTarget.loadout || { maxSpeed: 30 };
+    const spdRatio = Math.min(1.2, Math.abs(activeTarget.speed || 0) / Math.max(18, camLo.maxSpeed || 30));
+    const odBoost = (activeTarget.overdriveTimer || 0) > 0 ? 4.5 : 0;
+    targetFov = 62 + spdRatio * 5.5 + odBoost + cameraFovKick;
+  }
+  if (Math.abs(camera.fov - targetFov) > 0.05) {
+    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
+    camera.updateProjectionMatrix();
+  }
 
   if (!matchActive || !activeTarget) {
     _camLookInit = false;
@@ -557,9 +616,20 @@ function updateCamera(dt) {
   const lookAhead = isTopDown ? 14.0 : 10.5;
   const lookY = isTopDown ? 1.5 : (1.75 * (lo.scale || 1.25));
 
+  let camBack = back, camHeight = hOff, camYaw = activeTarget.heading;
+  if (introCamTimer > 0 && !isTopDown) {
+    introCamTimer = Math.max(0, introCamTimer - dt);
+    const t = introCamTimer / 1.45;
+    const ease = t * t;
+    camYaw = activeTarget.heading + ease * Math.PI * 0.85;
+    camBack = back + ease * 8.5;
+    camHeight = hOff + ease * 3.8;
+  }
+
+  const sinC = Math.sin(camYaw), cosC = Math.cos(camYaw);
   const sinH = Math.sin(activeTarget.heading), cosH = Math.cos(activeTarget.heading);
-  const dx = activeTarget.pos.x - sinH * back, dz = activeTarget.pos.z - cosH * back;
-  const dy = Math.max(getTerrainHeight(dx, dz) + (isTopDown ? 14 : 2.5), activeTarget.pos.y + hOff);
+  const dx = activeTarget.pos.x - sinC * camBack, dz = activeTarget.pos.z - cosC * camBack;
+  const dy = Math.max(getTerrainHeight(dx, dz) + (isTopDown ? 14 : 2.5), activeTarget.pos.y + camHeight);
   const desiredPos = new THREE.Vector3(dx, dy, dz);
   const desiredLook = new THREE.Vector3(activeTarget.pos.x + sinH * lookAhead, activeTarget.pos.y + lookY, activeTarget.pos.z + cosH * lookAhead);
 
@@ -584,7 +654,16 @@ function updateCamera(dt) {
 
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, clock.getDelta());
+  const realDt = Math.min(0.05, clock.getDelta());
+  let timeScale = 1.0;
+  if (hitStopTimer > 0) {
+    hitStopTimer = Math.max(0, hitStopTimer - realDt);
+    timeScale = 0.05;
+  } else if (finalSlowMoTimer > 0) {
+    finalSlowMoTimer = Math.max(0, finalSlowMoTimer - realDt);
+    timeScale = 0.30;
+  }
+  const dt = realDt * timeScale;
   gfxElapsedTime += dt;
   if (matchActive) {
     if (!mp.active || mp.isHost) timeRemaining -= dt;
@@ -608,7 +687,8 @@ function animate() {
           inWater: !pLo.hover && isInWater(playerATV.pos.x, playerATV.pos.z, playerATV.pos.y),
           onIce: !pLo.hover && isOnIce(playerATV.pos.x, playerATV.pos.z, playerATV.pos.y),
           drifting: !!playerATV.driftingNow,
-          overdrive: (playerATV.overdriveTimer || 0) > 0
+          overdrive: (playerATV.overdriveTimer || 0) > 0,
+          hpRatio: playerATV.hp / Math.max(1, playerATV.maxHp || MAX_HP)
         });
       } else {
         sound.updateEngine(0, false);
@@ -624,21 +704,22 @@ function animate() {
   if (weatherSystem) {
     const pos = weatherSystem.positions, spd = weatherSystem.speeds, span = weatherSystem.span;
     const count = spd.length;
+    const squall = (typeof arenaEventState !== 'undefined' && arenaEventState.type === 'overcharge_drop') ? 2.5 : 1.0;
     for (let i = 0; i < count; i++) {
       const idx = i * 3;
       if (weatherSystem.isSnow) {
-        pos[idx] += Math.sin(gfxElapsedTime * 0.8 + i) * dt * 1.4;
-        pos[idx + 1] -= dt * 4.2 * spd[i];
-        pos[idx + 2] += Math.cos(gfxElapsedTime * 0.6 + i) * dt * 1.0;
+        pos[idx] += Math.sin(gfxElapsedTime * 0.8 + i) * dt * 1.4 * squall;
+        pos[idx + 1] -= dt * 4.2 * spd[i] * squall;
+        pos[idx + 2] += Math.cos(gfxElapsedTime * 0.6 + i) * dt * 1.0 * squall;
         if (pos[idx + 1] < 1) pos[idx + 1] = 56;
       } else if (weatherSystem.isDust) {
-        pos[idx] += dt * 7.5 * spd[i];
-        pos[idx + 1] += Math.sin(gfxElapsedTime * 1.1 + i) * dt * 0.6;
+        pos[idx] += dt * 7.5 * spd[i] * squall;
+        pos[idx + 1] += Math.sin(gfxElapsedTime * 1.1 + i) * dt * 0.6 * squall;
         if (pos[idx] > span) pos[idx] = -span;
         if (pos[idx + 1] < 1) pos[idx + 1] = 35;
       } else {
-        pos[idx] += Math.sin(gfxElapsedTime * 0.5 + i) * dt * 0.8;
-        pos[idx + 1] += Math.cos(gfxElapsedTime * 0.7 + i * 0.5) * dt * 0.45;
+        pos[idx] += Math.sin(gfxElapsedTime * 0.5 + i) * dt * 0.8 * squall;
+        pos[idx + 1] += Math.cos(gfxElapsedTime * 0.7 + i * 0.5) * dt * 0.45 * squall;
         if (pos[idx + 1] < 2) pos[idx + 1] = 32;
       }
     }
@@ -665,9 +746,10 @@ function animate() {
       sp.mat.opacity = Math.sin(t * Math.PI) * 0.38;
     }
   }
-  updateCamera(dt);
+  if (typeof updateArenaSearchlights === 'function') updateArenaSearchlights(realDt);
+  updateCamera(realDt);
   renderer.render(scene, camera);
-  if (typeof renderGarageTurntable === 'function') renderGarageTurntable(dt);
+  if (typeof renderGarageTurntable === 'function') renderGarageTurntable(realDt);
 }
 
 function toggleFullscreen() {
@@ -958,6 +1040,25 @@ function setupUI() {
   const camBtnEl = document.getElementById('toggle-cam-btn');
   if (camBtnEl) camBtnEl.addEventListener('click', toggleCameraMode);
 
+  const applyCrtFilterUI = () => {
+    const ov = document.getElementById('crt-overlay');
+    if (ov) ov.classList.toggle('crt-off', !crtFilterEnabled);
+    const btn = document.getElementById('toggle-crt-btn');
+    if (btn) {
+      btn.textContent = crtFilterEnabled ? '📺 WDL TV' : '📺 Clean';
+      btn.classList.toggle('text-amber-300', crtFilterEnabled);
+      btn.classList.toggle('text-slate-400', !crtFilterEnabled);
+    }
+  };
+  const toggleCrtFilter = () => {
+    crtFilterEnabled = !crtFilterEnabled;
+    try { localStorage.setItem('wdl_crt_filter', crtFilterEnabled ? '1' : '0'); } catch (e) {}
+    applyCrtFilterUI();
+  };
+  applyCrtFilterUI();
+  const crtBtnEl = document.getElementById('toggle-crt-btn');
+  if (crtBtnEl) crtBtnEl.addEventListener('click', toggleCrtFilter);
+
   document.getElementById('reset-atv-btn').addEventListener('click', () => {
     if (matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); }
   });
@@ -972,6 +1073,7 @@ function setupUI() {
     if (e.code === 'KeyM' && matchActive) toggleMinimap();
     if (e.code === 'KeyH' && matchActive) toggleHud();
     if ((e.code === 'KeyC' || e.code === 'KeyV') && matchActive && !e.repeat) toggleCameraMode();
+    if (e.code === 'KeyB' && !e.repeat && document.activeElement?.tagName !== 'INPUT') toggleCrtFilter();
     if (e.code === 'Space' && matchActive) e.preventDefault();
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });

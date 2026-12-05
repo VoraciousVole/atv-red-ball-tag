@@ -29,10 +29,11 @@ function getSteelMillLavaFactor(x, z) {
 function isInLavaZone(x, z, y) {
   if (currentMapId !== 'steel_mill') return false;
   if (y !== undefined && y > 1.2) return false;
+  const thresh = (typeof arenaEventState !== 'undefined' && arenaEventState.type === 'slag_surge') ? 1.14 : 0.96;
   for (let i = 0; i < STEEL_MILL_LAVA_PITS.length; i++) {
     const p = STEEL_MILL_LAVA_PITS[i];
     const d = Math.hypot((x - p.x) / p.rx, (z - p.z) / p.rz);
-    if (d < 0.96) return true;
+    if (d < thresh) return true;
   }
   return false;
 }
@@ -262,20 +263,41 @@ function buildSteelMillWorld() {
   // Destructible concrete/steel shortcut walls!
   spawnDestructibleFoundryWalls();
 
-  // Warm industrial ember weather
+  // Warm industrial ember weather, tire tracks, scorch craters, & sweeping foundry searchlights
   if (typeof buildWeatherSystem === 'function') {
     buildWeatherSystem();
+  }
+  if (typeof initTireTracks === 'function') initTireTracks();
+  if (typeof initScorchDecals === 'function') initScorchDecals();
+  if (typeof buildArenaSearchlights === 'function') {
+    buildArenaSearchlights([
+      { x:  96, y: 1.5, z:  96, color: 0xfdba74, tilt: 0.44 },
+      { x: -96, y: 1.5, z:  96, color: 0xfef3c7, tilt: 0.44 },
+      { x:  96, y: 1.5, z: -96, color: 0xfef3c7, tilt: 0.44 },
+      { x: -96, y: 1.5, z: -96, color: 0xfdba74, tilt: 0.44 }
+    ]);
   }
 }
 
 function updateSteelMillHazards(dt) {
   if (currentMapId !== 'steel_mill') return;
-  // Pulse molten slag glow
+  // Pulse molten slag glow (brighter & hotter during Slag Surge event!)
   const pulse = 0.5 + 0.5 * Math.sin(gfxElapsedTime * 4.2);
+  const isSurge = (typeof arenaEventState !== 'undefined' && arenaEventState.type === 'slag_surge');
   for (let i = 0; i < steelMillLavaMats.length; i++) {
-    steelMillLavaMats[i].color.setRGB(1.0, 0.30 + pulse * 0.22, 0.02);
+    steelMillLavaMats[i].color.setRGB(1.0, (isSurge ? 0.52 : 0.30) + pulse * (isSurge ? 0.35 : 0.22), isSurge ? 0.10 : 0.02);
   }
   if (!matchActive) return;
+
+  if (isSurge && Math.random() < Math.min(1, dt * 16)) {
+    const p = STEEL_MILL_LAVA_PITS[Math.floor(Math.random() * STEEL_MILL_LAVA_PITS.length)];
+    const gx = p.x + (Math.random() - 0.5) * p.rx * 1.1;
+    const gz = p.z + (Math.random() - 0.5) * p.rz * 1.1;
+    spawnParticle(gx, 0.2, gz, (Math.random() - 0.5) * 6, 12 + Math.random() * 10, (Math.random() - 0.5) * 6, Math.random() < 0.5 ? 0xfacc15 : 0xff5a00, 0.95);
+    if (Math.random() < 0.25 && typeof triggerCombatFlashLight === 'function') {
+      triggerCombatFlashLight(gx, 2.8, gz, 0xff6b00, 2.2, 28, 0.14);
+    }
+  }
 
   // Tick molten slag Damage Zones (HoverTanks float safely above lava!)
   steelMillHazardTimer -= dt;
@@ -288,7 +310,7 @@ function updateSteelMillHazards(dt) {
       if (isInLavaZone(a.pos.x, a.pos.z, a.pos.y)) {
         spawnParticle(a.pos.x, a.pos.y + 0.6, a.pos.z, (Math.random() - 0.5) * 4, 6, (Math.random() - 0.5) * 4, 0xff5a00, 0.85);
         if (typeof applyVehicleDamage === 'function') {
-          applyVehicleDamage(a, 8, null, 0, 0, 0, null);
+          applyVehicleDamage(a, isSurge ? 12 : 8, null, 0, 0, 0, null);
         }
       }
     }

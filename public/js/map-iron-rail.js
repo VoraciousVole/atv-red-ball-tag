@@ -525,8 +525,22 @@ function updateIronRailTrain(dt) {
     }
   }
 
-  // Moving train collision against ATVs (and loose red ball) during active match
+  // Moving train collision & crossing horn alerts during active match
   if (!matchActive) return;
+  if (loco && typeof sound !== 'undefined' && sound.playTrainHorn) {
+    const locoAng = ((leadAng + loco.offsetAng) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+    const crossings = [0, Math.PI * 0.5, Math.PI, Math.PI * 1.5];
+    for (let k = 0; k < crossings.length; k++) {
+      let diff = locoAng - crossings[k];
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      if (Math.abs(diff) < 0.10) {
+        const dPlayer = playerATV ? Math.hypot(playerATV.pos.x - loco.x, playerATV.pos.z - loco.z) : 40;
+        sound.playTrainHorn(dPlayer);
+        break;
+      }
+    }
+  }
   const roofY = IRON_RAIL_Y + 5.6;
   for (let aIdx = 0; aIdx < atvs.length; aIdx++) {
     const atv = atvs[aIdx];
@@ -743,6 +757,7 @@ function buildIronRailDetails(rand) {
 
   // 2. 4 Towering Spectator Grandstands & Steel Light Towers overlooking the walls
   const standAngles = [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75];
+  const towerLights = [];
   standAngles.forEach((ang) => {
     const sr = wallR + 14;
     const sx = Math.cos(ang) * sr, sz = Math.sin(ang) * sr;
@@ -766,7 +781,15 @@ function buildIronRailDetails(rand) {
     const lampBank = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.2, 1.2), new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
     lampBank.position.set(27, 35, 0.2); st.add(lampBank);
     worldGroup.add(st);
+    towerLights.push({
+      x: sx + 27 * Math.sin(ang),
+      y: sy + 35,
+      z: sz - 27 * Math.cos(ang),
+      color: 0xfef3c7,
+      tilt: 2.38
+    });
   });
+  if (typeof buildArenaSearchlights === 'function') buildArenaSearchlights(towerLights);
 
   // 3. 4 Giant WDL Sponsor Billboards on Steel Stilts
   const billboards = [

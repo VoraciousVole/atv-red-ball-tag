@@ -454,6 +454,16 @@ function getTankHullTexture(hexColor) {
   return tex;
 }
 
+function cloneTreadTexture() {
+  const base = getTankTreadTexture();
+  const tex = base.clone();
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1, 2.5);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 // ---- Distinct 3D Tank Hull & Turret Builders (Zero-Dependency Procedural Meshes) ----
 function buildTankChassisMesh(atv, loadout) {
   const cId = loadout.classId;
@@ -461,7 +471,14 @@ function buildTankChassisMesh(atv, loadout) {
   const pMat = new THREE.MeshStandardMaterial({ map: hullTex, color: 0xffffff, roughness: 0.58, metalness: 0.34 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.78, metalness: 0.38 });
   const steelMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.40, metalness: 0.78 });
-  const treadMat = new THREE.MeshStandardMaterial({ map: getTankTreadTexture(), color: 0xffffff, roughness: 0.92, metalness: 0.18 });
+  atv.ownedTextures = atv.ownedTextures || [];
+  atv.hullPaintMats = [pMat];
+  atv.exhaustTips = [];
+  atv.leftTreadTex = cloneTreadTexture();
+  atv.rightTreadTex = cloneTreadTexture();
+  atv.ownedTextures.push(atv.leftTreadTex, atv.rightTreadTex);
+  const leftTreadMat = new THREE.MeshStandardMaterial({ map: atv.leftTreadTex, color: 0xffffff, roughness: 0.92, metalness: 0.18 });
+  const rightTreadMat = new THREE.MeshStandardMaterial({ map: atv.rightTreadTex, color: 0xffffff, roughness: 0.92, metalness: 0.18 });
   const engineRedMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.45, metalness: 0.5 });
   const glowMat = new THREE.MeshBasicMaterial({ color: cId === 'inferno' ? 0xff5500 : (cId === 'hornet' ? 0xf43f5e : 0x38bdf8) });
   const headMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
@@ -470,9 +487,14 @@ function buildTankChassisMesh(atv, loadout) {
   const root = atv.chassisPivot;
   atv.wheels = [];
 
+  atv.turretPivot = new THREE.Group();
+  atv.turretPivot.name = 'TurretPivot';
+  root.add(atv.turretPivot);
+
   const addTreads = (xOff, w, h, len) => {
     [-xOff, xOff].forEach((tx) => {
-      const tread = new THREE.Mesh(new THREE.BoxGeometry(w, h, len), treadMat);
+      const sideSign = tx >= 0 ? 1 : -1; // +X is left, -X is right
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(w, h, len), sideSign > 0 ? leftTreadMat : rightTreadMat);
       tread.position.set(tx, h * 0.52, 0);
       tread.castShadow = true;
       root.add(tread);
@@ -484,7 +506,7 @@ function buildTankChassisMesh(atv, loadout) {
         rw.rotation.z = Math.PI / 2;
         p.add(rw);
         root.add(p);
-        atv.wheels.push({ pivot: p, mesh: rw, isFront: false, radius: h * 0.38 });
+        atv.wheels.push({ pivot: p, mesh: rw, isFront: false, sideSign, radius: h * 0.38 });
       }
     });
   };
@@ -515,6 +537,7 @@ function buildTankChassisMesh(atv, loadout) {
       tip.position.set(sx, yBase + 1.04, zRear - 0.10);
       tip.rotation.x = -0.25;
       root.add(tip);
+      atv.exhaustTips.push(new THREE.Vector3(sx, yBase + 1.12, zRear - 0.12));
     });
   };
 
@@ -526,9 +549,9 @@ function buildTankChassisMesh(atv, loadout) {
     const glacis = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.46, 0.85), darkMat);
     glacis.position.set(0, 0.88, 1.48); glacis.rotation.x = 0.42; root.add(glacis);
     const turret = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.62, 1.75), pMat);
-    turret.position.set(0, 1.52, -0.10); turret.castShadow = true; root.add(turret);
+    turret.position.set(0, 1.52, -0.10); turret.castShadow = true; atv.turretPivot.add(turret);
     const cupola = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.24, 10), darkMat);
-    cupola.position.set(0.35, 1.92, -0.25); root.add(cupola);
+    cupola.position.set(0.35, 1.92, -0.25); atv.turretPivot.add(cupola);
     addRearEngineAndStacks(-1.55, 0.96, 0.62);
   } else if (cId === 'rhino') {
     // Sloped Fortress Tank-Hunter with Bulldozer Front Ram
@@ -559,13 +582,14 @@ function buildTankChassisMesh(atv, loadout) {
       const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.24, 0.12, 12), glowMat);
       ring.position.set(px, py - 0.18, pz); root.add(ring);
     });
+    atv.exhaustTips.push(new THREE.Vector3(-0.45, 0.92, -1.52), new THREE.Vector3(0.45, 0.92, -1.52));
   } else if (cId === 'inferno') {
     // Armored Flamethrower Tank with Twin Pressurized Rear Fuel Drums
     addTreads(0.98, 0.46, 0.64, 2.75);
     const hull = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.62, 2.55), pMat);
     hull.position.set(0, 0.78, 0); hull.castShadow = true; root.add(hull);
     const turret = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.78, 0.48, 10), pMat);
-    turret.position.set(0, 1.32, 0.10); turret.castShadow = true; root.add(turret);
+    turret.position.set(0, 1.32, 0.10); turret.castShadow = true; atv.turretPivot.add(turret);
     // Twin pressurized napalm tanks on rear deck
     const tankMat = new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.3, metalness: 0.45 });
     [-0.45, 0.45].forEach((fx) => {
@@ -573,7 +597,7 @@ function buildTankChassisMesh(atv, loadout) {
       drum.rotation.x = Math.PI / 2; drum.position.set(fx, 1.24, -0.92); root.add(drum);
     });
     const pilotLight = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8), glowMat);
-    pilotLight.position.set(0, 1.22, 2.25); root.add(pilotLight);
+    pilotLight.position.set(0, 1.22, 2.25); atv.turretPivot.add(pilotLight);
     addRearEngineAndStacks(-1.26, 0.84, 0.56);
   } else if (cId === 'hornet') {
     // Fast Wheeled Missile-Artillery Buggy with Angled 6-Tube Rocket Pod
@@ -583,10 +607,10 @@ function buildTankChassisMesh(atv, loadout) {
     cab.position.set(0, 1.18, 0.32); root.add(cab);
     // Angled missile launcher pod
     const pod = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.52, 0.92), steelMat);
-    pod.position.set(0, 1.48, -0.42); pod.rotation.x = -0.18; pod.castShadow = true; root.add(pod);
+    pod.position.set(0, 1.48, -0.42); pod.rotation.x = -0.18; pod.castShadow = true; atv.turretPivot.add(pod);
     [-0.36, 0, 0.36].forEach((rx) => {
       const tip = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 6), glowMat);
-      tip.position.set(rx, 1.56, 0.08); root.add(tip);
+      tip.position.set(rx, 1.56, 0.08); atv.turretPivot.add(tip);
     });
     // 4 chunky off-road tires
     const wGeo = new THREE.CylinderGeometry(0.50, 0.50, 0.42, 12); wGeo.rotateZ(Math.PI / 2);
@@ -595,8 +619,9 @@ function buildTankChassisMesh(atv, loadout) {
       const p = new THREE.Group(); p.position.set(wx, wy, wz);
       const m = new THREE.Mesh(wGeo, wMat); m.castShadow = true; p.add(m);
       root.add(p);
-      atv.wheels.push({ pivot: p, mesh: m, isFront: wz > 0, radius: 0.50 });
+      atv.wheels.push({ pivot: p, mesh: m, isFront: wz > 0, sideSign: wx >= 0 ? 1 : -1, radius: 0.50 });
     });
+    atv.exhaustTips.push(new THREE.Vector3(-0.42, 0.72, -1.35), new THREE.Vector3(0.42, 0.72, -1.35));
   } else {
     // M1A1 Abrams ("Thunder") — Iconic Modern Main Battle Tank
     addTreads(1.04, 0.50, 0.66, 2.95);
@@ -605,11 +630,11 @@ function buildTankChassisMesh(atv, loadout) {
     const frontSlope = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.36, 0.72), pMat);
     frontSlope.position.set(0, 0.76, 1.48); frontSlope.rotation.x = 0.38; root.add(frontSlope);
     const turret = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.48, 1.68), pMat);
-    turret.position.set(0, 1.32, -0.05); turret.castShadow = true; root.add(turret);
+    turret.position.set(0, 1.32, -0.05); turret.castShadow = true; atv.turretPivot.add(turret);
     const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.28, 0.16, 10), darkMat);
-    hatch.position.set(-0.28, 1.62, -0.18); root.add(hatch);
+    hatch.position.set(-0.28, 1.62, -0.18); atv.turretPivot.add(hatch);
     const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1.15, 5), steelMat);
-    antenna.position.set(-0.52, 2.05, -0.68); root.add(antenna);
+    antenna.position.set(-0.52, 2.05, -0.68); atv.turretPivot.add(antenna);
     addRearEngineAndStacks(-1.38, 0.86, 0.52);
   }
 
@@ -638,10 +663,18 @@ function buildTankChassisMesh(atv, loadout) {
     tryLoadShowcaseModel(glbUrl, (modelScene) => {
       if (!atv.chassisPivot) return;
       const tankModel = modelScene.clone(true);
+      const glbTurretParts = [];
+      const glbWheelGroups = {};
+      const glbStackTips = [];
+
       tankModel.traverse((child) => {
         if (!child.isMesh) return;
         child.castShadow = castShadow;
         child.receiveShadow = true;
+        if (child.geometry && !child.geometry.boundingBox) child.geometry.computeBoundingBox();
+        const bb = child.geometry ? child.geometry.boundingBox : null;
+        const cx = bb ? (bb.min.x + bb.max.x) * 0.5 : 0;
+
         if (child.material) {
           const mats = Array.isArray(child.material) ? child.material : [child.material];
           const cloned = mats.map((m) => {
@@ -652,8 +685,9 @@ function buildTankChassisMesh(atv, loadout) {
               cm.roughness = 0.56;
               cm.metalness = 0.34;
               cm.needsUpdate = true;
+              atv.hullPaintMats.push(cm);
             } else if (cm.name === 'Tread_Track') {
-              cm.map = getTankTreadTexture();
+              cm.map = (cx >= 0) ? atv.leftTreadTex : atv.rightTreadTex;
               cm.color.setHex(0xffffff);
               cm.roughness = 0.92;
               cm.metalness = 0.18;
@@ -665,11 +699,78 @@ function buildTankChassisMesh(atv, loadout) {
           });
           child.material = Array.isArray(child.material) ? cloned : cloned[0];
         }
+
+        if (/^StackTip_/.test(child.name) && bb) {
+          const tipPos = new THREE.Vector3();
+          bb.getCenter(tipPos);
+          glbStackTips.push(tipPos);
+        } else if (/^(Turret_Body|Bustle_Rack|Commander_Cupola|Loader_Hatch|Smoke_-1|Smoke_1|Antenna|Turret_Base|Turret_Cap|Mantlet|Cupola|Turret_Oct|Turret_Hatch|Rocket_Pod|Tube_)/.test(child.name)) {
+          glbTurretParts.push(child);
+        } else if (/^(RoadWheel_|Hub_|Sprocket_|Tire_|Rim_)/.test(child.name) && bb) {
+          const c = new THREE.Vector3();
+          bb.getCenter(c);
+          const key = `${c.x >= 0 ? 'L' : 'R'}_${Math.round(c.y * 25)}_${Math.round(c.z * 25)}`;
+          if (!glbWheelGroups[key]) {
+            glbWheelGroups[key] = { parts: [], sumX: 0, sumY: 0, sumZ: 0, count: 0, minY: bb.min.y, maxY: bb.max.y, isFront: /^Tire_/.test(child.name) && c.z > 0, sideSign: c.x >= 0 ? 1 : -1 };
+          }
+          const wg = glbWheelGroups[key];
+          wg.parts.push(child);
+          wg.sumX += c.x; wg.sumY += c.y; wg.sumZ += c.z; wg.count += 1;
+          wg.minY = Math.min(wg.minY, bb.min.y);
+          wg.maxY = Math.max(wg.maxY, bb.max.y);
+          if (/^Tire_/.test(child.name) && c.z > 0) wg.isFront = true;
+        }
       });
-      // Hide procedural fallback boxes while keeping cannon mount, energy shield, and reactive armor plate
+
+      if (glbStackTips.length > 0) atv.exhaustTips = glbStackTips;
+
+      // Clear procedural turret pieces once GLB turret meshes take over, then re-parent GLB turret meshes
+      if (glbTurretParts.length > 0 && atv.turretPivot) {
+        const keepGun = atv.gunGroup;
+        const keepShield = atv.shieldMesh;
+        for (let i = atv.turretPivot.children.length - 1; i >= 0; i--) {
+          const tc = atv.turretPivot.children[i];
+          if (tc !== keepGun && tc !== keepShield) tc.visible = false;
+        }
+        for (let i = 0; i < glbTurretParts.length; i++) {
+          atv.turretPivot.add(glbTurretParts[i]);
+        }
+      }
+
+      // Wrap co-axial GLB wheel/hub/sprocket/tire/rim parts in centered axle spin pivots
+      const wgKeys = Object.keys(glbWheelGroups);
+      if (wgKeys.length > 0) {
+        const glbWheels = [];
+        for (let i = 0; i < wgKeys.length; i++) {
+          const wg = glbWheelGroups[wgKeys[i]];
+          const cx = wg.sumX / wg.count;
+          const cy = wg.sumY / wg.count;
+          const cz = wg.sumZ / wg.count;
+          const pivot = new THREE.Group();
+          pivot.position.set(cx, cy, cz);
+          const spin = new THREE.Group();
+          pivot.add(spin);
+          for (let j = 0; j < wg.parts.length; j++) {
+            const part = wg.parts[j];
+            part.position.set(-cx, -cy, -cz);
+            spin.add(part);
+          }
+          tankModel.add(pivot);
+          glbWheels.push({
+            pivot,
+            mesh: spin,
+            isFront: wg.isFront,
+            sideSign: wg.sideSign,
+            radius: Math.max(0.22, (wg.maxY - wg.minY) * 0.5)
+          });
+        }
+        atv.wheels = glbWheels;
+      }
+
+      // Hide procedural fallback boxes while keeping turretPivot, cannon mount, energy shield, and reactive armor plate
       for (let i = 0; i < procChildren.length; i++) {
         const ch = procChildren[i];
-        if (ch !== atv.gunGroup && ch !== atv.shieldMesh && ch !== armorPlate) {
+        if (ch !== atv.turretPivot && ch !== atv.gunGroup && ch !== atv.shieldMesh && ch !== armorPlate) {
           ch.visible = false;
         }
       }

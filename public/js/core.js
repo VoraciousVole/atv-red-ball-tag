@@ -68,6 +68,8 @@ const GRAPHICS_PRESETS = {
     grassCount: 0,
     weatherCount: 0,
     tireTrackCount: 0,
+    scorchCount: 0,
+    dynamicLights: false,
     ballLight: false,
     waterShader: false
   },
@@ -82,6 +84,8 @@ const GRAPHICS_PRESETS = {
     grassCount: 650,
     weatherCount: 220,
     tireTrackCount: 160,
+    scorchCount: 48,
+    dynamicLights: true,
     ballLight: true,
     waterShader: true
   },
@@ -96,6 +100,8 @@ const GRAPHICS_PRESETS = {
     grassCount: 1600,
     weatherCount: 480,
     tireTrackCount: 320,
+    scorchCount: 96,
+    dynamicLights: true,
     ballLight: true,
     waterShader: true
   }
@@ -188,6 +194,27 @@ const touchInput = { left: false, right: false, gas: false, brake: false, drift:
 let minimapBgCanvas = null;
 let minimapHidden = false;
 try { minimapHidden = localStorage.getItem('atv_tag_minimap_hidden') === '1'; } catch (e) {}
+let scorchMesh = null, scorchIndex = 0, scorchCapacity = 0;
+const scorchDummy = new THREE.Object3D();
+let cachedScorchTex = null;
+const turretDebris = [];
+const debrisChunks = [];
+const beamTrails = [];
+const repairBays = [];
+const boostPads = [];
+const searchlights = [];
+const combatFlashLights = [];
+const arenaEventState = { nextTimer: 42, activeTimer: 0, type: '', count: 0 };
+let hitStopTimer = 0;
+let finalSlowMoTimer = 0;
+let introCamTimer = 0;
+let cameraFovKick = 0;
+let announcerTimer = 0;
+const threatArcTimers = { front: 0, right: 0, rear: 0, left: 0 };
+let crtFilterEnabled = true;
+try { crtFilterEnabled = localStorage.getItem('wdl_crt_filter') !== '0'; } catch (e) {}
+function triggerHitStop(dur) { hitStopTimer = Math.max(hitStopTimer, dur || 0.035); }
+function addCameraFovKick(deg) { cameraFovKick = Math.max(-6, Math.min(9, cameraFovKick + (deg || 0))); }
 
 class SoundEngine {
   constructor() {
@@ -387,6 +414,7 @@ class SoundEngine {
     const onIce = !!opts.onIce;
     const drifting = !!opts.drifting;
     const overdrive = !!opts.overdrive;
+    const hpRatio = typeof opts.hpRatio === 'number' ? opts.hpRatio : 1.0;
 
     // Per-chassis sonic profiles (base Hz, rev range, sub-harmonic ratio, waveform, filter range, tread character)
     const profiles = {
@@ -411,26 +439,28 @@ class SoundEngine {
     const load = Math.min(1.4, spd + throttle * 0.22 + steer * 0.14 + strafe * 0.18);
     const odMult = overdrive ? 1.28 : 1.0;
     const turboMult = engMod === 'turbo' ? 1.10 : 1.0;
+    const sputter = hpRatio < 0.35 ? (0.88 + 0.16 * Math.sin(now * 26) * Math.cos(now * 11)) : 1.0;
 
     // 1. Primary + harmonic engine pitch & filter
     const baseHz = (isHover ? Math.max(76, p.base * 1.45) : p.base) * armorWeight * turboMult;
-    const f1 = (baseHz + load * p.span * (isHover ? 0.78 : 1.0)) * odMult;
+    const f1 = (baseHz + load * p.span * (isHover ? 0.78 : 1.0)) * odMult * sputter;
     const f2 = f1 * (isHover ? 1.498 : p.sub);
     e.osc1.frequency.setTargetAtTime(f1, now, 0.055);
     e.osc2.frequency.setTargetAtTime(f2, now, 0.055);
     e.osc2Gain.gain.setTargetAtTime(isHover ? 0.44 : p.subAmt, now, 0.08);
 
-    const cutoff = (p.fMin + Math.min(1.2, spd + throttle * 0.35) * (p.fMax - p.fMin)) * (overdrive ? 1.45 : 1.0);
+    const cutoff = (p.fMin + Math.min(1.2, spd + throttle * 0.35) * (p.fMax - p.fMin)) * (overdrive ? 1.45 : 1.0) * (hpRatio < 0.35 ? 0.85 : 1.0);
     e.engFilter.frequency.setTargetAtTime(cutoff, now, 0.06);
-    e.engGain.gain.setTargetAtTime(p.engVol * (0.48 + Math.min(1, load) * 0.68) * (overdrive ? 1.25 : 1.0), now, 0.06);
+    e.engGain.gain.setTargetAtTime(p.engVol * (0.48 + Math.min(1, load) * 0.68) * (overdrive ? 1.25 : 1.0) * (hpRatio < 0.35 ? (0.82 + 0.18 * Math.sin(now * 31)) : 1.0), now, 0.06);
 
     // 2. Tread clatter / hover air cushion / drift screech / water splash
     const moveEnergy = Math.min(1.2, spd + steer * (isHover ? 0.25 : 0.45) + strafe * 0.55);
+    const sputterDepth = hpRatio < 0.35 ? 0.16 : 0;
     if (isHover) {
       e.treadFilter.frequency.setTargetAtTime(620 + moveEnergy * 680 + strafe * 320, now, 0.07);
       e.treadFilter.Q.setTargetAtTime(1.1, now, 0.08);
       e.treadLfo.frequency.setTargetAtTime(2.6 + moveEnergy * 4.5, now, 0.08);
-      e.treadLfoDepth.gain.setTargetAtTime(0.14, now, 0.08);
+      e.treadLfoDepth.gain.setTargetAtTime(0.14 + sputterDepth, now, 0.08);
       e.treadGain.gain.setTargetAtTime(0.018 + moveEnergy * 0.032, now, 0.07);
     } else if (!grounded) {
       e.treadGain.gain.setTargetAtTime(0.004, now, 0.08);
@@ -439,13 +469,13 @@ class SoundEngine {
       e.treadFilter.frequency.setTargetAtTime(1150 + spd * 450, now, 0.05);
       e.treadFilter.Q.setTargetAtTime(3.6, now, 0.06);
       e.treadLfo.frequency.setTargetAtTime(22, now, 0.06);
-      e.treadLfoDepth.gain.setTargetAtTime(0.18, now, 0.06);
+      e.treadLfoDepth.gain.setTargetAtTime(0.18 + sputterDepth, now, 0.06);
       e.treadGain.gain.setTargetAtTime(0.048, now, 0.05);
     } else if (inWater && spd > 0.12) {
       e.treadFilter.frequency.setTargetAtTime(420 + spd * 420, now, 0.06);
       e.treadFilter.Q.setTargetAtTime(0.85, now, 0.08);
       e.treadLfo.frequency.setTargetAtTime(6 + spd * 8, now, 0.08);
-      e.treadLfoDepth.gain.setTargetAtTime(0.15, now, 0.08);
+      e.treadLfoDepth.gain.setTargetAtTime(0.15 + sputterDepth, now, 0.08);
       e.treadGain.gain.setTargetAtTime(0.052 * Math.min(1, spd * 1.3), now, 0.06);
     } else {
       const iceSoft = onIce ? 0.55 : 1.0;
@@ -453,7 +483,7 @@ class SoundEngine {
       e.treadFilter.frequency.setTargetAtTime(treadF, now, 0.06);
       e.treadFilter.Q.setTargetAtTime(p.treadQ, now, 0.08);
       e.treadLfo.frequency.setTargetAtTime(p.lfoMin + moveEnergy * (p.lfoMax - p.lfoMin), now, 0.06);
-      e.treadLfoDepth.gain.setTargetAtTime(onIce ? 0.12 : 0.44, now, 0.06);
+      e.treadLfoDepth.gain.setTargetAtTime((onIce ? 0.12 : 0.44) + sputterDepth, now, 0.06);
       e.treadGain.gain.setTargetAtTime((moveEnergy > 0.05 ? p.treadVol * Math.min(1.15, moveEnergy * 1.1) : 0) * iceSoft, now, 0.06);
     }
 
@@ -873,6 +903,72 @@ class SoundEngine {
     this._toneSweep(now, 0.24, 'sine', 220, 1320, 0.13, att);
     this._noiseBurst(now, 0.18, 'bandpass', 1200, 3400, 2.0, 0.08, att, false);
   }
+
+  playTurretLock() {
+    if (!this.ctx || this.muted || !this._canPlay('tlock', 700)) return;
+    const now = this.ctx.currentTime;
+    const att = { gain: 1.0, lpf: 6000 };
+    this._noiseBurst(now, 0.045, 'bandpass', 1450, 1850, 3.2, 0.055, att, false, true);
+    this._toneSweep(now, 0.05, 'sine', 320, 410, 0.035, att, 1200, false);
+  }
+
+  playWeldTick() {
+    if (!this.ctx || this.muted || !this._canPlay('weld', 165)) return;
+    const now = this.ctx.currentTime;
+    const att = { gain: 1.0, lpf: 9000 };
+    const jit = 0.85 + Math.random() * 0.35;
+    this._noiseBurst(now, 0.09, 'highpass', 2400 * jit, 1200, 1.4, 0.09, att, false);
+    this._noiseBurst(now, 0.06, 'bandpass', 1400 * jit, 2800, 2.8, 0.07, att, false);
+    this._toneSweep(now, 0.07, 'sawtooth', 120, 118, 0.045, att, 360, true);
+  }
+
+  playBoostPad() {
+    if (!this.ctx || this.muted || !this._canPlay('boostpad', 260)) return;
+    const now = this.ctx.currentTime;
+    const att = { gain: 1.0, lpf: 12000 };
+    this._toneSweep(now, 0.28, 'sine', 105, 360, 0.20, att, 640, true);
+    this._noiseBurst(now, 0.28, 'bandpass', 620, 2400, 1.4, 0.22, att, false);
+  }
+
+  playKlaxon() {
+    if (!this.ctx || this.muted || !this._canPlay('klaxon', 1500)) return;
+    const now = this.ctx.currentTime;
+    const att = { gain: 1.0, lpf: 4200 };
+    for (let i = 0; i < 2; i++) {
+      const t = now + i * 0.32;
+      this._toneSweep(t, 0.24, 'sawtooth', 185, 182, 0.14, att, 950, true);
+      this._toneSweep(t, 0.24, 'sawtooth', 222, 218, 0.12, att, 1100, true);
+    }
+  }
+
+  playTrainHorn(dist) {
+    if (!this.ctx || this.muted || !this._canPlay('trainhorn', 4500)) return;
+    const att = this._attenuate(dist, true);
+    if (att.gain < 0.04) return;
+    const now = this.ctx.currentTime;
+    [156, 196, 233].forEach((f) => {
+      this._toneSweep(now, 0.65, 'sawtooth', f, f * 0.985, 0.09, att, 820, true);
+    });
+    this._noiseBurst(now, 0.55, 'bandpass', 480, 320, 1.5, 0.07, att, true);
+  }
+
+  playAnnouncerSting(isMajor) {
+    if (!this.ctx || this.muted || !this._canPlay('ann_sting', 600)) return;
+    const now = this.ctx.currentTime;
+    const att = { gain: 1.0, lpf: 8000 };
+    this._noiseBurst(now, 0.045, 'bandpass', 1800, 950, 2.0, 0.08, att, false, true);
+    this._toneSweep(now, isMajor ? 0.18 : 0.12, 'sine', isMajor ? 140 : 120, 48, isMajor ? 0.18 : 0.12, att, 340, true);
+  }
+
+  playDebrisSmash(dist) {
+    if (!this.ctx || this.muted || !this._canPlay('debris', 90)) return;
+    const att = this._attenuate(dist, dist > 0);
+    if (att.gain < 0.04) return;
+    const now = this.ctx.currentTime;
+    const jit = 0.90 + Math.random() * 0.20;
+    this._toneSweep(now, 0.16, 'sine', 110 * jit, 32, 0.20, att, 260, true);
+    this._noiseBurst(now, 0.18, 'bandpass', 1150 * jit, 240, 1.1, 0.20, att, true);
+  }
 }
 const sound = new SoundEngine();
 
@@ -1077,6 +1173,10 @@ function clearWorldGroup() {
   tireTrackMesh = null;
   tireTrackIndex = 0;
   tireTrackCapacity = 0;
+  scorchMesh = null;
+  scorchIndex = 0;
+  scorchCapacity = 0;
+  searchlights.length = 0;
   ironRailTrain = null;
   ironRailSmokePuffs = [];
 }
@@ -1298,10 +1398,122 @@ function spawnTireTrack(x, y, z, heading, normal) {
   tireTrackIndex = (tireTrackIndex + 1) % tireTrackCapacity;
 }
 
+function getScorchTexture() {
+  if (cachedScorchTex) return cachedScorchTex;
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext('2d');
+  const cx = 64, cy = 64;
+  const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, 62);
+  g.addColorStop(0.0, 'rgba(10, 10, 12, 0.95)');
+  g.addColorStop(0.42, 'rgba(18, 16, 15, 0.78)');
+  g.addColorStop(0.72, 'rgba(28, 22, 18, 0.36)');
+  g.addColorStop(1.0, 'rgba(20, 16, 14, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2 + (i % 3) * 0.14;
+    const len = 34 + (i % 5) * 6;
+    ctx.strokeStyle = 'rgba(12, 10, 10, 0.42)';
+    ctx.lineWidth = 2 + (i % 3);
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 10, cy + Math.sin(a) * 10);
+    ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len);
+    ctx.stroke();
+  }
+  cachedScorchTex = new THREE.CanvasTexture(c);
+  return cachedScorchTex;
+}
+
+function initScorchDecals() {
+  const gfx = getGfx();
+  if (!gfx.scorchCount || !worldGroup) return;
+  scorchCapacity = gfx.scorchCount;
+  scorchIndex = 0;
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    map: getScorchTexture(),
+    transparent: true,
+    opacity: 0.80,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2
+  });
+  const mesh = new THREE.InstancedMesh(geo, mat, scorchCapacity);
+  scorchDummy.position.set(0, -500, 0);
+  scorchDummy.scale.set(0.001, 0.001, 0.001);
+  scorchDummy.updateMatrix();
+  for (let i = 0; i < scorchCapacity; i++) mesh.setMatrixAt(i, scorchDummy.matrix);
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.frustumCulled = false;
+  worldGroup.add(mesh);
+  scorchMesh = mesh;
+}
+
+function spawnScorchDecal(x, z, radius) {
+  if (!scorchMesh || scorchCapacity <= 0) return;
+  const y = getTerrainHeight(x, z) + 0.07;
+  const normal = getTerrainNormal(x, z, new THREE.Vector3());
+  const yaw = Math.random() * Math.PI * 2;
+  const sc = Math.max(2.2, radius || 3.5);
+  scorchDummy.position.set(x, y, z);
+  scorchDummy.rotation.set(0, yaw, 0);
+  if (normal) {
+    const pitch = Math.atan2(normal.z * Math.cos(yaw) + normal.x * Math.sin(yaw), Math.max(0.25, normal.y));
+    const roll = -Math.atan2(normal.x * Math.cos(yaw) - normal.z * Math.sin(yaw), Math.max(0.25, normal.y));
+    scorchDummy.rotation.x = pitch;
+    scorchDummy.rotation.z = roll;
+  }
+  scorchDummy.scale.set(sc, 1, sc);
+  scorchDummy.updateMatrix();
+  scorchMesh.setMatrixAt(scorchIndex, scorchDummy.matrix);
+  scorchMesh.instanceMatrix.needsUpdate = true;
+  scorchIndex = (scorchIndex + 1) % scorchCapacity;
+}
+
+function buildArenaSearchlights(specs) {
+  if (!worldGroup || graphicsQuality === 'low' || !Array.isArray(specs)) return;
+  const beamGeo = new THREE.CylinderGeometry(8.5, 0.45, 76, 14, 1, true);
+  beamGeo.translate(0, 38, 0);
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    const pivot = new THREE.Group();
+    pivot.position.set(s.x, s.y, s.z);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: s.color || 0xfef3c7,
+      transparent: true,
+      opacity: 0.075,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const beam = new THREE.Mesh(beamGeo, beamMat);
+    beam.rotation.x = s.tilt || 0.42;
+    pivot.add(beam);
+    worldGroup.add(pivot);
+    searchlights.push({
+      pivot,
+      phase: s.phase !== undefined ? s.phase : (i * 1.7),
+      speed: s.speed || (0.55 + (i % 2) * 0.22),
+      baseYaw: Math.atan2(-s.x, -s.z)
+    });
+  }
+}
+
+function updateArenaSearchlights(dt) {
+  for (let i = 0; i < searchlights.length; i++) {
+    const sl = searchlights[i];
+    sl.phase += dt * sl.speed;
+    sl.pivot.rotation.y = sl.baseYaw + Math.sin(sl.phase) * 0.65;
+  }
+}
+
 function buildGraphicsLabDetails(rand) {
   buildInstancedGroundDetails(rand);
   buildWeatherSystem();
   initTireTracks();
+  initScorchDecals();
 }
 
 function syncGraphicsPills(level) {

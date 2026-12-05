@@ -15,11 +15,18 @@
 
   <!-- IN-GAME WDL PS2 HUD -->
   <div id="hud-layer" class="fixed inset-0 pointer-events-none z-10 hidden">
+    <div id="crt-overlay" class="wdl-crt-overlay fixed inset-0 pointer-events-none z-40"></div>
     <!-- Directional Hit / Front-Armor Block Vignette -->
     <div id="damage-vignette" class="fixed inset-0 pointer-events-none opacity-0"></div>
 
-    <!-- Dynamic Forward Cannon Target-Lock Reticle & Hit Feedback -->
+    <!-- Dynamic Forward Cannon Target-Lock Reticle & Directional Threat Ring -->
     <div id="aim-reticle" class="wdl-reticle fixed left-1/2 top-[43%] -translate-x-1/2 -translate-y-1/2 pointer-events-none">
+      <svg id="threat-ring-svg" viewBox="0 0 100 100" class="absolute w-24 h-24 -translate-x-1/2 -translate-y-1/2 left-1/2 top-1/2 pointer-events-none">
+        <path id="threat-arc-front" d="M 24 20 A 42 42 0 0 1 76 20" stroke="#ef4444" stroke-width="5" fill="none" stroke-linecap="round" style="opacity:0;" />
+        <path id="threat-arc-right" d="M 80 24 A 42 42 0 0 1 80 76" stroke="#ef4444" stroke-width="5" fill="none" stroke-linecap="round" style="opacity:0;" />
+        <path id="threat-arc-rear" d="M 76 80 A 42 42 0 0 1 24 80" stroke="#ef4444" stroke-width="5" fill="none" stroke-linecap="round" style="opacity:0;" />
+        <path id="threat-arc-left" d="M 20 76 A 42 42 0 0 1 20 24" stroke="#ef4444" stroke-width="5" fill="none" stroke-linecap="round" style="opacity:0;" />
+      </svg>
       <div class="wdl-reticle-ring w-10 h-10 rounded-full border-2 border-amber-300/75 flex items-center justify-center">
         <div class="wdl-reticle-dot w-1.5 h-1.5 rounded-full bg-amber-300"></div>
       </div>
@@ -62,6 +69,10 @@
       <div id="tipped-banner" class="hidden rounded px-3.5 py-1 bg-red-600/95 border-2 border-amber-300 font-wdl text-xs font-bold uppercase text-white shadow-lg">
         WIPED OUT! Press [R] to Recover
       </div>
+      <div id="wdl-announcer" class="hidden wdl-announcer-card rounded-lg px-4 py-1.5 text-center pointer-events-none">
+        <div id="wdl-announcer-title" class="font-logo italic text-sm sm:text-lg tracking-wider text-amber-300 uppercase leading-none"></div>
+        <div id="wdl-announcer-sub" class="font-wdl text-[9px] sm:text-[10px] text-slate-200 uppercase mt-0.5"></div>
+      </div>
       <div id="kill-feed" class="mt-0.5 flex flex-col items-center gap-1"></div>
     </div>
 
@@ -71,6 +82,7 @@
       <div id="hud-menu-drawer" class="flex flex-col items-end gap-1.5">
         <button id="toggle-cam-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-sky-300 cursor-pointer">📷 Chase Cam</button>
         <button id="toggle-minimap-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-emerald-300 cursor-pointer">🗺️ Hide Map</button>
+        <button id="toggle-crt-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-amber-300 cursor-pointer">📺 WDL TV: ON</button>
         <button id="reset-atv-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-amber-300 cursor-pointer">[R] Reset</button>
         <button id="hud-fs-btn" type="button" class="wdl-hud-panel hover:bg-slate-800 rounded px-2.5 py-1.5 text-[10px] font-wdl uppercase text-sky-300 cursor-pointer">⛶ Fullscreen</button>
         <div class="flex items-center gap-1.5">
@@ -130,6 +142,7 @@
         <div class="mt-1 flex items-center justify-between gap-1">
           <div class="hidden sm:block text-[9px] font-arcade text-slate-400 truncate">WASD • SPACE Fire • X Util • C Cam</div>
           <div class="flex items-center gap-1">
+            <span id="hud-repair-badge" class="hidden font-wdl text-[8px] px-1 py-0.5 rounded bg-emerald-500/30 border border-emerald-400/60 text-emerald-200">🔧 WELD</span>
             <span id="hud-water-badge" class="hidden font-wdl text-[8px] px-1 py-0.5 rounded bg-cyan-500/25 border border-cyan-400/50 text-cyan-200">H2O</span>
             <span id="hud-ice-badge" class="hidden font-wdl text-[8px] px-1 py-0.5 rounded bg-sky-400/25 border border-sky-200/60 text-sky-100">ICE</span>
             <span id="hud-drift-badge" class="hidden font-wdl text-[8px] px-1 py-0.5 rounded bg-orange-500/25 border border-orange-400/50 text-orange-300">DRIFT</span>

@@ -31,7 +31,58 @@ function clearCombatEntities() {
   barrels.length = 0;
   mines.length = 0;
   killFeed.length = 0;
+  for (let i = 0; i < turretDebris.length; i++) {
+    const td = turretDebris[i];
+    if (td.mesh && td.mesh.parent) td.mesh.parent.remove(td.mesh);
+    if (td.disposeMats) td.disposeMats.forEach((m) => m.dispose());
+  }
+  turretDebris.length = 0;
+  for (let i = 0; i < debrisChunks.length; i++) {
+    const dc = debrisChunks[i];
+    if (dc.mesh && dc.mesh.parent) dc.mesh.parent.remove(dc.mesh);
+    if (dc.mat) dc.mat.dispose();
+  }
+  debrisChunks.length = 0;
+  for (let i = 0; i < beamTrails.length; i++) {
+    const bt = beamTrails[i];
+    if (bt.mesh && bt.mesh.parent) bt.mesh.parent.remove(bt.mesh);
+    if (bt.geo) bt.geo.dispose();
+    if (bt.mat) bt.mat.dispose();
+  }
+  beamTrails.length = 0;
+  for (let i = 0; i < repairBays.length; i++) {
+    if (repairBays[i].mesh && repairBays[i].mesh.parent) repairBays[i].mesh.parent.remove(repairBays[i].mesh);
+  }
+  repairBays.length = 0;
+  for (let i = 0; i < boostPads.length; i++) {
+    if (boostPads[i].mesh && boostPads[i].mesh.parent) boostPads[i].mesh.parent.remove(boostPads[i].mesh);
+  }
+  boostPads.length = 0;
+  for (let i = destructibles.length - 1; i >= 0; i--) {
+    if (destructibles[i].smashableByTank) destructibles.splice(i, 1);
+  }
+  for (let i = 0; i < combatFlashLights.length; i++) {
+    combatFlashLights[i].life = 0;
+    combatFlashLights[i].light.intensity = 0;
+  }
+  arenaEventState.nextTimer = 42;
+  arenaEventState.activeTimer = 0;
+  arenaEventState.type = '';
+  arenaEventState.count = 0;
+  threatArcTimers.front = 0;
+  threatArcTimers.right = 0;
+  threatArcTimers.rear = 0;
+  threatArcTimers.left = 0;
+  if (typeof updateDirectionalThreatUI === 'function') updateDirectionalThreatUI(0);
+  announcerTimer = 0;
+  const annEl = document.getElementById('wdl-announcer');
+  if (annEl) annEl.classList.add('hidden');
+  const repEl = document.getElementById('hud-repair-badge');
+  if (repEl) repEl.classList.add('hidden');
   matchEndDelayTimer = 0;
+  finalSlowMoTimer = 0;
+  hitStopTimer = 0;
+  cameraFovKick = 0;
   // Reset any destructible walls back to intact for the new match
   for (let i = 0; i < destructibles.length; i++) {
     const d = destructibles[i];
@@ -113,18 +164,23 @@ function attachTankWeaponVisuals(atv) {
   breech.position.set(0, 0, 0.15);
   gunGroup.add(breech);
 
+  const recoilGroup = new THREE.Group();
+  recoilGroup.name = 'BarrelRecoilGroup';
+  gunGroup.add(recoilGroup);
+  atv.barrelRecoilGroup = recoilGroup;
+
   const xOffsets = isTwin ? [-0.26, 0.26] : [0];
   xOffsets.forEach((bx) => {
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(barrelR * 0.88, barrelR, barrelLen, 10), steelMat);
     barrel.rotation.x = Math.PI / 2;
     barrel.position.set(bx, 0.02, 0.35 + barrelLen * 0.5);
     barrel.castShadow = true;
-    gunGroup.add(barrel);
+    recoilGroup.add(barrel);
 
     const brake = new THREE.Mesh(new THREE.CylinderGeometry(barrelR * 1.32, barrelR * 1.18, 0.24, 10), isRail ? new THREE.MeshBasicMaterial({ color: 0x38bdf8 }) : darkMat);
     brake.rotation.x = Math.PI / 2;
     brake.position.set(bx, 0.02, 0.35 + barrelLen + 0.06);
-    gunGroup.add(brake);
+    recoilGroup.add(brake);
   });
 
   const flashMat = new THREE.MeshBasicMaterial({ color: w.color || 0xfff3b0, transparent: true, opacity: 0.92 });
@@ -132,9 +188,9 @@ function attachTankWeaponVisuals(atv) {
   flash.position.set(0, 0.02, 0.35 + barrelLen + 0.30);
   flash.scale.set(0.9, 0.9, 1.9);
   flash.visible = false;
-  gunGroup.add(flash);
+  recoilGroup.add(flash);
 
-  atv.chassisPivot.add(gunGroup);
+  (atv.turretPivot || atv.chassisPivot).add(gunGroup);
   atv.gunGroup = gunGroup;
   atv.muzzleFlash = flash;
 
@@ -154,6 +210,206 @@ function attachTankWeaponVisuals(atv) {
   atv.hpSprite.position.set(0, 2.42 * sc, 0);
   atv.group.add(atv.hpSprite);
   updateHealthBarSprite(atv);
+}
+
+// ---- Pooled Dynamic Combat Flash Lights (Zero Shader-Stall) ----
+function initCombatFlashLights() {
+  if (combatFlashLights.length > 0 || !scene) return;
+  for (let i = 0; i < 2; i++) {
+    const light = new THREE.PointLight(0xff7b00, 0, 38, 1.8);
+    light.position.set(0, -100, 0);
+    scene.add(light);
+    combatFlashLights.push({ light, life: 0, maxLife: 0.1, peak: 0 });
+  }
+}
+
+function triggerCombatFlashLight(x, y, z, colorHex, intensity, distance, dur) {
+  if (typeof getGfx === 'function' && !getGfx().dynamicLights) return;
+  if (!scene) return;
+  initCombatFlashLights();
+  if (!combatFlashLights.length) return;
+  let slot = combatFlashLights[0];
+  let bestScore = Infinity;
+  for (let i = 0; i < combatFlashLights.length; i++) {
+    const s = combatFlashLights[i];
+    if (s.life <= 0) { slot = s; break; }
+    const frac = s.life / Math.max(0.01, s.maxLife);
+    if (frac < bestScore) { bestScore = frac; slot = s; }
+  }
+  slot.light.position.set(x, y, z);
+  slot.light.color.setHex(colorHex || 0xff7b00);
+  slot.light.distance = distance || 34;
+  slot.peak = intensity || 2.5;
+  slot.maxLife = dur || 0.12;
+  slot.life = slot.maxLife;
+  slot.light.intensity = slot.peak;
+}
+
+function updateCombatFlashLights(dt) {
+  for (let i = 0; i < combatFlashLights.length; i++) {
+    const s = combatFlashLights[i];
+    if (s.life <= 0) continue;
+    s.life = Math.max(0, s.life - dt);
+    const t = s.life / Math.max(0.001, s.maxLife);
+    s.light.intensity = s.peak * t * t;
+  }
+}
+
+// ---- Lingering Ionized Beam Trails (Rail & Plasma) ----
+const _beamUp = new THREE.Vector3(0, 1, 0);
+function spawnBeamSegment(p0, p1, colorHex, radius) {
+  const grp = ensureCombatGroup();
+  if (!grp || !p0 || !p1) return;
+  const diff = new THREE.Vector3().subVectors(p1, p0);
+  const len = diff.length();
+  if (len < 0.25) return;
+  const geo = new THREE.CylinderGeometry(radius || 0.13, radius || 0.13, len, 6, 1, true);
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex || 0x38bdf8,
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.addVectors(p0, p1).multiplyScalar(0.5);
+  mesh.quaternion.setFromUnitVectors(_beamUp, diff.normalize());
+  grp.add(mesh);
+  beamTrails.push({ mesh, geo, mat, life: 0, maxLife: 0.42 });
+}
+
+function updateBeamTrails(dt) {
+  for (let i = beamTrails.length - 1; i >= 0; i--) {
+    const b = beamTrails[i];
+    b.life += dt;
+    const t = b.life / b.maxLife;
+    if (t >= 1) {
+      if (b.mesh.parent) b.mesh.parent.remove(b.mesh);
+      b.geo.dispose();
+      b.mat.dispose();
+      beamTrails.splice(i, 1);
+      continue;
+    }
+    b.mat.opacity = (1 - t) * 0.78;
+    const w = 1 - t * 0.65;
+    b.mesh.scale.set(w, 1, w);
+  }
+}
+
+// ---- Tumbling 3D Debris Chunks (Shared BoxGeometry, Bounded Pool) ----
+const _debrisGeo = new THREE.BoxGeometry(0.55, 0.42, 0.65);
+function spawnDebrisBurst(x, y, z, colorHex, count) {
+  const grp = ensureCombatGroup();
+  if (!grp) return;
+  const n = Math.min(12, count || 8);
+  for (let i = 0; i < n; i++) {
+    while (debrisChunks.length >= 48) {
+      const old = debrisChunks.shift();
+      if (old.mesh && old.mesh.parent) old.mesh.parent.remove(old.mesh);
+      if (old.mat) old.mat.dispose();
+    }
+    const baseCol = new THREE.Color(colorHex || 0x64748b);
+    if (i % 3 === 0) baseCol.multiplyScalar(0.55);
+    const mat = new THREE.MeshStandardMaterial({ color: baseCol, roughness: 0.85, metalness: 0.25 });
+    const mesh = new THREE.Mesh(_debrisGeo, mat);
+    const sc = 0.7 + Math.random() * 1.1;
+    mesh.scale.set(sc, sc * (0.6 + Math.random() * 0.7), sc);
+    mesh.position.set(x + (Math.random() - 0.5) * 2.2, y + Math.random() * 1.6, z + (Math.random() - 0.5) * 2.2);
+    grp.add(mesh);
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 6 + Math.random() * 12;
+    debrisChunks.push({
+      mesh, mat,
+      vx: Math.cos(ang) * spd,
+      vy: 7 + Math.random() * 11,
+      vz: Math.sin(ang) * spd,
+      rx: (Math.random() - 0.5) * 9,
+      ry: (Math.random() - 0.5) * 9,
+      rz: (Math.random() - 0.5) * 9,
+      life: 0,
+      maxLife: 2.6 + Math.random() * 0.8,
+      bounced: false
+    });
+  }
+}
+
+function updateDebrisChunks(dt) {
+  for (let i = debrisChunks.length - 1; i >= 0; i--) {
+    const c = debrisChunks[i];
+    c.life += dt;
+    if (c.life >= c.maxLife) {
+      if (c.mesh.parent) c.mesh.parent.remove(c.mesh);
+      c.mat.dispose();
+      debrisChunks.splice(i, 1);
+      continue;
+    }
+    c.vy -= 36 * dt;
+    c.mesh.position.x += c.vx * dt;
+    c.mesh.position.y += c.vy * dt;
+    c.mesh.position.z += c.vz * dt;
+    c.mesh.rotation.x += c.rx * dt;
+    c.mesh.rotation.y += c.ry * dt;
+    c.mesh.rotation.z += c.rz * dt;
+    const gy = getTerrainHeight(c.mesh.position.x, c.mesh.position.z) + 0.2;
+    if (c.mesh.position.y <= gy) {
+      c.mesh.position.y = gy;
+      if (!c.bounced && c.vy < -3) {
+        c.vy = Math.abs(c.vy) * 0.36;
+        c.vx *= 0.55; c.vz *= 0.55;
+        c.rx *= 0.5; c.ry *= 0.5; c.rz *= 0.5;
+        c.bounced = true;
+      } else {
+        c.vy = 0; c.vx *= 0.82; c.vz *= 0.82;
+        c.rx = 0; c.ry = 0; c.rz = 0;
+      }
+    }
+    if (c.life > c.maxLife - 0.6) {
+      const s = Math.max(0.01, (c.maxLife - c.life) / 0.6);
+      c.mesh.scale.multiplyScalar(Math.pow(s, dt * 6));
+    }
+  }
+}
+
+// ---- WDL Broadcast TV Announcer & Directional Threat Ring ----
+function triggerAnnouncer(title, subtitle, accentHex, isMajor) {
+  const el = document.getElementById('wdl-announcer');
+  const tEl = document.getElementById('wdl-announcer-title');
+  const sEl = document.getElementById('wdl-announcer-sub');
+  if (!el || !tEl || !sEl) return;
+  tEl.textContent = title || '';
+  tEl.style.color = accentHex || '#facc15';
+  sEl.textContent = subtitle || '';
+  el.style.borderColor = accentHex || '#facc15';
+  el.classList.remove('hidden');
+  announcerTimer = isMajor ? 2.8 : 2.0;
+  if (typeof sound !== 'undefined' && sound.playAnnouncerSting) {
+    sound.playAnnouncerSting(!!isMajor);
+  }
+}
+
+function triggerDirectionalThreat(attackerPos) {
+  if (!playerATV || !attackerPos) return;
+  const dx = attackerPos.x - playerATV.pos.x;
+  const dz = attackerPos.z - playerATV.pos.z;
+  if (dx * dx + dz * dz < 1) return;
+  let rel = Math.atan2(dx, dz) - playerATV.heading;
+  while (rel > Math.PI) rel -= Math.PI * 2;
+  while (rel < -Math.PI) rel += Math.PI * 2;
+  const absRel = Math.abs(rel);
+  if (absRel <= Math.PI * 0.25) threatArcTimers.front = 0.85;
+  else if (absRel >= Math.PI * 0.75) threatArcTimers.rear = 0.85;
+  else if (rel > 0) threatArcTimers.left = 0.85;
+  else threatArcTimers.right = 0.85;
+}
+
+function updateDirectionalThreatUI(dt) {
+  const dirs = ['front', 'right', 'rear', 'left'];
+  for (let i = 0; i < dirs.length; i++) {
+    const d = dirs[i];
+    if (threatArcTimers[d] > 0) threatArcTimers[d] = Math.max(0, threatArcTimers[d] - dt);
+    const el = document.getElementById(`threat-arc-${d}`);
+    if (el) el.style.opacity = (threatArcTimers[d] / 0.85).toFixed(2);
+  }
 }
 
 // ---- Kill Feed UI ----
@@ -205,6 +461,7 @@ function spawnExplosion(x, y, z, radius, colorHex, isBig) {
     const col = (i % 3 === 0) ? 0x18181b : (i % 3 === 1 ? (colorHex || 0xff5500) : 0xfef08a);
     spawnParticle(x + (Math.random() - 0.5) * 1.1, y + 0.45, z + (Math.random() - 0.5) * 1.1, Math.cos(ang) * spd, vy, Math.sin(ang) * spd, col, isBig ? 1.35 : 0.82);
   }
+  triggerCombatFlashLight(x, y + 1.5, z, colorHex || 0xff6b00, isBig ? 4.6 : 2.6, isBig ? 52 : 30, isBig ? 0.36 : 0.20);
   const expDist = playerATV ? Math.hypot(playerATV.pos.x - x, playerATV.pos.z - z) : 0;
   sound.playExplosion(!!isBig, expDist);
 }
@@ -226,12 +483,60 @@ function updateExplosions(dt) {
   }
 }
 
-// ---- Smoking Charred Tank Wrecks (Identifiable Burned-Out Husks) ----
+// ---- Smoking Charred Tank Wrecks & Popped-Off Turrets ----
+function _charClonedHierarchy(rootNode, disposeMats) {
+  const sootColor = new THREE.Color(0x16161a);
+  const emberTint = new THREE.Color(0x3b1200);
+  const toRemove = [];
+  rootNode.traverse((node) => {
+    if (node.isSprite || node.isLight) {
+      toRemove.push(node);
+      return;
+    }
+    if (!node.isMesh) return;
+    if (node.material && !Array.isArray(node.material)) {
+      if (node.material.blending === THREE.AdditiveBlending || (node.material.transparent && node.material.opacity < 0.85)) {
+        node.visible = false;
+        return;
+      }
+    }
+    node.visible = true;
+    node.castShadow = false;
+    node.receiveShadow = true;
+
+    const charOne = (srcMat) => {
+      const m = new THREE.MeshStandardMaterial({
+        color: sootColor.clone(),
+        map: (srcMat && srcMat.map) ? srcMat.map : null,
+        roughness: 0.95,
+        metalness: 0.28,
+        emissive: emberTint.clone(),
+        emissiveIntensity: 0.28
+      });
+      if (srcMat && srcMat.color) {
+        m.color.copy(srcMat.color).multiplyScalar(0.18).lerp(sootColor, 0.58);
+      }
+      disposeMats.push(m);
+      return m;
+    };
+
+    if (Array.isArray(node.material)) node.material = node.material.map(charOne);
+    else node.material = charOne(node.material);
+  });
+  for (let i = 0; i < toRemove.length; i++) {
+    if (toRemove[i].parent) toRemove[i].parent.remove(toRemove[i]);
+  }
+}
+
 function spawnTankWreck(atv) {
   const grp = ensureCombatGroup();
   if (!grp || !atv) return;
   const sc = (atv.loadout && atv.loadout.scale) || 1.2;
   const baseY = getTerrainHeight(atv.pos.x, atv.pos.z);
+
+  if (typeof spawnScorchDecal === 'function') {
+    spawnScorchDecal(atv.pos.x, atv.pos.z, 7.2 * sc);
+  }
 
   const wGrp = new THREE.Group();
   wGrp.position.set(atv.pos.x, baseY, atv.pos.z);
@@ -239,12 +544,10 @@ function spawnTankWreck(atv) {
 
   const disposeMats = [];
   const disposeGeos = [];
-  const sootColor = new THREE.Color(0x16161a);
-  const emberTint = new THREE.Color(0x3b1200);
+  const hasPopTurret = !!(atv.turretPivot && atv.turretPivot.children.length > 0);
 
   if (atv.chassisPivot) {
     const husk = atv.chassisPivot.clone(true);
-    // Reset live transform offsets and collapse/sink the hull into the crater
     husk.position.set(0, -0.22 * sc, 0);
     husk.rotation.set(
       (Math.random() - 0.5) * 0.16,
@@ -252,54 +555,13 @@ function spawnTankWreck(atv) {
       (Math.random() < 0.5 ? 1 : -1) * (0.12 + Math.random() * 0.14)
     );
     husk.scale.set(sc * 1.03, sc * 0.80, sc * 1.02);
-
-    const toRemove = [];
-    husk.traverse((node) => {
-      if (node.isSprite || node.isLight) {
-        toRemove.push(node);
-        return;
-      }
-      if (!node.isMesh) return;
-      // Hide muzzle flashes / transparent energy glow shells on the dead husk
-      if (node.material && !Array.isArray(node.material)) {
-        if (node.material.blending === THREE.AdditiveBlending || (node.material.transparent && node.material.opacity < 0.85)) {
-          node.visible = false;
-          return;
-        }
-      }
-      node.visible = true;
-      node.castShadow = false;
-      node.receiveShadow = true;
-
-      const charOne = (srcMat) => {
-        const m = new THREE.MeshStandardMaterial({
-          color: sootColor.clone(),
-          map: (srcMat && srcMat.map) ? srcMat.map : null,
-          roughness: 0.95,
-          metalness: 0.28,
-          emissive: emberTint.clone(),
-          emissiveIntensity: 0.28
-        });
-        if (srcMat && srcMat.color) {
-          // Heavily scorch original armor tint while keeping faint hue/markings identifiable
-          m.color.copy(srcMat.color).multiplyScalar(0.18).lerp(sootColor, 0.58);
-        }
-        disposeMats.push(m);
-        return m;
-      };
-
-      if (Array.isArray(node.material)) {
-        node.material = node.material.map(charOne);
-      } else {
-        node.material = charOne(node.material);
-      }
-    });
-    for (let i = 0; i < toRemove.length; i++) {
-      if (toRemove[i].parent) toRemove[i].parent.remove(toRemove[i]);
+    _charClonedHierarchy(husk, disposeMats);
+    if (hasPopTurret) {
+      const tp = husk.getObjectByName('TurretPivot');
+      if (tp) tp.visible = false;
     }
     wGrp.add(husk);
   } else {
-    // Fallback minimal husk if chassisPivot was unavailable
     const charMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.96, metalness: 0.25 });
     const hullGeo = new THREE.BoxGeometry(1.9, 0.62, 2.8);
     disposeMats.push(charMat);
@@ -308,6 +570,40 @@ function spawnTankWreck(atv) {
     hull.position.set(0, 0.36 * sc, 0);
     hull.scale.setScalar(sc);
     wGrp.add(hull);
+  }
+
+  // Launch spinning popped-off turret into the air!
+  if (hasPopTurret) {
+    const tWrap = new THREE.Group();
+    const tClone = atv.turretPivot.clone(true);
+    const tMats = [];
+    _charClonedHierarchy(tClone, tMats);
+    // Offset clone down so its center of mass spins around tWrap origin
+    tClone.position.set(0, -1.25, 0);
+    tWrap.add(tClone);
+    tWrap.position.set(atv.pos.x, baseY + 1.35 * sc, atv.pos.z);
+    tWrap.rotation.y = atv.heading + (atv.turretYaw || 0);
+    tWrap.scale.setScalar(sc);
+    grp.add(tWrap);
+
+    const ang = Math.random() * Math.PI * 2;
+    const hSpd = 3.5 + Math.random() * 5.5;
+    turretDebris.push({
+      mesh: tWrap,
+      disposeMats: tMats,
+      vx: Math.cos(ang) * hSpd,
+      vy: 11.5 + Math.random() * 4.5,
+      vz: Math.sin(ang) * hSpd,
+      rx: (Math.random() - 0.5) * 6.5,
+      ry: (Math.random() - 0.5) * 5.5,
+      rz: (Math.random() - 0.5) * 6.5,
+      sc,
+      bounces: 0,
+      settled: false,
+      baseY: baseY,
+      life: 0,
+      maxLife: 6.2
+    });
   }
 
   // Smoldering glowing ember core inside the ruined hull
@@ -334,6 +630,50 @@ function spawnTankWreck(atv) {
     maxLife: 6.5,
     smokeTimer: 0
   });
+}
+
+function updateTurretDebris(dt) {
+  for (let i = turretDebris.length - 1; i >= 0; i--) {
+    const td = turretDebris[i];
+    td.life += dt;
+    if (td.life >= td.maxLife) {
+      if (td.mesh.parent) td.mesh.parent.remove(td.mesh);
+      if (td.disposeMats) td.disposeMats.forEach((m) => m.dispose());
+      turretDebris.splice(i, 1);
+      continue;
+    }
+    if (!td.settled) {
+      td.vy -= 36 * dt;
+      td.mesh.position.x += td.vx * dt;
+      td.mesh.position.y += td.vy * dt;
+      td.mesh.position.z += td.vz * dt;
+      td.mesh.rotation.x += td.rx * dt;
+      td.mesh.rotation.y += td.ry * dt;
+      td.mesh.rotation.z += td.rz * dt;
+      const gy = getTerrainHeight(td.mesh.position.x, td.mesh.position.z) + 0.35 * td.sc;
+      if (td.mesh.position.y <= gy) {
+        td.mesh.position.y = gy;
+        td.baseY = gy;
+        if (td.bounces < 1 && td.vy < -3) {
+          td.vy = Math.abs(td.vy) * 0.35;
+          td.vx *= 0.45; td.vz *= 0.45;
+          td.rx *= 0.4; td.ry *= 0.4; td.rz *= 0.4;
+          td.bounces += 1;
+          for (let s = 0; s < 5; s++) {
+            spawnParticle(td.mesh.position.x, gy + 0.3, td.mesh.position.z, (Math.random() - 0.5) * 9, 4 + Math.random() * 5, (Math.random() - 0.5) * 9, 0xfacc15, 0.5);
+          }
+          const d = playerATV ? playerATV.pos.distanceTo(td.mesh.position) : 0;
+          if (typeof sound !== 'undefined' && sound.playDebrisSmash) sound.playDebrisSmash(d);
+        } else {
+          td.vy = 0; td.vx = 0; td.vz = 0;
+          td.settled = true;
+        }
+      }
+    } else if (td.life > td.maxLife - 1.1) {
+      const st = (td.life - (td.maxLife - 1.1)) / 1.1;
+      td.mesh.position.y = td.baseY - st * st * 1.8 * td.sc;
+    }
+  }
 }
 
 function updateWrecks(dt) {
@@ -394,7 +734,8 @@ function flashDamageVignette(hitZone) {
 function updateTargetLockReticle() {
   const ret = document.getElementById('aim-reticle');
   if (!ret || !playerATV || !playerATV.alive || playerATV.respawnTimer > 0 || cameraMode === 'topdown') return;
-  const fx = Math.sin(playerATV.heading), fz = Math.cos(playerATV.heading);
+  const aimYaw = playerATV.heading + (playerATV.turretYaw || 0);
+  const fx = Math.sin(aimYaw), fz = Math.cos(aimYaw);
   let locked = false;
   for (let i = 0; i < atvs.length; i++) {
     const t = atvs[i];
@@ -513,20 +854,33 @@ function updateMines(dt) {
   }
 }
 
-// ---- Destructible Foundry Shortcut Walls ----
+// ---- Destructible Foundry Shortcut Walls & Smashable Arena Cover ----
 function damageDestructible(wall, amount, attacker) {
   if (!wall || !wall.intact) return;
   wall.hp -= amount;
+  const dDist = playerATV ? Math.hypot(playerATV.pos.x - wall.x, playerATV.pos.z - wall.z) : 0;
   if (wall.hp <= 0) {
     wall.intact = false;
     if (wall.mesh) wall.mesh.visible = false;
-    spawnExplosion(wall.x, wall.y + wall.hh * 0.5, wall.z, 9.5, 0xf59e0b, true);
-    if (attacker && attacker.isPlayer) {
-      pushKillFeed('SHORTCUT BLASTED OPEN!', '#f59e0b');
+    spawnDebrisBurst(wall.x, wall.y + wall.hh * 0.45, wall.z, wall.debrisColor || 0x64748b, wall.smashableByTank ? 8 : 12);
+    if (typeof sound !== 'undefined' && sound.playDebrisSmash) sound.playDebrisSmash(dDist);
+    if (!wall.smashableByTank) {
+      spawnExplosion(wall.x, wall.y + wall.hh * 0.5, wall.z, 9.5, 0xf59e0b, true);
+      if (attacker && attacker.isPlayer) {
+        pushKillFeed('SHORTCUT BLASTED OPEN!', '#f59e0b');
+      }
+    } else {
+      spawnParticle(wall.x, wall.y + 0.8, wall.z, 0, 4.5, 0, 0x94a3b8, 0.9);
+      if (attacker && attacker.isPlayer) {
+        pushKillFeed('COVER SMASHED!', '#cbd5e1');
+      }
     }
-  } else if (wall.bodyMat) {
-    const dmgFrac = 1 - wall.hp / wall.maxHp;
-    wall.bodyMat.color.setRGB(0.39 - dmgFrac * 0.22, 0.45 - dmgFrac * 0.28, 0.54 - dmgFrac * 0.34);
+  } else {
+    spawnDebrisBurst(wall.x, wall.y + wall.hh * 0.5, wall.z, wall.debrisColor || 0x64748b, 3);
+    if (wall.bodyMat) {
+      const dmgFrac = 1 - wall.hp / wall.maxHp;
+      wall.bodyMat.color.setRGB(0.39 - dmgFrac * 0.22, 0.45 - dmgFrac * 0.28, 0.54 - dmgFrac * 0.34);
+    }
   }
 }
 
@@ -558,7 +912,7 @@ function computeAutoPitch(shooter, muzzlePos, fwdX, fwdZ, projSpeed, projGrav) {
   return bestPitch;
 }
 
-function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
+function fireVehicleWeapon(atv, fromNet, overrideWeapon, overrideYaw) {
   if (!atv || !atv.alive || atv.respawnTimer > 0 || atv.tipped) return false;
   if (!fromNet && atv.fireCooldown > 0) return false;
 
@@ -574,14 +928,16 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
   atv.muzzleFlashTimer = 0.075;
   if (atv.muzzleFlash) atv.muzzleFlash.visible = true;
 
-  // Recoil kick scaled by weapon weight and tank mass
+  // Physical barrel recoil kickback + hull pitch recoil
+  atv.barrelRecoilOffset = def.damage >= 38 ? 0.48 : (def.cooldown < 0.25 ? 0.16 : 0.30);
   const massFactor = 1 / Math.max(0.65, (atv.loadout ? atv.loadout.mass : 1.0));
   const recoil = (def.damage >= 40 ? 2.6 : (def.cooldown < 0.25 ? 0.45 : 1.35)) * massFactor;
   atv.suspensionVel = Math.max(-6, (atv.suspensionVel || 0) - recoil);
   atv.visualPitch = (atv.visualPitch || 0) - recoil * 0.04;
 
-  const sinH = Math.sin(atv.heading);
-  const cosH = Math.cos(atv.heading);
+  const aimYaw = (typeof overrideYaw === 'number') ? overrideYaw : (atv.heading + (atv.turretYaw || 0));
+  const sinH = Math.sin(aimYaw);
+  const cosH = Math.cos(aimYaw);
   const rightX = cosH, rightZ = -sinH;
   const sc = (atv.loadout && atv.loadout.scale) || 1.0;
   const muzzlePos = new THREE.Vector3(
@@ -592,6 +948,24 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
   const pitch = computeAutoPitch(atv, muzzlePos, sinH, cosH, def.speed, def.gravity);
   const grp = ensureCombatGroup();
 
+  // Cordite muzzle smoke puffs & muzzle light flash
+  if (!def.ignoreFrontArmor) {
+    for (let sm = 0; sm < 2; sm++) {
+      spawnParticle(
+        muzzlePos.x + (Math.random() - 0.5) * 0.35,
+        muzzlePos.y + 0.1,
+        muzzlePos.z + (Math.random() - 0.5) * 0.35,
+        sinH * (4.5 + sm * 2.5) + (Math.random() - 0.5) * 2.2,
+        1.4 + Math.random() * 1.4,
+        cosH * (4.5 + sm * 2.5) + (Math.random() - 0.5) * 2.2,
+        0x94a3b8,
+        (def.damage >= 38 ? 0.72 : 0.48) * sc
+      );
+    }
+  }
+  triggerCombatFlashLight(muzzlePos.x, muzzlePos.y, muzzlePos.z, def.color || 0xffb703, def.damage >= 38 ? 2.8 : 1.6, 22, 0.08);
+
+  const isBeamWeapon = !!(def.bounces || (atv.mods && atv.mods.gun === 'rail') || (atv.loadout && (atv.loadout.classId === 'rhino' || atv.loadout.classId === 'hovertank')));
   const geoKey = `${def.radius.toFixed(2)}`;
   if (!_shellGeoCache[geoKey]) {
     _shellGeoCache[geoKey] = new THREE.SphereGeometry(def.radius, 8, 8);
@@ -609,7 +983,7 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
       yawOff = (Math.random() - 0.5) * def.spread;
     }
 
-    const yaw = atv.heading + yawOff;
+    const yaw = aimYaw + yawOff;
     const cosP = Math.cos(pitch);
     const vx = Math.sin(yaw) * cosP * def.speed + atv.vel.x * 0.25;
     const vy = Math.sin(pitch) * def.speed;
@@ -638,7 +1012,10 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
       mesh, mat,
       life: 0,
       maxLife: def.maxLife || 2.8,
-      bouncesLeft: def.bounces || 0
+      bouncesLeft: def.bounces || 0,
+      isBeamWeapon,
+      lastBeamPos: isBeamWeapon ? spawnPos.clone() : null,
+      smokeAcc: 0
     });
   }
 
@@ -653,8 +1030,11 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
       dist: shotDist
     });
   }
-  if (atv.isPlayer && typeof addCameraShake === 'function') {
-    addCameraShake(def.damage >= 38 ? 0.36 : (def.cooldown < 0.25 ? 0.06 : 0.16));
+  if (atv.isPlayer) {
+    if (typeof addCameraShake === 'function') {
+      addCameraShake(def.damage >= 38 ? 0.36 : (def.cooldown < 0.25 ? 0.06 : 0.16));
+    }
+    if (def.damage >= 38) addCameraFovKick(-2.4);
   }
 
   if (!fromNet && wId !== 'standard') {
@@ -666,7 +1046,7 @@ function fireVehicleWeapon(atv, fromNet, overrideWeapon) {
   }
 
   if (!fromNet && mp.active && atv.isPlayer && typeof sendFireEvent === 'function') {
-    sendFireEvent(wId);
+    sendFireEvent(wId, aimYaw);
   }
   return true;
 }
@@ -712,6 +1092,10 @@ function respawnVehicle(atv) {
   atv.overdriveTimer = 0;
   atv.weaponType = 'standard';
   atv.weaponAmmo = 0;
+  atv.turretYaw = 0;
+  atv.barrelRecoilOffset = 0;
+  atv.hadTargetLock = false;
+  atv.killStreak = 0;
   atv.group.visible = true;
   updateHealthBarSprite(atv);
   if (atv.isPlayer) sound.playRespawn();
@@ -722,7 +1106,9 @@ function checkLastTankStanding() {
   if (atvs.length <= 1) return;
   const aliveList = atvs.filter((a) => a.alive);
   if (aliveList.length <= 1) {
-    matchEndDelayTimer = 1.4;
+    matchEndDelayTimer = 1.6;
+    finalSlowMoTimer = 1.05;
+    triggerAnnouncer('KNOCKOUT!', 'LAST TANK STANDING!', '#facc15', true);
   }
 }
 
@@ -748,7 +1134,7 @@ function showHitIndicator(label, cssClass) {
   hitIndicatorTimer = 0.85;
 }
 
-function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce, hitZone, ignoreFrontArmor) {
+function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce, hitZone, ignoreFrontArmor, isRam) {
   if (!target || !target.alive || target.respawnTimer > 0) return;
   const isAuth = (!mp.active || mp.isHost);
   if (!isAuth) return;
@@ -795,12 +1181,15 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
   const impDist = ((attacker && attacker.isPlayer) || target.isPlayer) ? 0 : (playerATV ? target.pos.distanceTo(playerATV.pos) : 999);
   if (attacker && attacker.isPlayer && attacker !== target) {
     sound.playImpact({ isFatal, hitZone, isFlame: !!ignoreFrontArmor, dist: 0 });
+    if (hitZone === 'rear' || isFatal) triggerHitStop(isFatal ? 0.045 : 0.030);
     if (ignoreFrontArmor && hitZone === 'front') showHitIndicator(`ARMOR MELT -${dmg}`, 'bg-orange-500/40 border-orange-300 text-orange-100');
     else if (hitZone === 'rear') showHitIndicator(`REAR CRIT! -${dmg}`, 'bg-amber-500/35 border-amber-300 text-amber-100');
     else if (hitZone === 'front') showHitIndicator(`FRONT ARMOR -${dmg}`, 'bg-sky-500/30 border-sky-300 text-sky-100');
     else if (hitZone === 'side') showHitIndicator(`DIRECT HIT -${dmg}`, 'bg-white/20 border-white/50 text-white');
   } else if (target.isPlayer) {
     sound.playImpact({ isFatal, hitZone, isFlame: !!ignoreFrontArmor, dist: 0 });
+    if (attacker && attacker !== target) triggerDirectionalThreat(attacker.pos);
+    if (hitZone === 'rear' || isFatal) triggerHitStop(isFatal ? 0.045 : 0.030);
     if (typeof addCameraShake === 'function') addCameraShake(hitZone === 'rear' ? 0.78 : (hitZone === 'front' ? 0.28 : 0.48));
     flashDamageVignette(hitZone);
     if (hitZone === 'rear') showHitIndicator(`REAR HIT! -${dmg}`, 'bg-red-600/50 border-red-300 text-red-100');
@@ -814,11 +1203,26 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
     spawnTankWreck(target);
     if (target.isPlayer && typeof addCameraShake === 'function') addCameraShake(1.15);
     target.deaths += 1;
+    target.killStreak = 0;
     target.lives = Math.max(0, target.lives - 1);
     if (attacker && attacker !== target) {
+      const isFirstBlood = atvs.every((a) => (a.kills || 0) === 0);
       attacker.kills += 1;
+      attacker.killStreak = (attacker.killStreak || 0) + 1;
       const taunt = WDL_TAUNTS[Math.floor(Math.random() * WDL_TAUNTS.length)];
       pushKillFeed(`${attacker.name} ${taunt} ${target.name}!`, attacker.color);
+
+      if (attacker.killStreak >= 3) {
+        triggerAnnouncer('WDL RAMPAGE!', `${attacker.name.toUpperCase()} — ${attacker.killStreak} TANK STREAK!`, '#ef4444', true);
+      } else if (attacker.killStreak === 2) {
+        triggerAnnouncer('DOUBLE WRECK!', `${attacker.name.toUpperCase()} IS ON FIRE!`, '#f97316', false);
+      } else if (isFirstBlood) {
+        triggerAnnouncer('FIRST BLOOD!', `${attacker.name.toUpperCase()} DRAWS FIRST METAL!`, '#facc15', false);
+      } else if (isRam) {
+        triggerAnnouncer('HEAVY METAL CRUSH!', `${attacker.name.toUpperCase()} RAMMED ${target.name.toUpperCase()}!`, '#38bdf8', false);
+      } else if (hitZone === 'rear') {
+        triggerAnnouncer('REAR ARMOR SHREDDED!', `${attacker.name.toUpperCase()} CRIT ${target.name.toUpperCase()}!`, '#facc15', false);
+      }
     } else {
       pushKillFeed(`${target.name} WAS DESTROYED!`, target.color);
     }
@@ -841,6 +1245,9 @@ function detonateAt(x, y, z, def, attacker, directTarget) {
   const isBig = (def.id === 'nuke' || def.splashRadius >= 10);
   if (!isFlame) {
     spawnExplosion(x, y, z, def.splashRadius, def.color, isBig);
+    if (y <= getTerrainHeight(x, z) + 2.5 && typeof spawnScorchDecal === 'function') {
+      spawnScorchDecal(x, z, Math.max(2.6, def.splashRadius * 0.65));
+    }
     if (!directTarget) {
       const tDist = playerATV ? Math.hypot(playerATV.pos.x - x, playerATV.pos.z - z) : 0;
       sound.playImpact({ isTerrain: true, splashRadius: def.splashRadius, dist: tDist });
@@ -881,7 +1288,7 @@ function detonateAt(x, y, z, def, attacker, directTarget) {
     }
   }
 
-  // Damage nearby destructible shortcut walls
+  // Damage nearby destructible shortcut walls & smashable cover
   for (let i = 0; i < destructibles.length; i++) {
     const w = destructibles[i];
     if (!w.intact) continue;
@@ -897,6 +1304,9 @@ function updateProjectiles(dt) {
     const p = projectiles[i];
     p.life += dt;
     if (p.life >= p.maxLife) {
+      if (p.isBeamWeapon && p.lastBeamPos) {
+        spawnBeamSegment(p.lastBeamPos, p.pos, p.def.color || 0x38bdf8, p.def.radius * 0.45);
+      }
       if (p.mesh.parent) p.mesh.parent.remove(p.mesh);
       p.mat.dispose();
       projectiles.splice(i, 1);
@@ -925,6 +1335,20 @@ function updateProjectiles(dt) {
     p.vel.y -= p.def.gravity * dt;
     p.pos.addScaledVector(p.vel, dt);
     p.mesh.position.copy(p.pos);
+
+    // Curling smoke trails for homing rockets and heavy mortar / nuke shells
+    if (p.def.homing > 0 || p.def.gravity >= 16 || p.weaponId === 'nuke') {
+      p.smokeAcc = (p.smokeAcc || 0) + dt;
+      if (p.smokeAcc >= 0.035) {
+        p.smokeAcc = 0;
+        spawnParticle(
+          p.pos.x, p.pos.y, p.pos.z,
+          (Math.random() - 0.5) * 1.2, 0.8, (Math.random() - 0.5) * 1.2,
+          p.def.homing > 0 ? 0xe2e8f0 : 0x475569,
+          p.def.homing > 0 ? 0.36 : 0.48
+        );
+      }
+    }
 
     let hit = false;
     let directTarget = null;
@@ -1030,6 +1454,14 @@ function updateProjectiles(dt) {
       hit = true;
     }
 
+    // Emit glowing ionized beam segments along rail/plasma path
+    if (p.isBeamWeapon && p.lastBeamPos) {
+      if (bounced || hit || p.pos.distanceToSquared(p.lastBeamPos) >= 36) {
+        spawnBeamSegment(p.lastBeamPos, p.pos, p.def.color || 0x38bdf8, p.def.radius * 0.45);
+        p.lastBeamPos.copy(p.pos);
+      }
+    }
+
     if (hit) {
       detonateAt(p.pos.x, p.pos.y, p.pos.z, p.def, p.owner, directTarget);
       if (p.mesh.parent) p.mesh.parent.remove(p.mesh);
@@ -1101,7 +1533,16 @@ function spawnArenaPickups() {
 }
 
 function applyPickupToVehicle(atv, pk) {
-  if (pk.type === 'health') {
+  if (pk.type === 'overcharge') {
+    atv.hp = Math.min(atv.maxHp || MAX_HP, atv.hp + 60);
+    atv.shieldBoostTimer = Math.max(atv.shieldBoostTimer, 7.0);
+    atv.overdriveTimer = Math.max(atv.overdriveTimer, 3.0);
+    atv.weaponType = Math.random() < 0.5 ? 'nuke' : 'spread';
+    atv.weaponAmmo = WEAPON_DEFS[atv.weaponType].ammo;
+    updateHealthBarSprite(atv);
+    if (atv.isPlayer) addCameraFovKick(5.5);
+    triggerAnnouncer('OVERCHARGE CLAIMED!', `${atv.name.toUpperCase()} SEIZED THE GOLDEN CRATE!`, '#facc15', false);
+  } else if (pk.type === 'health') {
     atv.hp = Math.min(atv.maxHp || MAX_HP, atv.hp + 40);
     updateHealthBarSprite(atv);
   } else if (pk.type === 'shield') {
@@ -1119,8 +1560,9 @@ function applyPickupToVehicle(atv, pk) {
     atv.weaponAmmo = WEAPON_DEFS[pk.type].ammo;
   }
   pk.active = false;
-  pk.respawnTimer = 14.0;
+  pk.respawnTimer = pk.oneShot ? 9999 : 14.0;
   pk.icon.visible = false;
+  if (pk.oneShot && pk.group) pk.group.visible = false;
   if (atv.isPlayer) {
     if (pk.type !== 'teleport') sound.playPowerup();
     pushKillFeed(`PICKED UP ${pk.label}!`, pk.hex);
@@ -1132,6 +1574,7 @@ function updatePickups(dt) {
   for (let i = 0; i < pickups.length; i++) {
     const pk = pickups[i];
     if (!pk.active) {
+      if (pk.oneShot) continue;
       pk.respawnTimer -= dt;
       if (pk.respawnTimer <= 0) {
         pk.active = true;
@@ -1259,18 +1702,407 @@ function updateVehicleRamming() {
           const isTurboRam = ramA > 1.2 || ramB > 1.2;
           const ramDist = (a.isPlayer || b.isPlayer) ? 0 : (playerATV ? Math.hypot(playerATV.pos.x - a.pos.x, playerATV.pos.z - a.pos.z) : 999);
           if (ramDist < 90) sound.playRamImpact(relSpd, isTurboRam, ramDist);
+          if ((a.isPlayer || b.isPlayer) && isTurboRam) triggerHitStop(0.030);
           if (mA * ramA > mB * 1.15 && (a.ramCooldown || 0) <= 0) {
             a.ramCooldown = 0.7;
             const dmg = Math.min(34, Math.round((relSpd - 12) * 0.65 * (mA / mB) * ramA));
-            if (dmg >= 6) applyVehicleDamage(b, dmg, a, nx, nz, 18 * (mA / mB), null, false);
+            if (dmg >= 6) applyVehicleDamage(b, dmg, a, nx, nz, 18 * (mA / mB), null, false, true);
           }
           if (mB * ramB > mA * 1.15 && (b.ramCooldown || 0) <= 0) {
             b.ramCooldown = 0.7;
             const dmg = Math.min(34, Math.round((relSpd - 12) * 0.65 * (mB / mA) * ramB));
-            if (dmg >= 6) applyVehicleDamage(a, dmg, b, -nx, -nz, 18 * (mB / mA), null, false);
+            if (dmg >= 6) applyVehicleDamage(a, dmg, b, -nx, -nz, 18 * (mB / mA), null, false, true);
           }
         }
       }
+    }
+  }
+}
+
+// ---- Smashable Tactical Cover Props Across All Arenas ----
+function _isSpotClearOfHazards(x, z, pad) {
+  const p = pad || 8;
+  const r = Math.hypot(x, z);
+  if (r > BOWL_START_RADIUS - 14) return false;
+  if (typeof isInLavaZone === 'function' && isInLavaZone(x, z, 0)) return false;
+  if (currentMapId === 'steel_mill' && typeof getSteelMillLavaFactor === 'function' && getSteelMillLavaFactor(x, z) > 0.15) return false;
+  if (currentMapId === 'iron_rail' && Math.abs(r - IRON_RAIL_RADIUS) < 15) return false;
+  const y = getBaseTerrainHeight(x, z);
+  if (currentMapId === 'timber_creek' && y < CREEK_WATER_Y + 0.9) return false;
+  if (currentMapId === 'frozen_basin' && typeof getIceLakeFactor === 'function' && getIceLakeFactor(x, z) > 0.25) return false;
+  if (currentMapId === 'desert_dunes' && typeof getDesertOasisFactor === 'function' && getDesertOasisFactor(x, z) > 0.25) return false;
+  for (let i = 0; i < ramps.length; i++) {
+    if (Math.hypot(x - ramps[i].x, z - ramps[i].z) < Math.max(ramps[i].width, ramps[i].length) * 0.75 + p) return false;
+  }
+  for (let i = 0; i < bridges.length; i++) {
+    if (Math.hypot(x - bridges[i].x, z - bridges[i].z) < 28) return false;
+  }
+  for (let i = 0; i < obstacles.length; i++) {
+    if (Math.hypot(x - obstacles[i].x, z - obstacles[i].z) < obstacles[i].radius + p) return false;
+  }
+  for (let i = 0; i < boxObstacles.length; i++) {
+    if (Math.hypot(x - boxObstacles[i].x, z - boxObstacles[i].z) < Math.max(boxObstacles[i].hw, boxObstacles[i].hd) + p) return false;
+  }
+  for (let i = 0; i < destructibles.length; i++) {
+    if (Math.hypot(x - destructibles[i].x, z - destructibles[i].z) < p + 4) return false;
+  }
+  return true;
+}
+
+function findClearArenaSpot(prefX, prefZ) {
+  if (_isSpotClearOfHazards(prefX, prefZ, 6)) return { x: prefX, z: prefZ };
+  for (let ring = 8; ring <= 48; ring += 8) {
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2;
+      const nx = prefX + Math.cos(a) * ring;
+      const nz = prefZ + Math.sin(a) * ring;
+      if (_isSpotClearOfHazards(nx, nz, 6)) return { x: nx, z: nz };
+    }
+  }
+  return { x: prefX, z: prefZ };
+}
+
+function spawnArenaSmashables() {
+  const grp = ensureCombatGroup();
+  if (!grp) return;
+
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.88, metalness: 0.15 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x92623a, roughness: 0.85, metalness: 0.08 });
+  const radarSteelMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.48, metalness: 0.65 });
+  const amberMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0x78350f, emissiveIntensity: 0.35, roughness: 0.4 });
+  const dishMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.32, metalness: 0.55 });
+
+  let seed = 31337 + currentMapId.length * 193;
+  const rnd = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+
+  const minR = currentMapId === 'desert_dunes' ? 54 : 38;
+  const spanR = currentMapId === 'desert_dunes' ? 140 : 94;
+  let placed = 0;
+  let attempts = 0;
+
+  while (placed < 12 && attempts < 140) {
+    attempts++;
+    const ang = rnd() * Math.PI * 2;
+    const rad = minR + rnd() * spanR;
+    const x = Math.cos(ang) * rad;
+    const z = Math.sin(ang) * rad;
+    if (Math.abs(Math.hypot(x, z) - 72) < 12) continue;
+    if (!_isSpotClearOfHazards(x, z, 7)) continue;
+
+    const gy = getTerrainHeight(x, z);
+    const kind = placed % 3;
+    const g = new THREE.Group();
+    g.position.set(x, gy, z);
+    g.rotation.y = ang + Math.PI * 0.5;
+
+    let hw = 2.4, hh = 2.8, hd = 1.6, hp = 30, debrisColor = 0x64748b, dishObj = null;
+    if (kind === 0) {
+      // Concrete Jersey barrier cluster
+      [-1.9, 0, 1.9].forEach((ox) => {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.9, 1.35), concreteMat);
+        b.position.set(ox, 0.95, 0);
+        b.castShadow = graphicsQuality === 'high';
+        b.receiveShadow = true;
+        g.add(b);
+      });
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.32, 1.42), amberMat);
+      stripe.position.y = 1.35;
+      g.add(stripe);
+      hw = 2.9; hh = 2.2; hd = 1.2; hp = 36; debrisColor = 0x94a3b8;
+    } else if (kind === 1) {
+      // Reinforced WDL wooden supply crate stack
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.0, 2.1), woodMat);
+      c1.position.set(-1.1, 1.0, 0); c1.castShadow = graphicsQuality === 'high'; g.add(c1);
+      const c2 = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.0, 2.1), woodMat);
+      c2.position.set(1.1, 1.0, 0.15); c2.castShadow = graphicsQuality === 'high'; g.add(c2);
+      const c3 = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.75, 1.85), woodMat);
+      c3.position.set(0, 2.85, 0); c3.rotation.y = 0.28; g.add(c3);
+      hw = 2.3; hh = 3.8; hd = 1.6; hp = 26; debrisColor = 0xa16207;
+    } else {
+      // Spinning tactical WDL radar dish relay
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.65, 2.0, 8), radarSteelMat);
+      base.position.y = 1.0; base.castShadow = graphicsQuality === 'high'; g.add(base);
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.35, 1.6, 6), radarSteelMat);
+      mast.position.y = 2.7; g.add(mast);
+      const dishGrp = new THREE.Group();
+      dishGrp.position.y = 3.55;
+      const dish = new THREE.Mesh(new THREE.ConeGeometry(1.45, 0.9, 10), dishMat);
+      dish.rotation.x = Math.PI * 0.38;
+      dishGrp.add(dish);
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 8), amberMat);
+      beacon.position.set(0, 0.75, 0);
+      dishGrp.add(beacon);
+      g.add(dishGrp);
+      dishObj = dishGrp;
+      hw = 1.7; hh = 4.5; hd = 1.7; hp = 28; debrisColor = 0x64748b;
+    }
+
+    grp.add(g);
+    destructibles.push({
+      id: 100 + placed,
+      x, y: gy, z,
+      hw, hh, hd,
+      hp, maxHp: hp,
+      intact: true,
+      mesh: g,
+      dish: dishObj,
+      debrisColor,
+      smashableByTank: true
+    });
+    placed++;
+  }
+}
+
+// ---- Contested WDL Repair Pit-Stop Bays & Nitro Boost Strips ----
+function spawnArenaChokepoints() {
+  const grp = ensureCombatGroup();
+  if (!grp) return;
+
+  const bayCandidates = currentMapId === 'steel_mill'
+    ? [{ x: -62, z: 0 }, { x: 62, z: 0 }]
+    : (currentMapId === 'iron_rail'
+      ? [{ x: -66, z: 0 }, { x: 66, z: 0 }]
+      : (currentMapId === 'timber_creek'
+        ? [{ x: -64, z: 54 }, { x: 64, z: -54 }]
+        : (currentMapId === 'desert_dunes'
+          ? [{ x: -95, z: -36 }, { x: 92, z: -48 }]
+          : (currentMapId === 'frozen_basin'
+            ? [{ x: -68, z: -46 }, { x: 68, z: 46 }]
+            : [{ x: -66, z: 0 }, { x: 66, z: 0 }]))));
+
+  const padMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.65 });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.4 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.4, metalness: 0.75 });
+
+  for (let i = 0; i < bayCandidates.length; i++) {
+    const pt = findClearArenaSpot(bayCandidates[i].x, bayCandidates[i].z);
+    const y = getTerrainHeight(pt.x, pt.z);
+    const g = new THREE.Group();
+    g.position.set(pt.x, y, pt.z);
+
+    const floor = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 4.9, 0.22, 16), padMat);
+    floor.position.y = 0.11; floor.receiveShadow = true; g.add(floor);
+
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(4.0, 4.8, 24), ringMat);
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.24; g.add(ring);
+
+    [-3.6, 3.6].forEach((px) => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.65, 4.6, 0.65), postMat);
+      post.position.set(px, 2.3, 0); g.add(post);
+    });
+    const arch = new THREE.Mesh(new THREE.BoxGeometry(8.0, 0.65, 0.85), steelMat);
+    arch.position.set(0, 4.7, 0); g.add(arch);
+
+    const beaconMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+    const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), beaconMat);
+    beacon.position.set(0, 5.5, 0); g.add(beacon);
+
+    const crossMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.85 });
+    const cross = new THREE.Group();
+    cross.add(new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.42, 0.42), crossMat));
+    cross.add(new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.5, 0.42), crossMat));
+    cross.position.set(0, 3.2, 0); g.add(cross);
+
+    grp.add(g);
+    repairBays.push({
+      id: i, x: pt.x, y, z: pt.z,
+      mesh: g, ringMat, beacon, beaconMat, cross, crossMat,
+      charge: 55, maxCharge: 55, cooldown: 0, weldSoundTimer: 0
+    });
+  }
+
+  // 2 Nitro Overcharge Boost Strips aligned along central arena lanes
+  const boostCandidates = currentMapId === 'timber_creek'
+    ? [{ x: -44, z: 0, yaw: Math.PI * 0.5 }, { x: 44, z: 0, yaw: -Math.PI * 0.5 }]
+    : (currentMapId === 'iron_rail'
+      ? [{ x: 0, z: -42, yaw: 0 }, { x: 0, z: 42, yaw: Math.PI }]
+      : [{ x: 0, z: -48, yaw: 0 }, { x: 0, z: 48, yaw: Math.PI }]);
+
+  for (let i = 0; i < boostCandidates.length; i++) {
+    const bc = boostCandidates[i];
+    const pt = findClearArenaSpot(bc.x, bc.z);
+    const y = getTerrainHeight(pt.x, pt.z);
+    const g = new THREE.Group();
+    g.position.set(pt.x, y, pt.z);
+    g.rotation.y = bc.yaw;
+
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.16, 7.6), padMat);
+    strip.position.y = 0.08; g.add(strip);
+    const chevMats = [];
+    [-2.1, 0, 2.1].forEach((cz) => {
+      const cm = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 });
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.08, 0.85), cm);
+      bar.position.set(0, 0.18, cz);
+      g.add(bar);
+      chevMats.push(cm);
+    });
+    grp.add(g);
+    boostPads.push({ id: i, x: pt.x, y, z: pt.z, mesh: g, chevMats });
+  }
+}
+
+function updateArenaChokepoints(dt) {
+  const t = gfxElapsedTime || 0;
+  // Spin radar dishes on intact smashable cover
+  for (let i = 0; i < destructibles.length; i++) {
+    const d = destructibles[i];
+    if (d.dish && d.intact) d.dish.rotation.y += dt * 1.8;
+  }
+
+  let playerWelding = false;
+  for (let i = 0; i < repairBays.length; i++) {
+    const bay = repairBays[i];
+    bay.beacon.rotation.y += dt * 2.2;
+    bay.cross.rotation.y += dt * 1.6;
+
+    if (bay.cooldown > 0) {
+      bay.cooldown = Math.max(0, bay.cooldown - dt);
+      bay.ringMat.color.setHex(0x64748b);
+      bay.beaconMat.color.setHex(0x475569);
+      bay.cross.visible = false;
+      if (bay.cooldown <= 0) {
+        bay.charge = bay.maxCharge;
+      }
+      continue;
+    }
+
+    bay.ringMat.color.setHex(0x22c55e);
+    bay.beaconMat.color.setHex(0x4ade80);
+    bay.cross.visible = true;
+    bay.cross.position.y = 3.1 + Math.sin(t * 3.0 + i) * 0.22;
+
+    const isAuth = (!mp.active || mp.isHost);
+    for (let j = 0; j < atvs.length; j++) {
+      const a = atvs[j];
+      if (!a.alive || a.respawnTimer > 0) continue;
+      if (a.hp >= (a.maxHp || MAX_HP)) continue;
+      const dx = a.pos.x - bay.x, dz = a.pos.z - bay.z;
+      if (dx * dx + dz * dz < 27 && Math.abs(a.pos.y - bay.y) < 3.6 && Math.abs(a.speed) < 16) {
+        const healAmt = Math.min((a.maxHp || MAX_HP) - a.hp, 15 * dt, bay.charge);
+        if (healAmt > 0.01) {
+          if (isAuth) {
+            a.hp = Math.min(a.maxHp || MAX_HP, a.hp + healAmt);
+            updateHealthBarSprite(a);
+          }
+          bay.charge -= healAmt;
+          if (Math.random() < 0.55) {
+            spawnParticle(
+              a.pos.x + (Math.random() - 0.5) * 1.6,
+              a.pos.y + 1.2 + Math.random() * 0.8,
+              a.pos.z + (Math.random() - 0.5) * 1.6,
+              (Math.random() - 0.5) * 7, 4 + Math.random() * 5, (Math.random() - 0.5) * 7,
+              Math.random() < 0.5 ? 0x38bdf8 : 0xfacc15, 0.5
+            );
+          }
+          triggerCombatFlashLight(bay.x, bay.y + 2.2, bay.z, 0x38bdf8, 1.8, 18, 0.08);
+          if (a.isPlayer) {
+            playerWelding = true;
+            if (typeof sound !== 'undefined' && sound.playWeldTick) sound.playWeldTick();
+          }
+          if (bay.charge <= 0.1) {
+            bay.charge = 0;
+            bay.cooldown = 18.0;
+          }
+        }
+        break;
+      }
+    }
+  }
+  const repBadge = document.getElementById('hud-repair-badge');
+  if (repBadge) repBadge.classList.toggle('hidden', !playerWelding);
+
+  // Nitro Overcharge Boost Strips
+  for (let i = 0; i < boostPads.length; i++) {
+    const bp = boostPads[i];
+    for (let c = 0; c < bp.chevMats.length; c++) {
+      const pulse = 0.4 + 0.6 * Math.max(0, Math.sin(t * 7.0 - c * 1.4));
+      bp.chevMats[c].opacity = pulse;
+      bp.chevMats[c].color.setHex(pulse > 0.82 ? 0xfacc15 : 0x22d3ee);
+    }
+    for (let j = 0; j < atvs.length; j++) {
+      const a = atvs[j];
+      if (!a.alive || a.respawnTimer > 0 || (a.boostPadCooldown || 0) > 0) continue;
+      const dx = a.pos.x - bp.x, dz = a.pos.z - bp.z;
+      if (dx * dx + dz * dz < 19.5 && Math.abs(a.pos.y - bp.y) < 3.2) {
+        a.boostPadCooldown = 3.5;
+        a.overdriveTimer = Math.max(a.overdriveTimer, 1.4);
+        const targetSpd = (a.loadout ? a.loadout.maxSpeed : 30) * 1.28;
+        if (Math.abs(a.speed) < targetSpd) a.speed = (a.speed >= 0 ? 1 : -1) * targetSpd;
+        if (a.isPlayer) {
+          addCameraFovKick(6.5);
+          if (typeof sound !== 'undefined' && sound.playBoostPad) sound.playBoostPad();
+        }
+      }
+    }
+  }
+}
+
+// ---- Mid-Match Dynamic Arena Events (Slag Surge & WDL Overcharge Drop) ----
+function spawnOverchargeDrop() {
+  const grp = ensureCombatGroup();
+  if (!grp) return;
+  const ang = Math.random() * Math.PI * 2;
+  const pref = findClearArenaSpot(Math.cos(ang) * 18, Math.sin(ang) * 18);
+  const y = getTerrainHeight(pref.x, pref.z);
+
+  const g = new THREE.Group();
+  g.position.set(pref.x, y, pref.z);
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(1.8, 2.5, 24),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
+  );
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.14; g.add(ring);
+
+  const beacon = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.45, 1.5, 65, 10, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false })
+  );
+  beacon.position.y = 32.5; g.add(beacon);
+
+  const icon = new THREE.Mesh(
+    new THREE.OctahedronGeometry(1.25, 0),
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xf59e0b, emissiveIntensity: 0.75, roughness: 0.2, metalness: 0.5 })
+  );
+  icon.position.y = 1.9; g.add(icon);
+  grp.add(g);
+
+  pickups.push({
+    id: 900 + pickups.length,
+    type: 'overcharge',
+    label: 'WDL OVERCHARGE',
+    color: 0xfacc15,
+    hex: '#facc15',
+    x: pref.x, y, z: pref.z,
+    group: g, icon,
+    active: true, respawnTimer: 0, oneShot: true
+  });
+}
+
+function updateArenaEvents(dt) {
+  if (!matchActive) return;
+  if (arenaEventState.activeTimer > 0) {
+    arenaEventState.activeTimer = Math.max(0, arenaEventState.activeTimer - dt);
+    if (arenaEventState.activeTimer <= 0) arenaEventState.type = '';
+  }
+  arenaEventState.nextTimer -= dt;
+  if (arenaEventState.nextTimer <= 0) {
+    arenaEventState.nextTimer = 44.0;
+    arenaEventState.count += 1;
+    if (typeof sound !== 'undefined' && sound.playKlaxon) sound.playKlaxon();
+
+    if (currentMapId === 'steel_mill' && arenaEventState.count % 2 === 1) {
+      arenaEventState.type = 'slag_surge';
+      arenaEventState.activeTimer = 8.0;
+      triggerAnnouncer('⚠️ FOUNDRY SLAG SURGE', 'MOLTEN PITS ERUPTING — STAY CLEAR!', '#f97316', true);
+      pushKillFeed('⚠️ FOUNDRY SLAG SURGE ACTIVE!', '#f97316');
+    } else {
+      arenaEventState.type = 'overcharge_drop';
+      arenaEventState.activeTimer = 10.0;
+      if (!mp.active || mp.isHost) spawnOverchargeDrop();
+      triggerAnnouncer('⚡ WDL OVERCHARGE DROP', 'CONTEST GOLDEN SUPPLY CRATE!', '#facc15', true);
+      pushKillFeed('⚡ GOLDEN OVERCHARGE CRATE DROPPED!', '#facc15');
     }
   }
 }
@@ -1279,16 +2111,31 @@ function updateCombatSystem(dt) {
   updateProjectiles(dt);
   updateExplosions(dt);
   updateWrecks(dt);
+  updateTurretDebris(dt);
+  updateDebrisChunks(dt);
+  updateBeamTrails(dt);
+  updateCombatFlashLights(dt);
   updatePickups(dt);
   updateBarrels(dt);
   updateMines(dt);
+  updateArenaChokepoints(dt);
+  updateArenaEvents(dt);
   updateVehicleRamming();
   updateTargetLockReticle();
+  updateDirectionalThreatUI(dt);
 
   if (_damageFlashTimer > 0) {
     _damageFlashTimer = Math.max(0, _damageFlashTimer - dt);
     const dv = document.getElementById('damage-vignette');
     if (dv) dv.style.opacity = (_damageFlashTimer / 0.28).toFixed(2);
+  }
+
+  if (announcerTimer > 0) {
+    announcerTimer = Math.max(0, announcerTimer - dt);
+    if (announcerTimer <= 0) {
+      const annEl = document.getElementById('wdl-announcer');
+      if (annEl) annEl.classList.add('hidden');
+    }
   }
 
   if (matchEndDelayTimer > 0) {

@@ -354,7 +354,31 @@ class ATV {
     this.cloakTimer = 0;
     this.overdriveTimer = 0;
     this.ramCooldown = 0;
+    const clsId = (this.loadout && this.loadout.classId) || this.tankClass;
+    const isCasemate = clsId === 'rhino' || clsId === 'hovertank' || clsId === 'mototank';
+    this.turretPivot = null;
+    this.turretYaw = 0;
+    this.netTurretYaw = 0;
+    this.maxTurretYaw = isCasemate ? 0.16 : 0.42;
+    this.barrelRecoilGroup = null;
+    this.barrelRecoilOffset = 0;
+    this.exhaustTimer = 0;
+    this.hadTargetLock = false;
+    this.killStreak = 0;
+    this.boostPadCooldown = 0;
+    this.botHealingBay = null;
+    this.ownedTextures = [];
+    this.hullPaintMats = [];
+    this.exhaustTips = [];
     this.buildMesh();
+  }
+  dispose() {
+    if (this.ownedTextures) {
+      for (let i = 0; i < this.ownedTextures.length; i++) {
+        if (this.ownedTextures[i] && this.ownedTextures[i].dispose) this.ownedTextures[i].dispose();
+      }
+      this.ownedTextures.length = 0;
+    }
   }
   buildMesh() {
     this.group = new THREE.Group(); this.group.position.copy(this.pos);
@@ -380,6 +404,11 @@ class ATV {
     const chromeMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.25, metalness: 0.85 });
     const headLightMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
     this.brakeLightMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0x7f1d1d, emissiveIntensity: 0.6, roughness: 0.3 });
+    this.hullPaintMats = [bMat];
+    this.exhaustTips = [new THREE.Vector3(0.42, 0.68, -1.72)];
+    this.turretPivot = new THREE.Group();
+    this.turretPivot.name = 'TurretPivot';
+    this.chassisPivot.add(this.turretPivot);
 
     // Lower chassis & body panels
     const underFrame = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.32, 2.35), rackMat); underFrame.position.set(0, 0.56, 0); this.chassisPivot.add(underFrame);
@@ -447,7 +476,7 @@ class ATV {
       const m = new THREE.Mesh(wGeo, wMat); m.castShadow = true; p.add(m);
       const rim = new THREE.Mesh(rimGeo, chromeMat); m.add(rim);
       this.chassisPivot.add(p);
-      this.wheels.push({ pivot: p, mesh: m, isFront: wz > 0 });
+      this.wheels.push({ pivot: p, mesh: m, isFront: wz > 0, sideSign: wx >= 0 ? 1 : -1, radius: 0.52 });
     });
     const tag = createNameSprite(this.name, this.color); tag.position.set(0, 2.85, 0); this.group.add(tag);
     scene.add(this.group);
@@ -472,6 +501,7 @@ class ATV {
                 const cm = m.clone();
                 if (cm.name === 'Paint_Body' && cm.color) {
                   cm.color.copy(playerColor);
+                  this.hullPaintMats.push(cm);
                 }
                 return cm;
               });
@@ -497,15 +527,15 @@ class ATV {
               wObj.parent.add(pivot);
               pivot.add(wObj);
             }
-            newWheels.push({ pivot, mesh: wObj, isFront, radius: isFront ? 0.445 : 0.454 });
+            newWheels.push({ pivot, mesh: wObj, isFront, sideSign: wObj.name.endsWith('L') ? 1 : -1, radius: isFront ? 0.445 : 0.454 });
           }
           this.wheels = newWheels;
         }
 
-        // Hide procedural ATV chassis/wheels while keeping rider & weapon visuals independent
+        // Hide procedural ATV chassis/wheels while keeping rider, turretPivot, & weapon visuals independent
         for (let i = 0; i < procChildren.length; i++) {
           const ch = procChildren[i];
-          if (ch !== procRider && ch !== this.gunGroup && ch !== this.shieldMesh) ch.visible = false;
+          if (ch !== procRider && ch !== this.turretPivot && ch !== this.gunGroup && ch !== this.shieldMesh) ch.visible = false;
         }
         if (procRider && !this.hasGlbRider) {
           procRider.scale.setScalar(0.95);
@@ -573,17 +603,39 @@ class ATV {
       this.aiJitter = (Math.random() - 0.5) * (config.difficulty === 'easy' ? 0.52 : 0.16);
     }
 
-    // 1. Seek a Repair Wrench if HP < 45%, or grab a very close special weapon/shield crate
+    // 1. Seek Golden Overcharge Crate, Repair Wrench, Repair Pit-Stop Bay, or close weapon crate
     let targetX = 0, targetZ = 0, wantFire = false;
     let pickTarget = null, pickDist = Infinity;
+    const hpRatio = this.hp / Math.max(1, this.maxHp || MAX_HP);
     for (let i = 0; i < pickups.length; i++) {
       const pk = pickups[i];
       if (!pk.active) continue;
       const d = Math.hypot(pk.x - this.pos.x, pk.z - this.pos.z);
-      if (this.hp < 45 && pk.type === 'health' && d < 120 && d < pickDist) {
+      if (pk.type === 'overcharge' && d < 115) {
+        pickTarget = pk; pickDist = d; break;
+      } else if (hpRatio < 0.48 && pk.type === 'health' && d < 120 && d < pickDist) {
         pickTarget = pk; pickDist = d;
-      } else if (this.weaponType === 'standard' && pk.type !== 'health' && d < 42 && d < pickDist) {
+      } else if (this.weaponType === 'standard' && pk.type !== 'health' && pk.type !== 'overcharge' && d < 42 && d < pickDist) {
         pickTarget = pk; pickDist = d;
+      }
+    }
+
+    let bayTarget = null, bayDist = Infinity;
+    if (typeof repairBays !== 'undefined') {
+      if (this.botHealingBay && (this.botHealingBay.cooldown > 0 || this.botHealingBay.charge <= 5 || hpRatio >= 0.82)) {
+        this.botHealingBay = null;
+      }
+      if (this.botHealingBay) {
+        bayTarget = this.botHealingBay;
+        bayDist = Math.hypot(bayTarget.x - this.pos.x, bayTarget.z - this.pos.z);
+      } else if (hpRatio < 0.48) {
+        for (let i = 0; i < repairBays.length; i++) {
+          const bay = repairBays[i];
+          if (bay.cooldown > 0 || bay.charge <= 8) continue;
+          const d = Math.hypot(bay.x - this.pos.x, bay.z - this.pos.z);
+          if (d < 135 && d < bayDist) { bayDist = d; bayTarget = bay; }
+        }
+        if (bayTarget) this.botHealingBay = bayTarget;
       }
     }
 
@@ -596,7 +648,13 @@ class ATV {
       if (d < enemyDist) { enemyDist = d; enemy = a; }
     }
 
-    if (pickTarget && (this.hp < 45 || pickDist < 34)) {
+    let parkingBay = false;
+    if (pickTarget && pickTarget.type === 'overcharge') {
+      targetX = pickTarget.x; targetZ = pickTarget.z;
+    } else if (bayTarget && (!pickTarget || pickTarget.type !== 'health' || bayDist <= pickDist)) {
+      targetX = bayTarget.x; targetZ = bayTarget.z;
+      parkingBay = true;
+    } else if (pickTarget && (hpRatio < 0.48 || pickDist < 34)) {
       targetX = pickTarget.x; targetZ = pickTarget.z;
     } else if (enemy) {
       const lead = Math.min(0.75, enemyDist / 135) * (diff.predictSec || 0.35);
@@ -619,7 +677,7 @@ class ATV {
     // Check firing line (Inferno flamethrower engages < 38m, cannons < 122m)
     const maxFireRange = (this.loadout && this.loadout.weapon && this.loadout.weapon.ignoreFrontArmor && this.weaponType === 'standard') ? 38 : 122;
     if (enemy && enemyDist < maxFireRange && enemy.spawnShieldTimer <= 0) {
-      let aimErr = Math.atan2(enemy.pos.x - this.pos.x, enemy.pos.z - this.pos.z) - this.heading;
+      let aimErr = Math.atan2(enemy.pos.x - this.pos.x, enemy.pos.z - this.pos.z) - (this.heading + (this.turretYaw || 0));
       while (aimErr > Math.PI) aimErr -= Math.PI * 2; while (aimErr < -Math.PI) aimErr += Math.PI * 2;
       if (Math.abs(aimErr) < (diff.aimCone || 0.18)) wantFire = true;
     }
@@ -627,12 +685,14 @@ class ATV {
     const wantUtil = (this.utilityCooldown <= 0 && enemy && enemyDist < 42 && Math.random() < 0.04);
 
     let throttle = 1.0;
-    if (diff.crestBrake && this.stabilityRisk > 0.72) throttle = 0.45;
+    if (parkingBay) {
+      throttle = bayDist < 3.6 ? (Math.abs(this.speed) > 2 ? -0.4 : 0) : (bayDist < 12 ? 0.42 : 1.0);
+    } else if (diff.crestBrake && this.stabilityRisk > 0.72) throttle = 0.45;
     else if (Math.abs(ad) > 1.35) throttle = 0.55;
     return {
       throttle,
       steer: Math.max(-1, Math.min(1, ad * 2.2 * diff.turnMult)),
-      drift: Math.abs(ad) > 1.1 && this.speed > 22,
+      drift: !parkingBay && Math.abs(ad) > 1.1 && this.speed > 22,
       fire: wantFire,
       util: wantUtil
     };
@@ -641,6 +701,7 @@ class ATV {
     this.netTarget = s; this.netLastTs = performance.now();
     this.tipped = !!s.tipped; this.speed = s.speed || 0;
     this.vel.set(s.vx || 0, s.vy || 0, s.vz || 0);
+    if (typeof s.turretYaw === 'number') this.netTurretYaw = s.turretYaw;
     if (typeof s.hp === 'number') this.hp = s.hp;
     if (typeof s.lives === 'number') this.lives = s.lives;
     if (typeof s.kills === 'number') this.kills = s.kills;
@@ -682,11 +743,56 @@ class ATV {
     this.chassisPivot.rotation.z = this.visualRoll;
     this.chassisPivot.rotation.x = this.visualPitch - effBounce * 0.25;
     this.chassisPivot.position.y = (this.tipped ? 0.55 : 0) + effBounce + hoverBob;
+
+    // Independent left/right differential tread scrolling & wheel/sprocket rotation
+    const isTracked = !lo.canDrift && !lo.hover;
+    const steerDiff = (this.steerInput || 0) * (isTracked ? 9.5 : 3.0);
+    const leftSpd = this.speed - steerDiff;
+    const rightSpd = this.speed + steerDiff;
     for (let i = 0; i < this.wheels.length; i++) {
       const w = this.wheels[i];
       if (w.isFront) w.pivot.rotation.y = this.steerAngle;
-      w.mesh.rotation.x += (this.speed / (w.radius || 0.52)) * dt;
+      const wSpd = w.sideSign ? (w.sideSign > 0 ? leftSpd : rightSpd) : this.speed;
+      w.mesh.rotation.x += (wSpd / (w.radius || 0.52)) * dt;
     }
+    if (this.leftTreadTex) this.leftTreadTex.offset.y = (this.leftTreadTex.offset.y - leftSpd * dt * 0.28) % 1;
+    if (this.rightTreadTex) this.rightTreadTex.offset.y = (this.rightTreadTex.offset.y - rightSpd * dt * 0.28) % 1;
+
+    // Forward-cone target-tracking articulated turret & physical barrel recoil kickback return
+    if (this.isRemote) {
+      this.turretYaw += ((this.netTurretYaw || 0) - this.turretYaw) * Math.min(1, dt * 12);
+    } else {
+      const maxYaw = this.maxTurretYaw || 0.38;
+      let desiredYaw = -this.steerAngle * 0.12;
+      let bestDist = 130;
+      let hasLock = false;
+      for (let i = 0; i < atvs.length; i++) {
+        const foe = atvs[i];
+        if (foe === this || !foe.alive || foe.respawnTimer > 0 || foe.cloakTimer > 0) continue;
+        const dx = foe.pos.x - this.pos.x, dz = foe.pos.z - this.pos.z;
+        const hd = Math.hypot(dx, dz);
+        if (hd < 3.5 || hd > bestDist) continue;
+        let rel = Math.atan2(dx, dz) - this.heading;
+        while (rel > Math.PI) rel -= Math.PI * 2;
+        while (rel < -Math.PI) rel += Math.PI * 2;
+        if (Math.abs(rel) <= maxYaw + 0.18) {
+          bestDist = hd;
+          desiredYaw = Math.max(-maxYaw, Math.min(maxYaw, rel));
+          hasLock = true;
+        }
+      }
+      if (this.isPlayer && matchActive && hasLock && !this.hadTargetLock && typeof sound !== 'undefined' && sound.playTurretLock) {
+        sound.playTurretLock();
+      }
+      this.hadTargetLock = hasLock;
+      const slewRate = (lo.classId === 'goliath') ? 2.6 : 4.2;
+      const deltaYaw = desiredYaw - this.turretYaw;
+      const maxStep = slewRate * dt;
+      this.turretYaw += Math.max(-maxStep, Math.min(maxStep, deltaYaw));
+    }
+    if (this.turretPivot) this.turretPivot.rotation.y = this.turretYaw;
+    this.barrelRecoilOffset = Math.max(0, (this.barrelRecoilOffset || 0) - dt * 2.4);
+    if (this.barrelRecoilGroup) this.barrelRecoilGroup.position.z = -this.barrelRecoilOffset;
 
     // Muzzle flash decay & shield bubble pulse
     if (this.muzzleFlashTimer > 0) {
@@ -706,21 +812,36 @@ class ATV {
     }
     if (typeof updateHealthBarSprite === 'function') updateHealthBarSprite(this);
 
-    // Damage smoke (<50% HP) & fire sparks (<25% HP)
-    if (matchActive && this.alive && this.respawnTimer <= 0 && this.hp < 50) {
+    // Living tank battle-scorch hull darkening & damage smoke/sparks
+    const hpRatio = Math.max(0, Math.min(1, this.hp / Math.max(1, this.maxHp || MAX_HP)));
+    if (this.hullPaintMats && this.hullPaintMats.length > 0) {
+      const soot = hpRatio < 0.65 ? (0.38 + 0.62 * (hpRatio / 0.65)) : 1.0;
+      for (let i = 0; i < this.hullPaintMats.length; i++) {
+        const m = this.hullPaintMats[i];
+        if (!m || !m.color) continue;
+        if (!m.userData.baseColor) m.userData.baseColor = m.color.clone();
+        m.color.copy(m.userData.baseColor).multiplyScalar(soot);
+      }
+    }
+
+    // Damage smoke (<60% HP) & fire + electrical sparks (<30% HP)
+    if (matchActive && this.alive && this.respawnTimer <= 0 && hpRatio < 0.60) {
       this.damageSmokeTimer -= dt;
       if (this.damageSmokeTimer <= 0) {
-        this.damageSmokeTimer = this.hp < 25 ? 0.09 : 0.18;
-        const isFire = this.hp < 25 && Math.random() < 0.55;
+        this.damageSmokeTimer = hpRatio < 0.30 ? 0.08 : 0.17;
+        const isCrit = hpRatio < 0.30;
+        const roll = Math.random();
+        const isSpark = isCrit && roll < 0.32;
+        const isFire = isCrit && !isSpark && roll < 0.68;
         spawnTireParticle(
           this.pos.x + (Math.random() - 0.5) * 0.7,
           this.pos.y + 1.45 * (lo.scale || 1.0),
           this.pos.z + (Math.random() - 0.5) * 0.7,
-          (Math.random() - 0.5) * 1.8,
-          3.8 + Math.random() * 2.2,
-          (Math.random() - 0.5) * 1.8,
-          isFire ? 0xff6b00 : 0x1e293b,
-          isFire ? 0.55 : 0.82
+          (Math.random() - 0.5) * (isSpark ? 9.5 : 1.8),
+          (isSpark ? 5.2 : 3.8) + Math.random() * (isSpark ? 4.2 : 2.2),
+          (Math.random() - 0.5) * (isSpark ? 9.5 : 1.8),
+          isSpark ? 0xfef08a : (isFire ? 0xff6b00 : 0x1e293b),
+          isSpark ? 0.38 : (isFire ? 0.58 : 0.90)
         );
       }
     }
@@ -784,6 +905,7 @@ class ATV {
     if (this.cloakTimer > 0) this.cloakTimer = Math.max(0, this.cloakTimer - dt);
     if (this.overdriveTimer > 0) this.overdriveTimer = Math.max(0, this.overdriveTimer - dt);
     if (this.ramCooldown > 0) this.ramCooldown = Math.max(0, this.ramCooldown - dt);
+    if (this.boostPadCooldown > 0) this.boostPadCooldown = Math.max(0, this.boostPadCooldown - dt);
 
     if (!this.alive) {
       this.group.visible = false;
@@ -818,6 +940,7 @@ class ATV {
         this.pos.lerp(new THREE.Vector3(px, py, pz), Math.min(1, dt * 14));
         let dh = (this.netTarget.heading || 0) - this.heading;
         while (dh > Math.PI) dh -= Math.PI * 2; while (dh < -Math.PI) dh += Math.PI * 2;
+        this.steerInput = Math.max(-1, Math.min(1, dh * 4));
         this.heading += dh * Math.min(1, dt * 14);
       }
       this.updateVisuals(dt);
@@ -906,25 +1029,47 @@ class ATV {
     this.vel.x += (desiredVx - this.vel.x) * Math.min(1, grip * dt);
     this.vel.z += (desiredVz - this.vel.z) * Math.min(1, grip * dt);
 
-    // Overdrive turbo flames behind tank
-    if (this.overdriveTimer > 0 && Math.random() < 0.45) {
-      const sc = lo.scale || 1.0;
-      spawnTireParticle(this.pos.x - fx * 1.8 * sc, this.pos.y + 0.8 * sc, this.pos.z - fz * 1.8 * sc, -fx * 8, 2.5, -fz * 8, 0x38bdf8, 0.75 * sc);
-    }
-    // Dark diesel exhaust puffs from twin vertical stacks when accelerating
-    if (matchActive && isTracked && throttle > 0.2 && Math.random() < 0.24) {
-      const sc = lo.scale || 1.0;
-      const side = (Math.random() < 0.5 ? -0.55 : 0.55) * sc;
-      spawnTireParticle(
-        this.pos.x - fx * 1.45 * sc + rx * side,
-        this.pos.y + 1.95 * sc,
-        this.pos.z - fz * 1.45 * sc + rz * side,
-        -fx * 2.2 + (Math.random() - 0.5) * 1.2,
-        3.2 + Math.random() * 1.4,
-        -fz * 2.2 + (Math.random() - 0.5) * 1.2,
-        0x1e293b,
-        0.48 * sc
-      );
+    // Exact exhaust stack soot puffs (and Overdrive afterburner flames from exhaust tips!)
+    const hasOd = this.overdriveTimer > 0;
+    if (hasOd || (matchActive && !lo.hover)) {
+      this.exhaustTimer -= dt;
+      if (this.exhaustTimer <= 0) {
+        const heavyGas = Math.abs(throttle) > 0.2;
+        this.exhaustTimer = hasOd ? 0.055 : (heavyGas ? 0.11 : 0.24);
+        const sc = lo.scale || 1.0;
+        const chy = this.chassisPivot ? this.chassisPivot.position.y : 0;
+        const tips = this.exhaustTips;
+        const tipCount = (tips && tips.length) ? tips.length : 1;
+        for (let tIdx = 0; tIdx < tipCount; tIdx++) {
+          const tx = (tips && tips.length) ? tips[tIdx].x : 0;
+          const ty = (tips && tips.length) ? tips[tIdx].y : 1.35;
+          const tz = (tips && tips.length) ? tips[tIdx].z : -1.5;
+          const wx = this.pos.x + (rx * tx + fx * tz) * sc;
+          const wy = this.pos.y + chy + ty * sc;
+          const wz = this.pos.z + (rz * tx + fz * tz) * sc;
+          if (hasOd) {
+            spawnTireParticle(
+              wx, wy, wz,
+              -fx * 7.5 + (Math.random() - 0.5) * 1.6,
+              2.6 + Math.random() * 1.4,
+              -fz * 7.5 + (Math.random() - 0.5) * 1.6,
+              Math.random() < 0.65 ? 0x38bdf8 : 0xfacc15,
+              0.70 * sc
+            );
+          } else {
+            spawnTireParticle(
+              wx + (Math.random() - 0.5) * 0.12,
+              wy,
+              wz + (Math.random() - 0.5) * 0.12,
+              -fx * (heavyGas ? 2.4 : 0.8) + (Math.random() - 0.5) * 1.1,
+              (heavyGas ? 3.5 : 2.1) + Math.random() * 1.2,
+              -fz * (heavyGas ? 2.4 : 0.8) + (Math.random() - 0.5) * 1.1,
+              heavyGas ? 0x1e293b : 0x475569,
+              (heavyGas ? 0.48 : 0.30) * sc
+            );
+          }
+        }
+      }
     }
 
     const prevGY = getTerrainHeight(this.pos.x, this.pos.z);
@@ -1032,13 +1177,19 @@ class ATV {
         this.speed *= 0.72;
       }
     }
-    // Intact destructible walls block movement until blasted open!
+    // Intact destructible walls block movement until blasted open (tactical cover props shatter under heavy/fast tanks!)
     for (let i = 0; i < destructibles.length; i++) {
       const w = destructibles[i];
       if (!w.intact) continue;
       const dx = this.pos.x - w.x, dz = this.pos.z - w.z;
       const ox = w.hw + colPad - Math.abs(dx), oz = w.hd + colPad - Math.abs(dz);
       if (ox > 0 && oz > 0) {
+        if (w.smashableByTank && (this.overdriveTimer > 0 || ((lo.mass || 1.0) >= 1.45 && Math.abs(this.speed) > 10) || Math.abs(this.speed) > 22)) {
+          if (typeof damageDestructible === 'function') damageDestructible(w, 999, this);
+          this.speed *= 0.88;
+          if (this.isPlayer && typeof addCameraShake === 'function') addCameraShake(0.26);
+          continue;
+        }
         if (ox < oz) { this.pos.x += (dx >= 0 ? ox : -ox); this.vel.x *= -0.2; }
         else { this.pos.z += (dz >= 0 ? oz : -oz); this.vel.z *= -0.2; }
         this.speed *= 0.72;
@@ -1294,18 +1445,46 @@ function renderMinimap() {
     ctx.fillStyle = 'rgba(239,68,68,0.75)';
     ctx.fillRect(toX(b.x) - 1.2, toY(b.z) - 1.2, 2.4, 2.4);
   }
+  // Contested WDL Repair Pit-Stop Bays
+  for (let i = 0; i < repairBays.length; i++) {
+    const bay = repairBays[i];
+    const bx = toX(bay.x), by = toY(bay.z);
+    const ready = bay.cooldown <= 0 && bay.charge > 0;
+    ctx.fillStyle = ready ? 'rgba(34, 197, 94, 0.28)' : 'rgba(100, 116, 139, 0.25)';
+    ctx.beginPath(); ctx.arc(bx, by, 5.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = ready ? '#22c55e' : '#64748b';
+    ctx.fillRect(bx - 3.5, by - 1.2, 7, 2.4);
+    ctx.fillRect(bx - 1.2, by - 3.5, 2.4, 7);
+  }
+  // Nitro Overcharge Boost Strips
+  for (let i = 0; i < boostPads.length; i++) {
+    const bp = boostPads[i];
+    ctx.fillStyle = '#22d3ee';
+    ctx.beginPath(); ctx.arc(toX(bp.x), toY(bp.z), 3.0, 0, Math.PI * 2); ctx.fill();
+  }
   // Active arena pickups
   for (let i = 0; i < pickups.length; i++) {
     const pk = pickups[i];
     if (!pk.active) continue;
     const px = toX(pk.x), py = toY(pk.z);
-    ctx.fillStyle = pk.hex || '#22c55e';
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(px, py, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    if (pk.type === 'overcharge') {
+      const pulseR = 4.6 + 1.2 * Math.sin((gfxElapsedTime || 0) * 6);
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(px, py, pulseR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = pk.hex || '#22c55e';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
   }
   // Alive uncloaked vehicles
   for (let i = 0; i < atvs.length; i++) {

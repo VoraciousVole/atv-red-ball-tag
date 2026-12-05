@@ -250,3 +250,30 @@ body.is-touch #minimap-container { bottom: 9.25rem; }
   #hud-speed-card { bottom: 9.25rem; }
   #minimap-container { bottom: 9.25rem; }
 }
+
+.wdl-crt-overlay {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.11) 0px,
+      rgba(0, 0, 0, 0.11) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(circle at 50% 50%, transparent 64%, rgba(2, 6, 23, 0.42) 100%);
+}
+.wdl-crt-overlay.crt-off {
+  display: none;
+}
+
+@keyframes wdlAnnouncePop {
+  0% { transform: scale(0.84) translateY(-6px); opacity: 0; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+.wdl-announcer-card {
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94) 0%, rgba(127, 29, 29, 0.90) 100%);
+  border: 2px solid #facc15;
+  box-shadow: 0 0 22px rgba(245, 158, 11, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  animation: wdlAnnouncePop 0.18s ease-out;
+}
+
