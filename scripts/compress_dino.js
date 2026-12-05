@@ -66,6 +66,80 @@ function parseGlbJson(buffer) {
   return JSON.parse(jsonText);
 }
 
+const CHUNK_BIN = 0x004e4942; // 'BIN\0'
+
+function extractGlbTargetNames(buffer) {
+  const gltf = parseGlbJson(buffer);
+  const mesh0 = Array.isArray(gltf.meshes) && gltf.meshes[0];
+  if (mesh0 && mesh0.extras && Array.isArray(mesh0.extras.targetNames)) {
+    return mesh0.extras.targetNames.map((n) => String(n));
+  }
+  return [];
+}
+
+function patchGlbTargetNames(buffer, targetNames) {
+  if (!Array.isArray(targetNames) || targetNames.length === 0) {
+    return buffer;
+  }
+  if (!Buffer.isBuffer(buffer) || buffer.length < 20) {
+    throw new Error('Invalid GLB: buffer smaller than 20 bytes.');
+  }
+  const magic = buffer.readUInt32LE(0);
+  const version = buffer.readUInt32LE(4);
+  const totalLen = buffer.readUInt32LE(8);
+  if (magic !== GLB_MAGIC || version !== 2 || totalLen > buffer.length) {
+    throw new Error('Invalid GLB v2 header.');
+  }
+  const jsonChunkLen = buffer.readUInt32LE(12);
+  const jsonChunkType = buffer.readUInt32LE(16);
+  if (jsonChunkType !== CHUNK_JSON || 20 + jsonChunkLen > totalLen) {
+    throw new Error('Invalid GLB: missing JSON chunk.');
+  }
+
+  const gltf = JSON.parse(
+    buffer.subarray(20, 20 + jsonChunkLen).toString('utf8').replace(/\0+$/g, '').trim()
+  );
+  if (Array.isArray(gltf.meshes) && gltf.meshes.length > 0) {
+    gltf.meshes[0].extras = {
+      ...(gltf.meshes[0].extras || {}),
+      targetNames: [...targetNames]
+    };
+  }
+
+  const rawJson = Buffer.from(JSON.stringify(gltf), 'utf8');
+  const jsonPad = (4 - (rawJson.length % 4)) % 4;
+  const newJsonChunk = Buffer.concat([rawJson, Buffer.alloc(jsonPad, 0x20)]);
+
+  let binChunk = null;
+  const secondOffset = 20 + jsonChunkLen;
+  if (secondOffset + 8 <= totalLen) {
+    const binLen = buffer.readUInt32LE(secondOffset);
+    const binType = buffer.readUInt32LE(secondOffset + 4);
+    if (binType === CHUNK_BIN && secondOffset + 8 + binLen <= totalLen) {
+      const rawBin = buffer.subarray(secondOffset + 8, secondOffset + 8 + binLen);
+      const binPad = (4 - (rawBin.length % 4)) % 4;
+      binChunk = binPad > 0 ? Buffer.concat([rawBin, Buffer.alloc(binPad, 0x00)]) : rawBin;
+    }
+  }
+
+  const newTotalLen = 12 + 8 + newJsonChunk.length + (binChunk ? 8 + binChunk.length : 0);
+  const out = Buffer.alloc(newTotalLen);
+  out.writeUInt32LE(GLB_MAGIC, 0);
+  out.writeUInt32LE(2, 4);
+  out.writeUInt32LE(newTotalLen, 8);
+  out.writeUInt32LE(newJsonChunk.length, 12);
+  out.writeUInt32LE(CHUNK_JSON, 16);
+  newJsonChunk.copy(out, 20);
+
+  if (binChunk) {
+    const binHeaderOff = 20 + newJsonChunk.length;
+    out.writeUInt32LE(binChunk.length, binHeaderOff);
+    out.writeUInt32LE(CHUNK_BIN, binHeaderOff + 4);
+    binChunk.copy(out, binHeaderOff + 8);
+  }
+  return out;
+}
+
 function inspectGlbBuffer(buffer, options = {}) {
   const tier = options.tier && TIER_LIMITS[options.tier] ? options.tier : 'adult';
   const limits = { ...TIER_LIMITS[tier], ...(options.limits || {}) };
@@ -132,6 +206,10 @@ function inspectGlbBuffer(buffer, options = {}) {
     warnings.push(`Non-canonical animation clips present: ${nonCanonical.join(', ')}`);
   }
 
+  const morphTargets = (meshes[0] && meshes[0].extras && Array.isArray(meshes[0].extras.targetNames))
+    ? meshes[0].extras.targetNames
+    : [];
+
   return {
     ok: errors.length === 0,
     tier,
@@ -141,6 +219,7 @@ function inspectGlbBuffer(buffer, options = {}) {
     materials: materials.length,
     bones: maxJoints,
     hasMeshopt,
+    morphTargets,
     clips: clipNames,
     errors,
     warnings
@@ -152,7 +231,7 @@ function runCommand(cmd, args) {
 }
 
 function runGltfTransform(binCmd, baseArgs, inputPath, outputPath, tierCfg, texFormat) {
-  const workDir = path.dirname(path.abspath ? path.abspath(outputPath) : path.resolve(outputPath));
+  const workDir = path.dirname(path.resolve(outputPath));
   fs.mkdirSync(workDir, { recursive: true });
   const stageA = `${outputPath}.stage_prune.glb`;
   const stageB = `${outputPath}.stage_tex.glb`;
@@ -182,9 +261,36 @@ function runGltfTransform(binCmd, baseArgs, inputPath, outputPath, tierCfg, texF
   }
 }
 
+function resolveGltfpackCommand() {
+  const localBin = path.join(__dirname, '..', 'node_modules', '.bin', 'gltfpack');
+  if (fs.existsSync(localBin)) {
+    return { cmd: localBin, baseArgs: [] };
+  }
+  try {
+    execFileSync('which', ['gltfpack'], { stdio: 'ignore' });
+    return { cmd: 'gltfpack', baseArgs: [] };
+  } catch {
+    return { cmd: 'npx', baseArgs: ['--yes', 'gltfpack'] };
+  }
+}
+
 function runGltfpack(inputPath, outputPath) {
-  // -cc compresses with Meshopt, -tc converts textures to KTX2, -kn -km preserves named bones and material atlas
-  runCommand('gltfpack', ['-i', inputPath, '-o', outputPath, '-cc', '-tc', '-kn', '-km']);
+  fs.mkdirSync(path.dirname(path.resolve(outputPath)), { recursive: true });
+  const inputTargetNames = extractGlbTargetNames(fs.readFileSync(inputPath));
+  const { cmd, baseArgs } = resolveGltfpackCommand();
+  // -cc compresses with EXT_meshopt_compression, -kn -km preserves named bones and material atlas,
+  // -noq avoids KHR_mesh_quantization for Three.js r128 compatibility
+  runCommand(cmd, [...baseArgs, '-i', inputPath, '-o', outputPath, '-cc', '-kn', '-km', '-noq']);
+
+  if (inputTargetNames.length > 0) {
+    const outBuf = fs.readFileSync(outputPath);
+    const outTargetNames = extractGlbTargetNames(outBuf);
+    const mismatch = outTargetNames.length !== inputTargetNames.length ||
+      inputTargetNames.some((name, idx) => outTargetNames[idx] !== name);
+    if (mismatch) {
+      fs.writeFileSync(outputPath, patchGlbTargetNames(outBuf, inputTargetNames));
+    }
+  }
 }
 
 function parseCliArgs(argv) {
@@ -255,5 +361,8 @@ module.exports = {
   CANONICAL_CLIPS,
   TIER_LIMITS,
   parseGlbJson,
-  inspectGlbBuffer
+  extractGlbTargetNames,
+  patchGlbTargetNames,
+  inspectGlbBuffer,
+  runGltfpack
 };

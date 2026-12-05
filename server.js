@@ -5,18 +5,18 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '2.1.0';
+const VERSION = '3.0.0';
 const GAME_TITLE = 'Thy Kingdom Come';
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PLAYER_COLORS = [
-  '#38bdf8',
-  '#f97316',
-  '#22c55e',
-  '#a855f7',
-  '#eab308',
-  '#ec4899',
-  '#06b6d4',
-  '#f43f5e'
+  '#5D745B',
+  '#C87D28',
+  '#9E2A2B',
+  '#466366',
+  '#8C6D32',
+  '#876742',
+  '#6B3D27',
+  '#9A958B'
 ];
 
 const VALID_SPECIES = new Set(['trex', 'dakotaraptor', 'triceratops']);

@@ -1,6 +1,6 @@
 # 3D Dinosaur Model Attribution & Licensing Registry
 
-Every 3D model placed inside `assets/models/` for **Thy Kingdom Come** must be **CC0 1.0 Public Domain** or **CC-BY 4.0 Commercial Attribution** (no `NC`, `ND`, editorial-only, or unverified ripped commercial game assets). Raw downloads live in gitignored `assets/raw/` before running `scripts/optimize_dino.py` and `scripts/compress_dino.js`.
+Every 3D model placed inside `assets/models/` for **Thy Kingdom Come** must be **first-party MIT/project-owned** (`scripts/generate_paleo_glbs.js`), **CC0 1.0 Public Domain**, or **CC-BY 4.0 Commercial Attribution** (no `NC`, `ND`, editorial-only, or unverified ripped commercial game assets). Third-party raw downloads live in gitignored `assets/raw/` before running `scripts/optimize_dino.py` and `scripts/compress_dino.js`; first-party production rigs are generated deterministically via `scripts/generate_paleo_glbs.js` and compressed with WASM `gltfpack -cc -kn -km -noq`.
 
 ---
 
@@ -19,9 +19,11 @@ Every 3D model placed inside `assets/models/` for **Thy Kingdom Come** must be *
 
 ## Mandatory Attribution Checklist Before Promoting Any `.glb` to Production
 
-1. **Confirm License String on Download Day:** Open the source page, confirm the active license badge reads `CC0` or `CC Attribution (CC-BY 4.0)` (no `-NC` / `-ND`), and record the download date + SHA-256 hash below once staged in `assets/models/`.
-2. **Surface Credit in Game & Field Guide:** For every `CC-BY 4.0` model loaded in `assets/models/*.glb`, display its credit line inside the **Credits / Attribution** footer of the Paleo Field Guide (`#guide-modal`) and keep this file synced.
-3. **Budget Gate:** Never commit a `.glb` to `assets/models/` without running:
+1. **Confirm Provenance & License on Staging Day:**
+   - For **first-party procedural builds** emitted by `scripts/generate_paleo_glbs.js`, confirm clean generation from in-repo code (MIT / project-owned, zero third-party attribution debt).
+   - For **third-party models** processed via `scripts/optimize_dino.py`, open the source page, confirm the active license badge reads `CC0 1.0` or `CC-BY 4.0` (no `-NC` / `-ND`), and record the download date + source URL below once staged in `assets/models/`.
+2. **Surface Credit in Game & Field Guide:** For every third-party `CC-BY 4.0` model promoted into `assets/models/*.glb`, display its credit line inside the **Credits / Attribution** footer of the Paleo Field Guide (`#guide-modal`) and keep this file synced. First-party procedural `.glb` rigs require no external credit string.
+3. **Budget & Meshopt Gate:** Never commit a `.glb` to `assets/models/` without confirming `EXT_meshopt_compression` (`gltfpack -cc -kn -km -noq`), preserved `extras.targetNames`, 1 unified `SkinnedMesh` / 1 material atlas, 16 canonical `24 fps` clips, and passing:
    ```bash
    npm run assets:inspect -- --input assets/models/<species>.glb --tier <adult|juvenile|lod1>
    ```
@@ -30,10 +32,13 @@ Every 3D model placed inside `assets/models/` for **Thy Kingdom Come** must be *
 
 ## Staged Production Asset Log
 
-*(Update this table as `.glb` files are baked, compressed, and committed into `assets/models/`.)*
+Staged production assets in `assets/models/` are generated deterministically by `scripts/generate_paleo_glbs.js` as continuous welded-mesh, 1-draw-call skinned `.glb` rigs with embedded PNG/WebP atlases, `extras.targetNames` morph targets, 16 canonical `24 fps` clips, and `EXT_meshopt_compression` (`gltfpack -cc -kn -km -noq`, `< 5 ms` decode via `~20 KB` `meshopt_decoder.js`), with `createDinoRig()` active as an instant zero-network fallback during async load.
 
-| Production `.glb` | Species ID | Tier | Triangles | Deform Bones | Texture Format & Res | Compressed Size | Upstream Credit & License |
+| Production `.glb` | Species ID | Tier | Mesh & Rig Spec (1 Draw Call) | Morphs & Clips | Texture Atlas & Compression | Size Budget | Provenance, Pipeline & License |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| *Pending Blender bake* | `trex` | `adult` | Target `≤ 6,500` | Target `≤ 45` | WebP `≤ 1024` | Target `≤ 1.8 MB` | Procedural fallback active until staged |
-| *Pending Blender bake* | `dakotaraptor` | `juvenile` | Target `≤ 3,500` | Target `≤ 35` | WebP `≤ 512` | Target `≤ 950 KB` | Procedural fallback active until staged |
-| *Pending Blender bake* | `triceratops` | `adult` | Target `≤ 6,500` | Target `≤ 45` | WebP `≤ 1024` | Target `≤ 1.8 MB` | Procedural fallback active until staged |
+| [`assets/models/trex.glb`](trex.glb) | `trex` | `adult` | Continuous welded `SkinnedMesh` (`≤ 6,500` tris), `≤ 45` deform bones, `1` material | `extras.targetNames` (`Morph_MuscleBulk`, `Morph_SnoutDeep`, `Morph_Osteoderms`, `Morph_PrimeScars`) · `16` canonical `24 fps` clips | Embedded PNG/WebP atlas (`≤ 1024×1024`) · `EXT_meshopt_compression` (`gltfpack -cc -kn -km -noq`) | `≤ 1.8 MB` (inspect-verified) | **First-Party Procedural Sculpt & Rig** (`scripts/generate_paleo_glbs.js`) — Project-owned / MIT (no third-party attribution required) |
+| [`assets/models/trex_lod1.glb`](trex_lod1.glb) | `trex` | `lod1` | Welded fog-silhouette `SkinnedMesh` (`< 1,500` tris), shared `≤ 45` deform bones, `1` material (`>= 85m` switch) | Morph targets preserved · `16` canonical `24 fps` clips | Embedded PNG/WebP atlas (`≤ 256×256`) · `EXT_meshopt_compression` (`gltfpack -cc -kn -km -noq`) | `≤ 300 KB` (inspect-verified) | **First-Party Procedural LOD1 Rig** (`scripts/generate_paleo_glbs.js`) — Project-owned / MIT (no third-party attribution required) |
+| [`assets/models/dakotaraptor.glb`](dakotaraptor.glb) | `dakotaraptor` | `juvenile` | Continuous welded `SkinnedMesh` (`≤ 3,500` tris), `≤ 35` deform bones, `1` material | `extras.targetNames` (`Morph_MuscleBulk`, `Morph_CrestHorns`, `Morph_PrimeScars`) · `16` canonical `24 fps` clips | Embedded PNG/WebP atlas (`≤ 512×512`) · `EXT_meshopt_compression` (`gltfpack -cc -kn -km -noq`) | `≤ 950 KB` (inspect-verified) | **First-Party Procedural Sculpt & Rig** (`scripts/generate_paleo_glbs.js`) — Project-owned / MIT (no third-party attribution required) |
+| [`assets/models/dakotaraptor_lod1.glb`](dakotaraptor_lod1.glb) | `dakotaraptor` | `lod1` | Welded fog-silhouette `SkinnedMesh` (`< 1,500` tris), shared `≤ 35` deform bones, `1` material (`>= 85m` switch) | Morph targets preserved · `16` canonical `24 fps` clips | Embedded PNG/WebP atlas (`≤ 256×256`) · `EXT_meshopt_compression` (`gltfpack -cc -kn -km -noq`) | `≤ 300 KB` (inspect-verified) | **First-Party Procedural LOD1 Rig** (`scripts/generate_paleo_glbs.js`) — Project-owned / MIT (no third-party attribution required) |
+| [`assets/models/triceratops.glb`](triceratops.glb) | `triceratops` | `adult` | Continuous welded `SkinnedMesh` (`≤ 6,500` tris), `≤ 45` deform bones, `1` material | `extras.targetNames` (`Morph_MuscleBulk`, `Morph_CrestHorns`, `Morph_Osteoderms`, `Morph_PrimeScars`) · `16` canonical `24 fps` clips | Embedded PNG/WebP atlas (`≤ 1024×1024`) · `EXT_meshopt_compression` (`gltfpack -cc -kn -km -noq`) | `≤ 1.8 MB` (inspect-verified) | **First-Party Procedural Sculpt & Rig** (`scripts/generate_paleo_glbs.js`) — Project-owned / MIT (no third-party attribution required) |
+| [`assets/models/triceratops_lod1.glb`](triceratops_lod1.glb) | `triceratops` | `lod1` | Welded fog-silhouette `SkinnedMesh` (`< 1,500` tris), shared `≤ 45` deform bones, `1` material (`>= 85m` switch) | Morph targets preserved · `16` canonical `24 fps` clips | Embedded PNG/WebP atlas (`≤ 256×256`) · `EXT_meshopt_compression` (`gltfpack -cc -kn -km -noq`) | `≤ 300 KB` (inspect-verified) | **First-Party Procedural LOD1 Rig** (`scripts/generate_paleo_glbs.js`) — Project-owned / MIT (no third-party attribution required) |

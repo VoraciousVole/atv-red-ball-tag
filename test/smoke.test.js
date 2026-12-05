@@ -93,7 +93,7 @@ describe('Thy Kingdom Come smoke tests', () => {
     assert.equal(data.ok, true);
     assert.equal(data.status, 'ok');
     assert.equal(data.game, 'Thy Kingdom Come');
-    assert.equal(data.version, '2.1.0');
+    assert.equal(data.version, '3.0.0');
     assert.equal(typeof data.rooms, 'number');
   });
 
@@ -684,5 +684,69 @@ describe('Thy Kingdom Come smoke tests', () => {
 
     const resTraversal = await fetch(`${baseUrl}/assets/models/..%2Fserver.js`);
     assert.equal(resTraversal.status, 404);
+  });
+
+  it('enforces v3.0.0 Evrima STYLE_GUIDE rules and ships valid Meshopt-compressed .glb rigs', async () => {
+    const rootDir = path.join(__dirname, '..');
+    const html = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
+
+    for (const bannedPattern of [
+      /cdn\.tailwindcss\.com/,
+      /Chakra Petch/,
+      /\brounded-(md|lg|xl|2xl|3xl|full)\b/,
+      /\bbg-stone-/,
+      /\.gold-btn\b/,
+      /\.amber-glow\b/,
+      /#night-vignette\s*\{[^}]*backdrop-filter/,
+      /#mp-hud-roster\s*\{[^}]*backdrop-filter/
+    ]) {
+      assert.doesNotMatch(html, bannedPattern, `STYLE_GUIDE anti-pattern found: ${bannedPattern}`);
+    }
+
+    for (const requiredToken of [
+      '#0B0E0C',
+      '#1A1815',
+      '#E2DDD2',
+      '#9E2A2B',
+      '#C87D28',
+      '#3B4D3B',
+      'applyEvrimaWorldShader',
+      'applyWaterShader',
+      'getGlbAtlasTexture'
+    ]) {
+      assert.ok(html.includes(requiredToken), `Missing Evrima v3.0.0 token/hook: ${requiredToken}`);
+    }
+
+    const expectedModels = [
+      { file: 'trex.glb', tier: 'adult' },
+      { file: 'trex_lod1.glb', tier: 'lod1' },
+      { file: 'dakotaraptor.glb', tier: 'juvenile' },
+      { file: 'dakotaraptor_lod1.glb', tier: 'lod1' },
+      { file: 'triceratops.glb', tier: 'adult' },
+      { file: 'triceratops_lod1.glb', tier: 'lod1' }
+    ];
+
+    const resAssets = await fetch(`${baseUrl}/api/tkc/v1/assets`);
+    assert.equal(resAssets.status, 200);
+    const assetsData = await resAssets.json();
+
+    for (const { file, tier } of expectedModels) {
+      const modelPath = path.join(rootDir, 'assets', 'models', file);
+      assert.ok(fs.existsSync(modelPath), `Missing compiled model ${file}`);
+      const report = inspectGlbBuffer(fs.readFileSync(modelPath), { tier });
+      assert.equal(report.ok, true, `${file} failed GLB budget validation: ${report.errors.join('; ')}`);
+      assert.equal(report.hasMeshopt, true, `${file} missing EXT_meshopt_compression`);
+      assert.equal(report.meshes, 1, `${file} must have 1 unified mesh`);
+      assert.equal(report.materials, 1, `${file} must have 1 unified material`);
+      assert.equal(report.morphTargets.length, 5, `${file} must retain 5 morph targets`);
+      for (const clipName of CANONICAL_CLIPS) {
+        assert.ok(report.clips.includes(clipName), `${file} missing clip ${clipName}`);
+      }
+      assert.ok(assetsData.models.includes(file), `/api/tkc/v1/assets did not list ${file}`);
+    }
+
+    const resGlb = await fetch(`${baseUrl}/assets/models/trex.glb`);
+    assert.equal(resGlb.status, 200);
+    assert.match(resGlb.headers.get('content-type') || '', /model\/gltf-binary/);
   });
 });

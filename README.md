@@ -1,10 +1,16 @@
-# Thy Kingdom Come (v2.1.0)
+# Thy Kingdom Come (v3.0.0 — Evrima Edition)
 
 Standalone 3D Hell Creek Dinosaur Survival multiplayer web game powered by Three.js and a zero-dependency Node.js room & WebRTC signaling server, with a Render Blueprint (`render.yaml`) and automated smoke tests.
 
 > **Branch Note:** The `main` branch hosts **Thy Kingdom Come** (live at **https://atv-red-ball-tag.onrender.com**). The `graphics-lab` branch preserves the tank game and must remain untouched.
 
-## What's New in v2.1.0
+## What's New in v3.0.0 (*Evrima* Edition)
+
+- **Zero-Runtime-CSS *Evrima* Design System (`STYLE_GUIDE.md`)**: Retired Tailwind Play CDN (`~350 KB` JIT) in favor of pure `:root` CSS tokens (`#0B0E0C`, `#1A1815`, `#E2DDD2`, `#9E2A2B`, `#C87D28`, `#3B4D3B`), sharp `0px–2px` chamfered corners, a left-aligned `440px` lobby rail over the foggy 3D Hell Creek diorama, diegetic diamond/blade SVG vitals, and `>=48px` `0.45`-opacity bone line-art mobile thumb controls.
+- **Meshopt-Compressed Single-Draw-Call Rigged `.glb` Dinosaurs**: Shipped `trex.glb`, `dakotaraptor.glb`, and `triceratops.glb` (plus `*_lod1.glb`) via WASM `gltfpack -cc -kn -km -noq` and `src/config/speciesConfig.js`, featuring 26 deform bones, 5 ontogenetic morph targets (`Morph_MuscleBulk`, `Morph_SnoutDeep`, `Morph_CrestHorns`, `Morph_Osteoderms`, `Morph_PrimeScars`), all 16 canonical `24 fps` clips, and seamless live GLB hot-swap on spawn.
+- **Custom `onBeforeCompile` GLSL World, Water & Tapetum Shaders**: Added `WATER_Y` shoreline riverbank mud wetness (`0.92 -> 0.24` roughness + darkened damp silt), GPU vertex wind sway on instanced redwoods and ferns, dual-wave perturbed tannin river normals, drifting low-lying swamp mist planes, `ACESFilmicToneMapping` (`0.92`), and zero-pass Tapetum + Fresnel Rim-Contour Night Vision (`[N]`) that keeps Sniff (`[Q]`) scent highlights vivid.
+
+## Highlights from v2.1.0
 
 - **Sculpted Organic Dinosaur Anatomy & 256×256 Procedural Paleo Skins**: Rebuilt 3D dinosaur bodies with sculpted organic torsos, necks, tails, and skulls (`createSculptedTorsoGeo` / `mergeNonIndexedGeos`) wrapped in crisp **256×256 procedural paleo skin textures**.
 - **Multi-Tiered Dawn Redwood & Bald Cypress Forest**: Explore towering multi-tiered **Dawn Redwood** and **Bald Cypress** canopies, **7-frond ferns** for ambush and foraging cover, and **flapping sky pterosaurs** circling overhead.
@@ -79,7 +85,7 @@ npm test
 The smoke suite (`test/smoke.test.js`) starts the server on an ephemeral port and verifies:
 - Valid JavaScript syntax in `server.js` and every inline `<script>` block in `public/index.html`
 - Valid static DOM element IDs referenced in `public/index.html`
-- `GET /healthz` health check response (`game: "Thy Kingdom Come"`, `version: "2.1.0"`)
+- `GET /healthz` health check response (`game: "Thy Kingdom Come"`, `version: "3.0.0"`)
 - `GET /` serves the **Thy Kingdom Come** client configured for `/api/tkc/v1` with the Hell Creek roster, sculpted anatomy builders, Pack/Herd Aura HUD, Field Guide modal, AI/trait-sync helpers, Dev Mode, and Solo saves
 - Full multiplayer lifecycle (`create`, `join`, WebRTC `rtcOut`/`rtcIn` signaling, `start`, **Late-Join** into an active room, `sync` state & `eventsOut`/`claimsIn` combat/call relay, and **host migration** on `leave`)
 
