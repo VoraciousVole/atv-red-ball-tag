@@ -1227,6 +1227,8 @@ function applyVehicleDamage(target, amount, attacker, knockX, knockZ, knockForce
         triggerAnnouncer('HEAVY METAL CRUSH!', `${attacker.name.toUpperCase()} RAMMED ${target.name.toUpperCase()}!`, '#38bdf8', false, 'heavy_crush');
       } else if (hitZone === 'rear') {
         triggerAnnouncer('REAR ARMOR SHREDDED!', `${attacker.name.toUpperCase()} CRIT ${target.name.toUpperCase()}!`, '#facc15', false, 'rear_shred');
+      } else if (announcerPack === 'willie' && Math.random() < 0.35) {
+        triggerAnnouncer('PUBLIC DOMAIN!', `${target.name.toUpperCase()} IS FREE TO USE!`, '#facc15', false, 'crater');
       }
     } else {
       pushKillFeed(`${target.name} WAS DESTROYED!`, target.color);

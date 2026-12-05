@@ -214,6 +214,13 @@ let announcerTimer = 0;
 const threatArcTimers = { front: 0, right: 0, rear: 0, left: 0 };
 let crtFilterEnabled = true;
 try { crtFilterEnabled = localStorage.getItem('wdl_crt_filter') !== '0'; } catch (e) {}
+let announcerPack = 'wdl';
+let secretMenuUnlocked = false;
+try {
+  const savedPack = localStorage.getItem('wdl_announcer_pack');
+  if (savedPack === 'willie' || savedPack === 'wdl') announcerPack = savedPack;
+  secretMenuUnlocked = localStorage.getItem('wdl_secret_booth') === '1' || announcerPack === 'willie';
+} catch (e) {}
 function triggerHitStop(dur) {
   if (hitStopCooldown > 0) return;
   hitStopTimer = Math.max(hitStopTimer, dur || 0.032);
@@ -979,35 +986,64 @@ class SoundEngine {
     this._noiseBurst(now, 0.18, 'bandpass', 1150 * jit, 240, 1.1, 0.20, att, true);
   }
 
-  preloadVoiceLines(ids) {
+  preloadVoiceLines(ids, packOverride) {
     if (!this.ctx || !Array.isArray(ids)) return;
+    const pack = packOverride || announcerPack || 'wdl';
     for (let i = 0; i < ids.length; i++) {
-      this._loadVoiceBuffer(ids[i]);
+      this._loadVoiceBuffer(ids[i], pack);
     }
   }
 
-  _loadVoiceBuffer(id) {
+  _resolveVoiceUrl(id, pack) {
+    if (pack === 'willie') {
+      const willieIds = {
+        match_start: 'match_start',
+        knockout: 'knockout',
+        times_up: 'times_up',
+        first_blood: 'first_blood',
+        double_wreck: 'double_wreck',
+        rampage: 'rampage',
+        heavy_crush: 'heavy_crush',
+        rear_shred: 'rear_shred',
+        slag_surge: 'slag_surge',
+        overcharge_drop: 'overcharge_drop',
+        overcharge_claimed: 'train_watch',
+        thirty_seconds: 'thirty_seconds',
+        crater: 'crater',
+        train_watch: 'train_watch'
+      };
+      if (willieIds[id]) return `/audio/announcer_willie/${willieIds[id]}.mp3`;
+    }
+    return `/audio/announcer/${id}.mp3`;
+  }
+
+  _loadVoiceBuffer(id, packOverride) {
     if (!this.ctx || !id) return Promise.resolve(null);
-    if (this.voiceBuffers[id]) return Promise.resolve(this.voiceBuffers[id]);
-    if (this.voiceLoading[id]) return this.voiceLoading[id];
-    const p = fetch(`/audio/announcer/${id}.mp3`)
+    const pack = packOverride || announcerPack || 'wdl';
+    const key = `${pack}:${id}`;
+    if (this.voiceBuffers[key]) return Promise.resolve(this.voiceBuffers[key]);
+    if (this.voiceLoading[key]) return this.voiceLoading[key];
+    const url = this._resolveVoiceUrl(id, pack);
+    const p = fetch(url)
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then((buf) => (buf && this.ctx ? this.ctx.decodeAudioData(buf) : null))
       .then((decoded) => {
-        if (decoded) this.voiceBuffers[id] = decoded;
+        if (decoded) this.voiceBuffers[key] = decoded;
         return decoded;
       })
       .catch(() => null);
-    this.voiceLoading[id] = p;
+    this.voiceLoading[key] = p;
     return p;
   }
 
-  playVoiceLine(id, interrupt) {
+  playVoiceLine(id, interrupt, packOverride) {
     if (!this.ctx || this.muted || !id) return;
+    const pack = packOverride || announcerPack || 'wdl';
+    const key = `${pack}:${id}`;
     const nowMs = performance.now();
     // Avoid overlapping lines unless a major broadcast callout interrupts a minor one
     if (!interrupt && nowMs < this.voiceBusyUntil) return;
-    if (!this._canPlay('vo_' + id, interrupt ? 900 : 3500)) return;
+    if (!this._canPlay('vo_' + id, interrupt ? 700 : 3500)) return;
 
     const startBuf = (buf) => {
       if (!buf || !this.ctx || this.muted) return;
@@ -1020,7 +1056,7 @@ class SoundEngine {
       const src = this.ctx.createBufferSource();
       src.buffer = buf;
       const g = this.ctx.createGain();
-      g.gain.value = 0.92;
+      g.gain.value = 0.94;
       src.connect(g);
       g.connect(this.masterGain || this.ctx.destination);
       src.onended = () => {
@@ -1031,11 +1067,11 @@ class SoundEngine {
       src.start();
     };
 
-    if (this.voiceBuffers[id]) {
-      startBuf(this.voiceBuffers[id]);
+    if (this.voiceBuffers[key]) {
+      startBuf(this.voiceBuffers[key]);
     } else {
-      this._loadVoiceBuffer(id).then((buf) => {
-        if (buf && (performance.now() - nowMs) < 1200) startBuf(buf);
+      this._loadVoiceBuffer(id, pack).then((buf) => {
+        if (buf && (performance.now() - nowMs) < 1500) startBuf(buf);
       });
     }
   }

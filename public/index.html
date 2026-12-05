@@ -206,7 +206,7 @@
           <div class="mt-1 font-arcade text-[10px] sm:text-xs uppercase tracking-[0.2em] text-sky-300/80">World Destruction League • Arena Ops</div>
         </div>
         <div class="flex flex-col items-end">
-          <div class="text-right select-none leading-none">
+          <div id="wdl-logo-secret-trigger" class="text-right select-none leading-none cursor-pointer" title="WDL Thunder Tanks">
             <div class="font-logo italic wdl-logo-wdl text-3xl sm:text-5xl leading-none -mb-1">WDL</div>
             <div class="bg-slate-950/90 border border-slate-500/70 px-2 py-0.5 font-arcade text-[8px] sm:text-[9px] tracking-[0.22em] text-slate-200 uppercase">WORLD DESTRUCTION LEAGUE</div>
             <div class="font-logo italic wdl-logo-sub text-sm sm:text-xl tracking-wide mt-0.5">THUNDER TANKS</div>
@@ -219,6 +219,15 @@
 
       <!-- PS2 Key-Value Console Menu Rows -->
       <div class="my-3 max-w-2xl w-full space-y-1">
+        <!-- Secret WDL Cheat Booth Announcer Switcher (Unlocked by tapping WDL logo 5x!) -->
+        <div id="secret-announcer-row" class="hidden wdl-menu-row rounded px-2 border border-amber-400/50 bg-amber-950/35">
+          <span class="font-wdl text-xs sm:text-sm text-amber-300 uppercase tracking-wider">🎩 Cheat Booth: Voice</span>
+          <div id="voice-pack-group" class="flex items-center gap-1.5">
+            <button type="button" data-voice="wdl" class="select-pill active rounded px-2 py-0.5 border border-slate-500/60 bg-slate-950/80 font-wdl text-[10px] sm:text-xs">WDL PRO</button>
+            <button type="button" data-voice="willie" class="select-pill rounded px-2 py-0.5 border border-amber-400/60 bg-slate-950/80 font-wdl text-[10px] sm:text-xs text-amber-200">🚢 STEAMBOAT WILLIE</button>
+          </div>
+        </div>
+
         <!-- Commander Name -->
         <div class="wdl-menu-row">
           <label for="player-name-input" class="font-wdl wdl-row-label text-sm sm:text-lg">Commander</label>

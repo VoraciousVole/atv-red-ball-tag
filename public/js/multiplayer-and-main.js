@@ -1067,6 +1067,47 @@ function setupUI() {
   const crtBtnEl = document.getElementById('toggle-crt-btn');
   if (crtBtnEl) crtBtnEl.addEventListener('click', toggleCrtFilter);
 
+  // Secret WDL Cheat Booth Announcer Switcher (Tap/Click WDL logo 5x to unlock Steamboat Willie!)
+  const applyVoicePackUI = () => {
+    const row = document.getElementById('secret-announcer-row');
+    if (row) row.classList.toggle('hidden', !secretMenuUnlocked);
+    document.querySelectorAll('#voice-pack-group .select-pill').forEach((b) => {
+      b.classList.toggle('active', b.dataset.voice === announcerPack);
+    });
+  };
+  const setVoicePack = (pack, preview) => {
+    announcerPack = (pack === 'willie') ? 'willie' : 'wdl';
+    try { localStorage.setItem('wdl_announcer_pack', announcerPack); } catch (e) {}
+    applyVoicePackUI();
+    if (preview) {
+      sound.init();
+      if (sound.playVoiceLine) {
+        sound.playVoiceLine(announcerPack === 'willie' ? 'train_watch' : 'heavy_crush', true, announcerPack);
+      }
+    }
+  };
+  applyVoicePackUI();
+  document.querySelectorAll('#voice-pack-group .select-pill').forEach((b) => {
+    b.addEventListener('click', () => setVoicePack(b.dataset.voice, true));
+  });
+  let secretTapCount = 0;
+  let secretTapLast = 0;
+  const logoTrigger = document.getElementById('wdl-logo-secret-trigger');
+  if (logoTrigger) {
+    logoTrigger.addEventListener('click', () => {
+      const now = performance.now();
+      if (now - secretTapLast > 3000) secretTapCount = 0;
+      secretTapLast = now;
+      secretTapCount += 1;
+      if (secretTapCount >= 5) {
+        secretTapCount = 0;
+        secretMenuUnlocked = true;
+        try { localStorage.setItem('wdl_secret_booth', '1'); } catch (e) {}
+        setVoicePack('willie', true);
+      }
+    });
+  }
+
   document.getElementById('reset-atv-btn').addEventListener('click', () => {
     if (matchActive && playerATV) { if (playerATV.tipped) playerATV.recoverFromTip(); else playerATV.resetPosition(); }
   });
