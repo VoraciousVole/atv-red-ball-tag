@@ -1,45 +1,47 @@
-# THY KINGDOM COME — Visual Direction & UI/UX Style Guide (`Evrima` Edition)
+# THY KINGDOM COME — Visual Direction & UI/UX Style Guide (`Evrima` Edition — v3.2)
 
 **Target Aesthetic:** *The Isle (Evrima)* meets Late Cretaceous Hell Creek realism (`~66 Ma`)  
 **Runtime Constraints:** Zero-dependency Three.js `r128` WebGL + Single-Page HTML/CSS/SVG, Mobile (`375×667+`) & Desktop (`60 FPS`)  
-**Document Purpose:** Authoritative design system and refactoring specification replacing v2.1.0 Tailwind/SaaS styling with grounded, visceral, diegetic presentation.
+**Document Purpose:** Authoritative design system and 3D rendering specification pairing *Evrima*'s dark, sharp, diegetic UI with a sun-dappled, vegetation-dense, grounded prehistoric valley.
 
 ---
 
-## Creative North Star: *Maastrichtian Dread & Diegetic Minimalism*
+## Creative North Star: *Sun-Dappled Hell Creek Realism & Diegetic Minimalism*
 
-Hell Creek was not a bright toy diorama framed by gray web cards—it was a suffocating, humid delta of cypress knees, tannin-dark channels, fern brake ambush zones, and bone-crushing megafauna. Every pixel on screen must reinforce **predator-prey tension**:
+Hell Creek was not a flat toy diorama framed by gray web cards—nor a uniform dark gray void. By day it was a **bright, sun-dappled, humid prehistoric river valley** of craggy sandstone ridges, sky-reflecting channels, waist-high broadleaf ambush thickets, grass-tufted sandbars, and dappled canopy shadows; by dusk, storm, and night it turns suffocating and tense. Every pixel must reinforce **naturalistic immersion and predator-prey tension**:
 
-| Dimension | v2.1.0 Current State (Retire) | v3.0 Target State (*Evrima* Direction) |
+| Dimension | v2.1.0 Retired State | v3.2 Target State (*Evrima* Direction) |
 | :--- | :--- | :--- |
 | **UI Shape Language** | Bubbly `rounded-2xl` / `rounded-3xl` / `rounded-full` Tailwind pills | Sharp `0px–2px` corners, `45°` CSS chamfers, `1px` bone hairlines |
 | **Surfaces** | Generic gray/stone cards (`bg-stone-900/80`) + soft shadows | Translucent canopy blacks (`#0B0E0C @ 75%`) + damp bark (`#1A1815`), flat lighting |
 | **HUD Philosophy** | Text-heavy corners (`HEALTH 789 / 789`, `ONTOGENY`, `Crit 42`, key-hint footer) | Near-zero prose; SVG diamond dials, tapered blades, etched glyphs |
-| **Lobby Layout** | Centered `max-w-3xl` SaaS configuration form covering the dino | Full-bleed foggy 3D world with a left-aligned `440px` vertical rail |
+| **Lobby Layout** | Centered `max-w-3xl` SaaS configuration form covering the dino | Full-bleed sunlit-misty 3D Hell Creek diorama with a left-aligned `440px` dark vertical rail |
 | **Mobile Controls** | Multi-colored opaque circles & pills (`lime-400`, `rose-900`, `sky-400`) | Low-opacity (`0.45`) bone-white SVG line art, `≥ 48px` ergonomic thumb arcs |
-| **3D Visuals** | High-saturation greens (`#556a36`), smooth matte spheres/cones, clear blue sky (`0x8fb8ca`) | Desaturated olive/peat, welded smooth normals, procedural mud/bark/scale grit, murky `FogExp2`, high-contrast sun + deep shadows |
+| **3D Visuals** | Bare tiled ground, stacked cone trees, flat overcast fog, dark muddy silhouettes | **Always-on `1024×1024`/`512×512` PBR + Sobel normals**, seamless **fBM 4-biome terrain splatting**, **3-layer instanced vegetation** (grass tufts + dense bushes + branching leaf-card canopies with dappled shadows), **sunlit misty sky dome**, **craggy cliff ridges**, and **high-contrast countershaded dinosaurs** |
 
 ---
 
 ## 0. Architectural Tool Audit & Custom WebGL Innovations
 
-An engineering audit of the initial `v3.0` draft identified five high-impact upgrades that cut runtime payload, eliminate mobile GPU stalls, simplify CI/Render deployment, and deepen Hell Creek visual realism inside our zero-dependency Three.js `r128` architecture:
+An engineering and visual audit established six production pillars that deliver lush *Evrima*-grade realism inside our zero-dependency Three.js `r128` architecture without sacrificing mobile performance:
 
-| Audit Area | Initial Draft Pattern (Retired) | Audited Production Architecture (Active) | Measured Win / Rationale |
+| Audit Area | Retired Pattern | Audited Production Architecture (Active) | Measured Win / Rationale |
 | :--- | :--- | :--- | :--- |
 | **CSS & UI System** | Tailwind Play CDN (`~350 KB` runtime JS JIT) + utility classes | Pure `:root` CSS design tokens & semantic *Evrima* CSS classes (`~7 KB` inline `<style>`) | Enforces `border-radius <= 2px` structurally; eliminates runtime JIT overhead & speeds mobile first-paint |
-| **Night Vision (`[N]`)** | Full-viewport CSS `backdrop-filter` on `#night-vignette` | Zero-pass Three.js `r128` `onBeforeCompile` GLSL Tapetum & Fresnel Rim-Contour shader (`uNightVision`, `uTime`, `uNightOrigin`, `uNightRange`) + thin dark peripheral `#night-vignette` edge | Avoids expensive per-frame mobile framebuffer copies; desaturates lit geometry inside `36m` (`54m` Nocturnal Ghost) with crisp grazing-angle Fresnel rim contours while keeping Sniff `[Q]` blood/amber/water/eyeshine vivid at `60 FPS` |
-| **GLB Pipeline & Compression** | Khronos `toktx`/KTX2 (`-tc` / BasisU) + Blender-only source assumption | WASM `gltfpack` (`-cc -kn -km -noq`) + embedded PNG/WebP atlas + paired `scripts/optimize_dino.py` (Blender) & `scripts/generate_paleo_glbs.js` (deterministic Node skinned `.glb` builder) | `toktx` is absent in CI/Render and needs a `~380 KB` BasisU transcoder; `gltfpack -cc -kn -km -noq` decodes in `< 5 ms` via `~20 KB` `meshopt_decoder.js` and preserves bones, `extras.targetNames` morphs, and 16 canonical `24 fps` clips |
-| **Terrain, Foliage & Water Shaders** | Flat static materials, uniform bank roughness, static ferns & flat river plane | Custom `onBeforeCompile` micro-grit, `WATER_Y` shoreline mud wetness (`roughness: 0.92 -> 0.18` + albedo darkening), GPU vertex wind sway on instanced ferns/reeds/crowns, dual-wave perturbed river normals | Adds wet shoreline sheen, living wind motion, and shimmering tannin water flow with zero extra CPU draw calls or VRAM textures |
-| **Atmosphere, Grading & Streaming** | Static fog, `0.90` exposure, blocking or static fallback rigs | Drifting ground-level swamp mist ribbons, `THREE.ACESFilmicToneMapping` (`exposure: 0.92`), and live GLB hot-swap on load completion | Instant zero-network spawn via `createDinoRig()` followed by seamless in-place upgrade once Meshopt `.glb` decoding finishes |
+| **Night Vision (`[N]`)** | Full-viewport CSS `backdrop-filter` on `#night-vignette` | Zero-pass Three.js `r128` `onBeforeCompile` GLSL Tapetum & Fresnel Rim-Contour shader (`uNightVision`, `uTime`, `uNightOrigin`, `uNightRange`) + thin dark peripheral `#night-vignette` edge | Avoids expensive per-frame mobile framebuffer copies; desaturates lit geometry inside `36m` (`54m` Nocturnal Ghost) with crisp grazing-angle Fresnel rim contours while keeping Sniff `[Q]` cues vivid |
+| **GLB Pipeline & Compression** | Khronos `toktx`/KTX2 (`-tc` / BasisU) + Blender-only source assumption | WASM `gltfpack` (`-cc -kn -km -noq`) + embedded PNG/WebP atlas + paired `scripts/optimize_dino.py` (Blender) & `scripts/generate_paleo_glbs.js` (deterministic Node skinned `.glb` builder) | Decodes in `< 5 ms` via `~20 KB` `meshopt_decoder.js` and preserves bones, `extras.targetNames` morphs, and all 16 canonical `24 fps` clips |
+| **Always-On High-Res PBR & Terrain Splatting** | Low-res `256×256` bump maps, periodic sine-wave soil loops, MatCap downgrade toggles | Always-on `1024×1024`/`512×512` procedural PBR albedo + Sobel RGB `normalMap` + `roughnessMap` (**zero quality toggle**), seamless tileable fBM value-noise ground + **4-biome GPU terrain splatting** (sand, damp humus, mossy turf, cliff rock) + dual-scale anti-tiling | Eliminates repeating ground swirls and plastic surfaces permanently while capping anisotropy at `4×` (`1×` roughness) and scoping `PMREMGenerator` reflections to water & dinosaurs |
+| **3-Layer Instanced Vegetation & Dappled Shadows** | Stacked `ConeGeometry` pine trees + ~200 sparse ferns on a bare floor | **3-layer `InstancedMesh` ecology** (~8–10 draw calls total): `3,500–4,500` grass/sedge star tufts (upward normals + GPU wind + distance fade), `500–700` dense broadleaf understory bushes, and **branching forked trees with overlapping alpha-cutout leaf-card canopies** + alpha-tested shadow depth | Closes the single largest visual gap vs. *The Isle*; enables genuine bush ambush cover and casts realistic dappled leaf shadows across trails and riverbanks |
+| **Sunlit Atmospheric Sky, Craggy Cliffs & Bioacoustics** | Dark flat `#3B443E` overcast fog, smooth perimeter bowl wall, basic oscillator calls | Procedural **sunlit atmospheric sky dome** (bright misty horizon -> pale sky blue), high-contrast warm sunlight (`1.75`) + cool foliage shadows, `ACESFilmicToneMapping` (`1.08`), Fresnel sky-reflecting river water, **craggy terraced cliff ridges**, and multi-layer Web Audio bioacoustic calls with brief Broadcast/Threat animation locks | Creates deep sunlit valley perspective by day while preserving tense twilight/rain/night dread and visceral creature audio |
 
 ### Summary of Audited Technical Upgrades
 
-1. **Zero-Runtime-CSS *Evrima* Token Engine:** Retire Tailwind Play CDN (`~350 KB` runtime JS JIT) in favor of pure `:root` CSS design tokens and semantic `.tkc-*` *Evrima* CSS classes (`~7 KB` inline `<style>`). Removing runtime utility generation makes `border-radius <= 2px` structural across every panel, slot, and modal while slashing mobile first-paint latency.
-2. **Zero-Pass GLSL Tapetum & Fresnel Rim-Contour Night Vision:** Retire full-viewport CSS `backdrop-filter` Night Vision (whose per-frame framebuffer copy tanks mobile fill-rate and washes out scent cues). Inject a custom Three.js `r128` `onBeforeCompile` GLSL Tapetum & Fresnel Rim-Contour shader driven by `uNightVision`, `uTime`, `uNightOrigin`, and `uNightRange` (`36m` base, `54m` with **Nocturnal Ghost**) that desaturates lit geometry inside the tapetum cone and sharpens grazing-angle Fresnel rim contours while keeping Sniff `[Q]` crimson blood (`#9E2A2B`), amber (`#C87D28`), water (`#466366`), and tapetum eyeshine colors vivid at `60 FPS`.
-3. **Deterministic WASM `gltfpack` + Procedural Skinned GLB Pipeline:** Standardize on WASM `gltfpack` with flags `-cc -kn -km -noq` (decoding in `< 5 ms` via the `~20 KB` `meshopt_decoder.js` decoder) instead of Khronos `toktx`/KTX2 (`toktx` is unavailable in CI/Render and forces a `~380 KB` BasisU transcoder). Pair our Blender source optimizer (`scripts/optimize_dino.py`) with a deterministic Node skinned `.glb` builder (`scripts/generate_paleo_glbs.js`) emitting continuous welded-mesh, 1-draw-call rigged `.glb` assets with preserved `extras.targetNames` morph targets, embedded PNG/WebP texture atlases, and all `16` canonical `24 fps` animation clips.
-4. **Custom `onBeforeCompile` Micro-Grit, Wet Mud, GPU Wind & River Normals:** Augment `MeshStandardMaterial` via `onBeforeCompile` with procedural micro-grit, `WATER_Y` height-based shoreline riverbank mud wetness (dropping roughness `0.92 -> 0.18` with wet albedo darkening), GPU vertex wind sway on instanced ferns, reeds, and canopy crowns, and dual-wave perturbed normals on the tannin river plane.
-5. **Swamp Mist Ribbons, Filmic `0.92` Exposure & Live GLB Hot-Swap:** Layer drifting ground-level swamp mist ribbons across Hell Creek lowlands, calibrate `renderer.toneMapping = THREE.ACESFilmicToneMapping` at `toneMappingExposure = 0.92`, and hot-swap live dinosaur rigs in-place as soon as async Meshopt `.glb` loading completes.
+1. **Zero-Runtime-CSS *Evrima* Token Engine:** Pure `:root` CSS design tokens and semantic `.tkc-*` *Evrima* CSS classes (`~7 KB` inline `<style>`) with structural `border-radius <= 2px`.
+2. **Zero-Pass GLSL Tapetum & Fresnel Rim-Contour Night Vision:** Custom Three.js `r128` `onBeforeCompile` shader driven by `uNightVision`, `uTime`, `uNightOrigin`, and `uNightRange` (`36m` / `54m`) + thin dark peripheral `#night-vignette` (zero CSS `backdrop-filter`).
+3. **Deterministic WASM `gltfpack` + Procedural Skinned GLB Pipeline:** Single-draw-call continuous welded `SkinnedMesh` rigs (`trex.glb`, `dakotaraptor.glb`, `triceratops.glb`, plus `*_lod1.glb`) compressed via `gltfpack -cc -kn -km -noq` with `extras.targetNames` morphs and `16` canonical `24 fps` clips, hot-swapped live on load completion.
+4. **Always-On High-Res PBR & Seamless 4-Biome Terrain Splatting (No Toggle):** `1024×1024`/`512×512` Sobel RGB `normalMap`s, `roughnessMap`s, `4×` trilinear anisotropy, scoped `PMREMGenerator` reflections on water & dinosaurs, tileable fBM value-noise ground (banning periodic sine-wave loops), `WATER_Y` wet-shoreline sheen, and slope-driven sandstone cliff rock.
+5. **3-Layer Instanced Vegetation & Branching Leaf-Card Canopies:** Retire geometric `ConeGeometry` trees in favor of forked trunks + billowing alpha-cutout leaf-card clouds casting dappled shadows, dense waist-high broadleaf understory bushes for ambush cover, and thousands of GPU-swayed grass/sedge tufts with upward-blended normals.
+6. **Sunlit Misty Valley Atmosphere & Craggy Cliff Ridges:** Bright misty daytime horizon (`#B8C8C4`) under a dynamic sky dome, crisp warm sunlight (`1.75`) vs. cool canopy shadow fill, Fresnel sky/tree reflections on the river, and craggy terraced cliff outcrops topped by ridge-line trees.
 
 ---
 
@@ -233,7 +235,7 @@ All HUD components sit directly against the 3D scene with `pointer-events: none`
 ### 2.4 Menus, Lobby & Modals (*Evrima* Left-Rail Architecture)
 
 #### Main Lobby (`#setup-overlay`)
-- **Atmospheric Diorama Framing:** Keep `updateMenuDiorama()` running behind the UI in dense Hell Creek morning fog (`FogExp2 #2B332F`), offsetting the camera slightly (`lookAt` shifted left relative to screen center) so the selected species silhouette stands prominently in the right **65% open viewport**.
+- **Atmospheric Diorama Framing:** Keep `updateMenuDiorama()` running behind the UI in a **bright, sun-dappled misty Hell Creek morning valley** (`FogExp2 #B8C8C4`, sunlit river & branching canopy behind), offsetting the camera slightly (`lookAt` shifted left relative to screen center) so the countershaded species silhouette stands prominently in the right **65% open viewport** against the dark left rail.
 - **Left-Aligned Overlay Rail:**
   - Anchor `#setup-overlay` flush-left on desktop/landscape (`justify-content: flex-start`, `padding: 0`) rather than centered `items-center`.
   - Rail container:
@@ -291,89 +293,97 @@ All touch controls inside `#mobile-controls` (`max-width: 639px` or `pointer: co
 
 ---
 
-## 3. 3D Environment, Models & Gritty Textures (Mobile-Optimized)
+## 3. 3D Environment, Layered Vegetation & High-Res PBR (Mobile-Optimized)
 
-*Goal:* Shift 3D visuals from clean toy shapes to **humid, overcast, muddy Cretaceous realism** while staying under mobile fill-rate and memory limits (`r128`, `< 1.5 MB` procedural textures, `<= 120` draw calls).
+*Goal:* Deliver a **bright, sun-dappled, vegetation-dense Hell Creek river valley** inspired by *The Isle (Evrima)*—with crisp sunlight, deep cool foliage shadows, lush 3-layer instanced ground cover, branching leaf-card canopies, seamless multi-biome terrain, and always-on high-resolution procedural PBR maps (**no texture-quality downgrade toggle**)—while staying under mobile draw-call budgets (`r128`, `<= 140` draw calls via `InstancedMesh`).
 
-### 3.1 Naturalistic Hell Creek Palette & Renderer Grading
+### 3.1 Naturalistic Sun-Dappled Hell Creek Palette & Renderer Grading
 
 #### Renderer Calibration (`initScene`)
-- Enable physically grounded tone mapping immediately to curb neon highlights:
+- Enable physically grounded tone mapping calibrated for sunlit daytime readability without blowing out mist or pale bellies:
   ```js
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.92;
+  renderer.toneMappingExposure = 1.08;
   renderer.outputEncoding = THREE.sRGBEncoding;
   ```
 - Cap pixel ratio on mobile to conserve battery & fill-rate: `Math.min(window.devicePixelRatio || 1, isCoarseTouch ? 1.5 : 2)`.
-- Layer drifting ground-level **swamp mist ribbons** along river channels and low hollows to give foreground conifers and stalking predators depth separation under `FogExp2`.
+- Scope `PMREMGenerator` overcast/sunlit sky reflection probe (`hellCreekEnvMap`) explicitly to **river water** and **dinosaur materials** (corneas, wet snouts, damp dorsal scales) so matte terrain and foliage avoid unnecessary cube-UV lookups.
+- Cap texture anisotropy cleanly at **`4×`** on albedo/normal maps and **`1×`** on roughness maps. **Never add a user-facing low-texture downgrade toggle**—always ship the highest procedural PBR fidelity.
 
-#### Desaturated Terrain, Water & Flora Hex Targets
-Replace bright greens (`#556a36`, `#62933a`) and cyan river planes (`0x225a54`) with earthy, wet, humic values:
+#### Sun-Dappled Terrain, Water & Flora Hex Targets
+Calibrate world colors so they read naturally under crisp `1.75` warm daylight and cast deep cool shadows beneath layered canopies:
 
-| World Element | v2.1.0 Color (Retire) | v3.0 Grounded Hex | Surface Roughness / Specular |
+| World Element | Retired Overcast v3.0 Hex | v3.2 Sun-Dappled Hex Target | Surface Roughness / Specular |
 | :--- | :--- | :--- | :--- |
-| **Deep Riverbed Mud** | `#4D4638` | **`#1F1B16`** | `0.85` submerged silt |
-| **Wet Bank Silt / Shoal** | `#C6AD7F` | **`#473E31`** | `0.18–0.42` `WATER_Y` wet bank sheen |
-| **Redwood Forest Duff** | `#354D29` | **`#22291E`** | `0.94` matte needle litter |
-| **Fern Prairie Olive** | `#556A36` | **`#363E29`** | `0.90–0.92` weathered herbaceous loam |
-| **Sandstone Perimeter Bluffs** | `#8C7355` | **`#594B3C`** | `0.92` striated sedimentary rock |
-| **Tannin River Surface** | `0x225A54` | **`0x162421`** | `roughness: 0.14`, `metalness: 0.42`, dual-wave normals, `opacity: 0.88` |
-| **Redwood / Cypress Bark** | `0x4C3726` | **`0x2E241C`** | `roughness: 0.94` fissured bark |
-| **Canopy Tier 1 -> Tier 3** | `#24421E -> #5C7532` | **`#192718 -> #334224`** | `roughness: 0.88` dark conifer needles |
-| **Understory Ferns & Cycads** | `#46742B -> #62933A` | **`#293B22 -> #3D4B2B`** | `roughness: 0.84` damp waxy fronds |
+| **Deep Riverbed Mud** | `#1F1B16` | **`#26221B`** | `0.85` submerged silt |
+| **Sunlit Bank Sand / Silt** | `#473E31` | **`#9E8D70`** (wet waterline `#4D4334`) | `0.90` dry sand -> `0.18` `WATER_Y` wet bank sheen |
+| **Forest Trail & Humus** | `#22291E` | **`#4A3E2E`** / **`#343023`** | `0.94` matte leaf litter & damp loam |
+| **Meadow & Prairie Turf** | `#363E29` | **`#4E5B37`** | `0.90` herbaceous meadow loam |
+| **Craggy Cliff Rock** | `#594B3C` | **`#7A7467`** / **`#635D52`** | `0.88` fractured sedimentary cliff strata + mossy ledges |
+| **Sky-Reflecting River** | `0x162421` | **`0x1E312E`** + Fresnel sky (`#B8C8C4`) & dark shoreline tint | `roughness: 0.12`, `metalness: 0.45`, 4-octave ripples, shallow bank fade |
+| **Branching Tree Bark** | `0x2E241C` | **`#5A4B3B`** (grooved albedo + normal fissures) | `roughness: 0.94` fissured bark + mossy base |
+| **Leaf-Card Canopy Clusters** | `#192718 -> #334224` cones | **`#2E4226 -> #4C6438`** (sunlit crowns vs. cool undersides) | `roughness: 0.84`, `alphaTest: 0.42`, dappled alpha shadows |
+| **Understory Bushes & Grass** | Sparse `#293B22` ferns | **`#2A3F21 -> #576E3A`** (dense broadleaf shrubs + sedge tufts) | `roughness: 0.82`, upward-blended grass normals |
 
-#### Desaturated Naturalistic `SKINS` Targets
-Replace high-chroma stripes and stark white tail rings with authentic predator/herbivore countershading:
-- `floodplain_camo`: `base: '#3D4830'`, `belly: '#8E8B74'`, `stripe: '#1A2015'`, `crest: '#8C6D32'`, `primeGlow: '#A37B35'`
-- `cypress_tiger`: `base: '#6B3D27'`, `belly: '#9C8B75'`, `stripe: '#1A1410'`, `crest: '#9E4B28'`, `primeGlow: '#B35B30'`
-- `badlands_ochre`: `base: '#876742'`, `belly: '#AD9B7D'`, `stripe: '#3E2B19'`, `crest: '#8F3C30'`, `primeGlow: '#B27636'`
-- `creekbed_slate`: `base: '#3E484B'`, `belly: '#818886'`, `stripe: '#171C1E'`, `crest: '#7B3439'`, `primeGlow: '#963A40'`
-- `melanistic_night`: `base: '#1B1E20'`, `belly: '#2D3134'`, `stripe: '#090B0C'`, `crest: '#3B4D3B'`, `primeGlow: '#526B54'`
-- **Eye Sclera & Cornea Fix:** Replace bright yellow cartoon eye spheres (`step_22.png` *T. rex*) with sunken orbital brow shadows (`#151310`) framing realistic **#9E742A iris + vertical slit pupil** (`roughness: 0.12` glossy cornea, `metalness: 0.1`).
-
----
-
-### 3.2 Gritty Procedural Textures, Smooth Normals & Custom `onBeforeCompile` Shaders
-
-1. **Mandatory Smooth Organic Normals (Fix Tail/Body Seaming):**
-   - Current non-indexed / lathe rings in `createSculptedTorsoGeo` / tail segments produce visible faceted seams when normals are computed per-triangle.
-   - **Rule:** Compute continuous radial normals analytically across shared longitudinal rings (average ring vertex normals before cloning/deforming, or build indexed lathe rings and call `computeVertexNormals()` **before** `toNonIndexed()`) so hips, thighs, and tapering tails shade as cohesive musculature.
-2. **Three Shared Procedural Detail Maps (`CanvasTexture`, `256×256`):**
-   Keep mobile VRAM under `1.5 MB` by sharing **3 greyscale grit maps** globally across all instances rather than generating per-creature high-res bump textures:
-   - **Map A — Osteoderm Scale & Scar Grit (`getGritBumpTexture('scales')`):** `256×256` tiled Voronoi pebble-scale clusters + fine directional scar noise.
-     - Dinosaur body material: `MeshStandardMaterial({ map: skinTex, bumpMap: scaleBump, bumpScale: 0.038, roughnessMap: scaleRough, roughness: 0.78, metalness: 0.04 })`.
-     - **Damp Snout/Claw Contrast:** Paint lower roughness (`0.28–0.35`) in UV regions or separate keratin jaw/claw materials (`roughness: 0.34`) so gums, teeth, nostrils, and wet mud splatter catch subtle damp highlights while flanks stay matte (`0.78`).
-   - **Map B — Fibrous Feather / Calf Down Material:** On *Dakotaraptor* wing fans, crests, and juvenile *T. rex* protofeathers, omit bump/specular gloss (`roughness: 0.93`, `metalness: 0.0`) with fine vertical barbule streaks on alpha/color texture so plumage reads dry/matte against scaled legs.
-   - **Map C — Fissured Bark & Riverbank Mud Grit:** Apply a shared `256×256` vertical bark `bumpMap` (`bumpScale: 0.065`, `roughness: 0.94`) to `treeTrunkGeo` / `kneeGeo`, paired with shader-driven shoreline wetness along `WATER_Y`.
-3. **Custom `onBeforeCompile` GLSL Surface, Foliage & Water Hooks (Zero Extra Draw Calls):**
-   - **Micro-Grit Injection:** Inject world/UV-frequency GLSL micro-grit directly into hide, bark, and terrain `MeshStandardMaterial` fragments to break up flat macro shading at close range.
-   - **`WATER_Y` Shoreline Riverbank Mud Wetness:** Modulate terrain fragments relative to `WATER_Y`, dropping surface roughness smoothly from `0.92` on dry upland loam down to `0.18` on saturated mudbanks while darkening wet albedo along the waterline.
-   - **GPU Vertex Wind Sway:** Animate instanced ferns, reeds, and conifer/cypress canopy crowns in the vertex shader via `uTime` and world-space instance phase—zero per-frame CPU `InstancedMesh` matrix uploads.
-   - **Dual-Wave Perturbed River Normals:** Inject dual-scrolling wave normal perturbation in `onBeforeCompile` on the tannin river plane (`0x162421`) so overcast sun and moonlight shimmer organically across flowing water.
-4. **Lightweight Mobile MatCap Option (`lowGfx` Auto-Profile):**
-   - If measured FPS drops `< 38 FPS` on mobile, allow swapping distant bots and foliage from multi-light `MeshStandardMaterial` to baked directional `THREE.MeshMatcapMaterial` (using a procedural `128×128` offscreen canvas spherical shading gradient matching overhead sun + cool ground bounce + wet rim). Zero dynamic light calculation per fragment!
-   - Mobile shadow map ceiling: `1024×1024` (`2048×2048` desktop), shadow frustum tightened around `playerDino` (`±95m` mobile / `±150m` desktop), `sunLight.shadow.bias = -0.0005`.
+#### High-Contrast Countershaded `SKINS` Targets
+Avoid dark monochrome silhouettes that hide `1024×1024` Voronoi scale plates in shadow. Every skin (except `melanistic_night`) must pair **luminous pale sandy/bone countershading** on the belly, throat, and lower flanks against **crisp dorsal mottling, warm brow/crest accents, and baked crevice AO** inside jaw lines, armpits, and scale grooves:
+- `floodplain_camo`: `base: '#6C7354'`, `belly: '#CEC3A6'`, `stripe: '#293020'`, `crest: '#A67A3C'`, `primeGlow: '#C49246'`
+- `cypress_tiger`: `base: '#9B6B46'`, `belly: '#D8C7AB'`, `stripe: '#2B1F16'`, `crest: '#B85A32'`, `primeGlow: '#D1703B'`
+- `badlands_ochre`: `base: '#B8986E'`, `belly: '#DFD2B8'`, `stripe: '#4E3924'`, `crest: '#A84B36'`, `primeGlow: '#C98944'`
+- `creekbed_slate`: `base: '#6E7778'`, `belly: '#C7C9BE'`, `stripe: '#262C2E'`, `crest: '#944348'`, `primeGlow: '#B04D54'`
+- `melanistic_night`: `base: '#2B3033'`, `belly: '#4A5054'`, `stripe: '#101315'`, `crest: '#4B634B'`, `primeGlow: '#658567'`
+- **Eye Sclera & Cornea Fix:** Sunken orbital brow shadows (`#151310`) framing radially striated **#C89238 -> #9E742A amber iris + vertical slit/round pupil** (`roughness: 0.06` glossy wet cornea catching `hellCreekEnvMap`).
 
 ---
 
-### 3.3 Exponential Fog, Contrast Lighting & Night Vision Mode
+### 3.2 Always-On High-Res PBR, Seamless Terrain Splatting & 3-Layer Vegetation
 
-#### Murky Exponential Fog (`THREE.FogExp2`)
-Fog serves two purposes simultaneously: **visceral ambush dread** (predators emerging out of coastal swamp haze) and **mobile performance culling** (smoothly hiding `camera.far` geometry clipping at `260m` mobile / `380m` desktop).
+1. **Always-On High-Resolution Procedural PBR Maps (`1024×1024` & `512×512`, Sobel RGB Normals):**
+   - Generate crisp diffuse albedo (`sRGBEncoding`), tangent-space **Sobel RGB `normalMap`** (`heightCanvasToNormalTexture`, `LinearEncoding`), and `roughnessMap` (`LinearEncoding`) across all world and creature surfaces:
+     - **Dinosaurs (`1024×1024` GLB Atlas + Per-Species `normalMap`/`roughnessMap`):** Cached interlocking Voronoi scale plates & osteoderm bosses (`scaled`) or layered barbule vanes (`feathered`), longitudinal keratin grooves on horns/claws (`roughness: 0.26`), glossy cornea dome (`roughness: 0.06`), and close-up GLSL micro-grain (`< 24m`).
+     - **World PBR Sets (`getWorldPbrSet`):** `1024×1024` tileable fBM soil/sand/humus/rock sets + `512×512` fissured bark, sedimentary rock strata, grass-blade clumps, and broadleaf sprig cards.
+   - **Strict Anti-Tiling Rule:** **Never** use low-frequency periodic sine-wave products (`sin(x)*cos(y)`) for terrain height or soil cracks—they produce obvious repeating swirl/loop artifacts. Always generate terrain textures from **true tileable multi-octave value noise (fBM)** paired with **dual-scale rotated UV stochastic blending** in GLSL.
+2. **4-Biome GPU Terrain Splatting & Craggy Cliff Ridges (`buildWorld` + `applyEvrimaWorldShader`):**
+   - Blend **4 distinct ground surfaces** smoothly in the terrain shader by world-space fBM noise, elevation relative to `WATER_Y`, and surface slope:
+     1. **Sunlit Riverbank Sand & Pebbles** (darkening & dropping roughness `0.90 -> 0.18` near `WATER_Y`)
+     2. **Damp Forest Humus, Mud & Fallen Leaf Litter**
+     3. **Olive Meadow Turf**
+     4. **Exposed Fractured Cliff Rock** (automatic slope blend on steep bluffs & river embankments)
+   - Replace smooth perimeter bowl walls with **terraced, craggy sandstone/limestone cliff outcrops** around the valley rim and river bends, topped with **ridge-line trees** to frame a believable horizon.
+3. **3-Layer Instanced Vegetation System (Retire Stacked `ConeGeometry` Trees):**
+   Keep total vegetation under ~8–10 `InstancedMesh` draw calls while dramatically increasing density and silhouette realism:
+   - **Layer 1 — Grass & Sedge Field (`1 InstancedMesh`, `3,500–4,500` instances):**
+     - Crossed 3-blade star tufts with a crisp `512×512` alpha-cutout grass-blade texture (`alphaTest: 0.45`, `DoubleSide`).
+     - **Upward-Blended Normals (`(0, 1, 0)`):** Point grass normals upward so crossed blades shade seamlessly with the ground instead of showing dark intersecting X-planes.
+     - **GPU Wind + Distance Shrink:** Sway blades in the vertex shader (`uTime`, `uWindStrength`) and shrink distant tufts (`> 65m–95m`) to `0` so distant grass incurs zero fragment overdraw.
+   - **Layer 2 — Dense Understory Broadleaf Bushes & Shrubs (`1–2 InstancedMesh`es, `500–700` instances):**
+     - Multi-plane crossed broadleaf sprig clusters (`1.5m–3.2m` wide, waist-to-chest height) packed thickly along riverbanks, forest floors, tree bases, and cliff ledges so predators and prey can crouch and genuinely vanish inside foliage.
+   - **Layer 3 — Branching Leaf-Card Trees (`2–3 InstancedMesh`es: forked trunks/boughs + billowing leaf-card canopy clouds):**
+     - **Retire `ConeGeometry` pine stacks.** Sculpt organic **forked/angled trunks and spreading limbs** topped by irregular overlapping **alpha-cutout broadleaf & cypress sprig cards** arranged around the boughs.
+     - Attach an **`alphaTest` custom depth material** on canopy clusters so directional sunlight filters through leaf gaps and casts **true dappled leaf shadows** across trails, grass, and dinosaurs.
+4. **Custom `onBeforeCompile` Water Shader:**
+   - 4-octave scrolling ripple normals (`applyWaterShader`), **Fresnel grazing-angle sky reflection** (`#B8C8C4` daytime sky -> warm dusk -> moonlit slate), dark shoreline canopy reflection tint, and **soft shallow-water bank translucency** where water depth approaches `0`.
 
-| Weather / Time State | Fog & Sky Hex (`scene.fog.color`) | `FogExp2.density` | Directional Sun Hex / Intensity | Cool Hemisphere Fill (`sky / ground / int`) |
+---
+
+### 3.3 Sunlit Atmospheric Sky Dome, Dynamic Lighting & Night Vision Mode
+
+#### Atmospheric Sky Dome + Aerial Perspective Fog (`THREE.FogExp2`)
+By day, use a **procedural atmospheric sky dome** (luminous misty horizon haze blending smoothly into pale sunlit sky blue) paired with lighter aerial-perspective `FogExp2` so layered cliff ridges, branching tree silhouettes, and countershaded dinosaurs read with crisp depth. Dusk, mist, storm, and night tighten fog density to preserve ambush dread and hide mobile draw-distance culling (`260m` mobile / `380m` desktop).
+
+| Weather / Time State | Sky Zenith -> Horizon (`FogExp2`) | `FogExp2.density` | Directional Sun Hex / Intensity | Hemisphere Fill (`sky / ground / int`) |
 | :--- | :--- | :--- | :--- | :--- |
-| **Day — Clear Delta Haze** | `#3B443E` | `0.0072` | `#FFE4B8` / `1.15` | `#5F7072` / `#131814` / `0.36` |
-| **Day — Cypress Swamp Mist** | `#343E3A` | **`0.0135`** | `#C8D0C8` / `0.62` | `#4E5B58` / `#141915` / `0.42` |
-| **Storm — Heavy Rain** | `#1F2726` | **`0.0118`** | `#8FA0A2` / `0.45` | `#3A4648` / `#0E1311` / `0.34` |
-| **Dusk / Dawn Ambush** | `#382B24` | `0.0088` | `#D4723C` / `0.95` | `#4D454B` / `#101210` / `0.28` |
-| **True Night (Sense OFF)** | `#060908` | **`0.0155`** | `#4A5B6B` / `0.18` | `#162024` / `#060807` / `0.20` |
-| **Night Vision (Sense ON)** | `#050807` | **`0.0235`** | `#5D6E6B` / `0.10` | `#232B28` / `#080B09` / `0.40` |
+| **Day — Sun-Dappled Valley** | `#7FA7C6` -> **`#B8C8C4`** | **`0.0042`** | **`#FFF1D6` / `1.75`** | **`#8BAEC4` / `#232B1D` / `0.58`** |
+| **Day — River Valley Mist** | `#90A5A4` -> **`#9EB0AC`** | **`0.0095`** | `#E6ECDF` / `1.05` | `#7E9390` / `#20281E` / `0.54` |
+| **Storm — Heavy Rain** | `#394649` -> **`#445254`** | **`0.0112`** | `#9BB0B4` / `0.62` | `#536568` / `#141B17` / `0.42` |
+| **Dusk / Dawn Ambush** | `#4E4758` -> **`#A66B48`** | `0.0068` | `#FF9A54` / `1.35` | `#7A6362` / `#181A15` / `0.38` |
+| **True Night (Sense OFF)** | `#090F14` -> **`#0B1214`** | **`0.0145`** | `#5A728A` / `0.24` | `#1C2930` / `#080B09` / `0.24` |
+| **Night Vision (Sense ON)** | `#050807` -> **`#050807`** | **`0.0235`** | `#5D6E6B` / `0.10` | `#232B28` / `#080B09` / `0.40` |
 
-> **Lighting Contrast Mandate:** Keep `hemiLight.intensity` between `0.20` and `0.42` (down from `0.85` in `v2.1.0`) while driving primary sunlight `sunLight.intensity` to `1.15`. Lowering ambient fill creates dark, cool tree-canopy shadows (`#121713`) where dark *Triceratops* and crouched *Dakotaraptor* genuinely vanish until movement betrays them.
+> **Daytime Contrast Mandate:** Brightening daytime does **not** mean flat lighting. Drive primary warm sunlight to **`1.75`** (`#FFF1D6`) against a cool sky/dark-earth hemisphere (`#8BAEC4` sky / `#232B1D` ground, `0.58`) with `2048×2048` (`1024×1024` mobile) soft dappled shadows so sunlit sandbars, leaf crowns, and dorsal scales pop vividly while dense bush thickets and tree undersides stay cool, shadowy ambush cover.
 
 #### Night Vision (`Night Sense [N]`) Visual Specification
-Avoid turning the night sky uniformly bright mint-green (`#16382b` in v2.1.0), and **do NOT use full-viewport CSS `backdrop-filter`** (which forces a costly mobile per-frame framebuffer copy and washes out Sniff `[Q]` cues). Instead, implement *Evrima*'s tense **zero-pass short-range tapetum vision**:
+Avoid turning the night sky uniformly bright mint-green, and **do NOT use full-viewport CSS `backdrop-filter`** (which forces a costly mobile per-frame framebuffer copy and washes out Sniff `[Q]` cues). Instead, implement *Evrima*'s tense **zero-pass short-range tapetum vision**:
 1. **Tight Distance Pool & Shader Uniforms:** Attach a camera/head-positioned low-radius `THREE.PointLight(0x889992, intensity: nightBoost ? 1.5 : 1.15, distance: isNocturnalTrait ? 54 : 36, decay: 1.8)` while keeping outer `FogExp2` dense (`#050807`, `density: 0.0235`) so everything beyond `36m` (`54m` with **Nocturnal Ghost**) swallows into pure black silhouette. Update shared GLSL uniforms **`uNightVision`** (`0.0 -> 1.0`), **`uTime`**, **`uNightOrigin`** (player/camera world position), and **`uNightRange`** (`36.0` base, `54.0` with **Nocturnal Ghost**) every frame.
 2. **In-Shader Tapetum Desaturation, Fresnel Rim Contours & Thin `#night-vignette` Edge:**
    - **Zero-Pass `onBeforeCompile` Fragment Shader:** Inside lit world, foliage, terrain, and creature materials, compute distance falloff from `uNightOrigin` against `uNightRange` (`36m` / `54m`). Inside range when `uNightVision > 0`, desaturate lit albedo toward cold tapetum monochrome and blend crisp **grazing-angle Fresnel rim contours** (`pow(1.0 - max(dot(N, V), 0.0), 3.0)`) so moving predators, horns, and ridge lines catch eerie silver-sage edge highlights with zero extra render passes.
@@ -386,51 +396,45 @@ Avoid turning the night sky uniformly bright mint-green (`#16382b` in v2.1.0), a
 
 ## 4. Implementation Checklist (Step-by-Step Refactoring Plan)
 
-Execute this refactoring in sequential phases against `/home/antigravity/VoraciousVole/atv-red-ball-tag/public/index.html`. Verify `test/smoke.test.js` contracts at every milestone.
+Execute this refactoring in sequential phases against `/home/antigravity/VoraciousVole/atv-red-ball-tag/public/index.html` and `scripts/generate_paleo_glbs.js`. Verify `test/smoke.test.js` contracts at every milestone.
 
 ### Phase 0 — Contract & Branch Safety Pre-Flight
-- [ ] Sync `main` (`git pull --rebase origin main`) and confirm `graphics-lab` / `origin/graphics-lab` are untouched.
-- [ ] Audit `test/smoke.test.js` static checks before deleting/renaming any DOM element:
-  - Note that `test/smoke.test.js` requires every literal `document.getElementById('...')` in `<script>` to have a matching `id="..."` in HTML, AND asserts presence of `id="guide-modal"`, `id="hud-pack-badge"`, `dev-growth-slider`, `tkc_solo_saves_v1`, `createSculptedTorsoGeo`, `mergeNonIndexedGeos`, `hasPackAura`, `syncTraitsForSpeciesChange`.
-  - Keep existing DOM IDs intact where logical (e.g., repurpose `#hud-pack-badge`, `#sense-compass`, `#guide-modal`, `#trait-modal`, `#setup-overlay`) OR remove matching JS `getElementById` calls cleanly whenever an obsolete widget (like the desktop key-hint footer or numeric nutrition text) is retired.
+- [x] Sync `main` (`git pull --rebase origin main`) and confirm `graphics-lab` / `origin/graphics-lab` are untouched.
+- [x] Audit `test/smoke.test.js` static checks before deleting/renaming any DOM element.
 
-### Phase 1 — Design Tokens, Zero-CDN CSS & Font Overhaul (`public/index.html` Lines 1–50)
-- [ ] Retire `<script src="https://cdn.tailwindcss.com"></script>` (`~350 KB` runtime JIT) completely.
-- [ ] Update Google Fonts `<link>` (`line 9`) to load `Cinzel:wght@600;700`, `Oswald:wght@500;600`, and `Roboto+Condensed:wght@400;500;700` (remove `Chakra+Petch`).
-- [ ] Add the full `:root` CSS custom properties block from **Section 2.1** and semantic `.tkc-*` *Evrima* CSS classes (`~7 KB` inline `<style>`).
-- [ ] Replace `.font-hud`, `.glass-panel`, `.select-pill`, `.select-pill.active`, `.gold-btn`, `.amber-glow`, `.danger-pulse`, and scrollbar styles with flat `rgba(11, 14, 12, 0.75)` / `#1A1815` rules, `1px` bone hairlines, `<= 2px` corners, CSS chamfers (`clip-path`), and opacity-only danger pulsing.
-- [ ] Strip all `rounded-md`, `rounded-lg`, `rounded-xl`, `rounded-2xl`, `rounded-3xl`, `rounded-full`, `bg-stone-*`, `shadow-*`, and bright neon Tailwind classes (`sky-*`, `fuchsia-*`, `indigo-*`, `purple-*`, `lime-*`) across HTML templates and JS string literals (`renderSoloSlotsUI`, `GUIDE_SECTIONS`, `openTraitModal`, `renderMpRoster`, `mp-hud-roster`).
+### Phase 1 — Design Tokens, Zero-CDN CSS & Font Overhaul (`public/index.html`)
+- [x] Retire `<script src="https://cdn.tailwindcss.com"></script>` (`~350 KB` runtime JIT) completely.
+- [x] Load `Cinzel:wght@600;700`, `Oswald:wght@500;600`, and `Roboto+Condensed:wght@400;500;700` (retire `Chakra+Petch`).
+- [x] Install the full `:root` CSS custom properties block from **Section 2.1** and semantic `.tkc-*` *Evrima* CSS classes (`border-radius <= 2px`, zero `box-shadow`, zero neon pills).
 
-### Phase 2 — Left-Aligned Lobby Rail & Sharp Modals (`public/index.html` Lines 280–592 & `setupUI`)
-- [ ] Convert `#setup-overlay` (`line 432`) into a full-height left-aligned vertical rail (`width: min(440px, 100vw)`, `rgba(11, 14, 12, 0.75)`, `blur(6px)`, `border-right: 1px solid var(--border-bone-hairline)`).
-- [ ] Shift `updateMenuDiorama()` camera framing slightly so the live dinosaur stands in the clear right-hand ~65% of the screen behind ground-level fog.
-- [ ] Refactor `#species-group`, `#skin-group`, `#bot-count-group`, `#mp-growth-group`, `#respawn-mode-group`, `#solo-slots-grid`, `#mp-panel`, and `#start-match-btn` (`renderSoloSlotsUI`, lines 4077–4143) to flat hairline rows, `#3B4D3B` active selections, `2px` square skin swatches, and chamfered CTA geometry.
-- [ ] Restyle `#trait-modal`, `#guide-modal` (including `GUIDE_SECTIONS` HTML strings at lines 5471–5648), `#death-overlay`, and `#dev-panel` to `--bg-canopy` / `--bg-earth-bark` with `1px` bone hairlines and `0–2px` sharp edges. Relocate the retired desktop control reference strictly inside `GUIDE_SECTIONS.survival`.
+### Phase 2 — Left-Aligned Lobby Rail & Sharp Modals (`public/index.html`)
+- [x] Convert `#setup-overlay` into a full-height left-aligned vertical rail (`width: min(440px, 100vw)`, `rgba(11, 14, 12, 0.75)`, `blur(6px)`, `1px` bone border) over the live 3D Hell Creek diorama.
+- [x] Restyle `#trait-modal`, `#guide-modal`, `#death-overlay`, and `#dev-panel` to `--bg-canopy` / `--bg-earth-bark` with `1px` bone hairlines and `0–2px` sharp edges.
 
-### Phase 3 — Diegetic SVG HUD & `0.45` Mobile Ergonomics (`public/index.html` Lines 53–278 & `updateHUD`)
-- [ ] Replace `#hud-layer` text cards (lines 58–247) with:
-  - Bottom-left diegetic SVG vital cluster: diamond Health/Bleed crest, tapered Stamina blade (`3px->1px`), Hunger & Thirst `34px` `45°` SVG diamonds, 3 geometric Nutrient pips (`A/B/C`), and `2px` Ontogeny hairline with stage ticks.
-  - Top-center frameless `1px` feathered `#sense-compass` horizon hairline + directional SVG markers.
-  - Top-right `32px` (mobile `48px`) ghost SVG utility triggers + `22px` etched status glyphs (zero emojis, zero pill borders).
-  - Compact `#interact-prompt` (`[E]` bone glyph).
-- [ ] Refactor `#mobile-controls` (`lines 249–278`) so `#touch-stick-base` (`112px`), `#touch-attack-btn` (`62px`), `#touch-special-btn` (`52px`), and all secondary controls (`>= 48px × 48px`) sit in comfortable thumb arcs using `env(safe-area-inset-*)` and `opacity: 0.45` bone-white SVG line art.
-- [ ] Update `updateHUD(dt)` (`line 4570+`) to animate SVG `stroke-dashoffset`, bleed clip-rect heights, stamina blade idle-fade (`opacity: 0.18`), 3-nutrient diamond pips + Thriving rim lock, and `#hud-pack-badge` SVG chevron visibility.
+### Phase 3 — Diegetic SVG HUD & `0.45` Mobile Ergonomics (`public/index.html`)
+- [x] Replace `#hud-layer` text cards with the bottom-left diegetic SVG vital cluster, top-center `1px` feathered `#sense-compass` hairline, top-right ghost SVG utility strip, and `>= 48px` `0.45`-opacity mobile thumb-arc controls.
 
-### Phase 4 — 3D Material Grit, `onBeforeCompile` Shaders, Atmosphere & Live GLB Hot-Swap (`public/index.html`)
-- [ ] Add `renderer.toneMapping = THREE.ACESFilmicToneMapping`, `toneMappingExposure = 0.92`, `renderer.outputEncoding = THREE.sRGBEncoding`, and mobile pixel-ratio/shadow-map caps inside `initScene()`.
-- [ ] Update `SKINS` (`lines 611–617`) and `getSkinTexture()` (`line 1160+`) to desaturated countershaded palettes, realistic shadowed slit-pupil eyes, and cached `256×256` scale/bark/mud `bumpMap` + `roughnessMap` detail textures.
-- [ ] Smooth vertex normals across organic body/tail/neck rings in `createSculptedTorsoGeo` / `createDinoRig` so tail bases render without octagonal facet seams, and wire live GLB hot-swap on load completion over the instant `createDinoRig()` fallback.
-- [ ] Update terrain vertex colors, river plane, redwood/cypress foliage palettes, and ferns inside `buildWorld()` (`lines 2976–3200`) to grounded Maastrichtian mud/olive/bark hex values, adding `onBeforeCompile` micro-grit, `WATER_Y` shoreline mud wetness (`0.92 -> 0.18` roughness + albedo darkening), GPU vertex wind sway on instanced ferns/reeds/crowns, dual-wave perturbed river normals, and drifting ground-level swamp mist ribbons.
-- [ ] Update `updateWorldEnvironment(dt)` (`lines 4247–4297`) with the murky `FogExp2` schedule (`0.0072–0.0235`), low cool `HemisphereLight` (`0.20–0.42`) vs. high-contrast `DirectionalLight` (`1.15`), and the zero-pass GLSL Night Vision shader (`uNightVision`, `uTime`, `uNightOrigin`, `uNightRange` `36m`/`54m`) + thin dark peripheral `#night-vignette` (zero CSS `backdrop-filter`) + tapetum eye glint.
+### Phase 4 — v3.2 Sunlit Valley, 3-Layer Vegetation, Seamless Ground Splatting, Cliffs & Dino Polish
+- [ ] **Pillar 1 (3-Layer Instanced Vegetation & Branching Canopies):**
+  - Build `3,500–4,500` instanced crossed grass/sedge star tufts (`512×512` alpha-cutout blades, upward-blended normals, GPU wind sway, automatic distance fade-out).
+  - Build `500–700` instanced dense waist-high broadleaf understory bushes packed along riverbanks, forest floors, and cliff bases for ambush cover.
+  - Retire `ConeGeometry` tree stacks and replace with **forked/angled branching trunks** + **billowing overlapping alpha-cutout leaf-card canopy clouds** (`alphaTest` custom depth material for real dappled ground shadows).
+- [ ] **Pillar 2 (Seamless Multi-Biome Ground Splatting):**
+  - Replace the periodic sine-wave soil generator with **true tileable fBM value noise** (zero curly loop artifacts).
+  - Splice 4 distinct ground surfaces (riverbank sand/pebbles, damp forest humus/leaf-litter, olive meadow turf, and steep slope cliff rock) with dual-scale anti-tiling in `applyEvrimaWorldShader`.
+- [ ] **Pillar 3 (Sunlit Sky Dome, Crisp Daytime Lighting & Reflective Water):**
+  - Add a procedural **sunlit atmospheric sky dome** synced to `worldTime` / weather, raise `toneMappingExposure` to `1.08`, and apply the **Section 3.3** sunlit daytime lighting table (`#B8C8C4` horizon mist, `FogExp2 0.0042`, `sunLight 1.75`, `hemiLight 0.58`).
+  - Upgrade `applyWaterShader` with Fresnel sky reflection, dark shoreline canopy reflection tint, and shallow-water bank translucency.
+- [ ] **Pillar 4 (Craggy Cliff Outcrops & Layered Horizon):**
+  - Sculpt rough, terraced sandstone/limestone cliff faces and ledges along the valley perimeter and river bends, and place ridge-top trees above the bluffs.
+- [ ] **Pillar 5 (Countershaded Dinosaur Skins, Crevice AO & Jaw Seam Polish):**
+  - Upgrade `SKINS` and `getGlbAtlasTexture` with high-contrast pale belly/throat countershading, crisp dorsal mottling, and deeper baked crease AO so `1024×1024` Voronoi scale plates pop cleanly.
+  - Fix the juvenile *T. rex* lower-jaw seam and subtly sharpen dorsal ridge / thigh contours in `scripts/generate_paleo_glbs.js` (strictly within the mobile triangle budget) and regenerate `.glb` assets.
 
 ### Phase 5 — Automated Verification & Multi-Viewport QA
-- [ ] Verify zero banned Tailwind/CSS patterns remain via regex audit:
-  ```bash
-  rg -n "rounded-(md|lg|xl|2xl|3xl|full)|bg-stone-|box-shadow:.*34px|Chakra Petch|amber-glow|cdn\.tailwindcss\.com" public/index.html
-  ```
-  *(Expect `0` matches except explicitly documented geometric comments if any.)*
-- [ ] Run `npm test` and confirm **all** checks pass cleanly (valid JS syntax, all static DOM IDs matched, multiplayer & `/healthz` checks, `STYLE_GUIDE.md` & `ATTRIBUTION.md` checks, `optimize_dino.py --self-test`, and `speciesConfig.js` / GLB validation intact).
-- [ ] Run live browser & screenshot QA at `1280×800` desktop and `375×667` mobile: verify zero console/page errors, `border-radius <= 2px` across computed styles, left-rail lobby framing over foggy *T. rex* diorama, diegetic HUD vessels, `>= 48px` `0.45`-opacity touch controls, smooth shaded/hot-swapped dinos, wet riverbanks, swamp mist, and Night Vision `[N]` Fresnel rim-contour atmosphere.
+- [ ] Verify zero banned Tailwind/CSS patterns and zero texture-quality downgrade toggles remain.
+- [ ] Run `npm test` and confirm **all** checks pass cleanly.
+- [ ] Run live browser & screenshot QA at desktop and `375×667` mobile: verify zero console/page errors, lush 3-layer vegetation, dappled leaf shadows, zero terrain tiling loops, sunlit misty valley horizon, reflective water, countershaded dinosaurs with fixed jaw seam, and clean *Evrima* HUD.
 
 ---
 
@@ -448,7 +452,7 @@ Because **Thy Kingdom Come** generates Hell Creek terrain, river channels, dawn 
 3. **Gritty Material & Texture Normalization:**
    - Strip glossy clearcoat, high specular intensities, and oversaturated "plastic toy" colors during Blender normalization (`scripts/optimize_dino.py`) and procedural atlas generation (`scripts/generate_paleo_glbs.js`).
    - Clamp PBR roughness into **`0.75–0.92`** (`0.84` default for osteoderms, dry hide, and fibrous plumage; localized `0.32` roughness mask permitted strictly on wet corneas/teeth/claws) with **`Metallic = 0.0`**.
-   - Grade diffuse albedo into desaturated Maastrichtian earth tones: muddy umber (`#3E3227`), olive drab (`#363E29`), weathered slate (`#3E484B`), pale bone (`#8E8B74`), and dried-blood accents (`#9E2A2B`).
+   - Grade diffuse albedo into naturalistic Maastrichtian earth tones with **high-contrast countershading**: pale sandy-bone bellies and throats (`#CEC3A6`–`#DFD2B8`) contrasting against olive drab (`#6C7354`), weathered slate (`#6E7778`), warm umber/ochre (`#9B6B46` / `#B8986E`), deep dorsal mottling, baked crevice AO, and dried-blood accents (`#9E2A2B`). Keep jaw-to-snout hinge seams flush and dorsal osteoderm ridges cleanly articulated within the triangle budget.
    - Embed **single PNG or WebP atlases (`1024×1024` max for adults; `512×512` max for juveniles/small species; `256×256` for LOD1)** directly inside each `.glb` so directional sun rays and swamp mist carve scale ridges without wasting polygon count or external HTTP requests.
 
 ---

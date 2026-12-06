@@ -279,9 +279,9 @@ function buildNeutralAtlasPng(speciesId) {
   const rgba = Buffer.alloc(W * H * 4);
 
   const palettes = {
-    trex: { dorsal: [48, 52, 36], flank: [78, 72, 54], belly: [142, 134, 112], crest: [112, 82, 46] },
-    dakotaraptor: { dorsal: [54, 42, 32], flank: [92, 68, 48], belly: [152, 138, 116], crest: [128, 74, 42] },
-    triceratops: { dorsal: [50, 56, 54], flank: [76, 80, 74], belly: [134, 134, 122], crest: [114, 68, 52] }
+    trex: { dorsal: [68, 74, 52], flank: [108, 115, 84], belly: [206, 195, 166], crest: [166, 122, 60] },
+    dakotaraptor: { dorsal: [72, 54, 40], flank: [142, 102, 68], belly: [214, 198, 170], crest: [184, 90, 50] },
+    triceratops: { dorsal: [74, 82, 82], flank: [110, 119, 120], belly: [199, 201, 190], crest: [148, 67, 72] }
   };
   const pal = palettes[speciesId] || palettes.trex;
   const seed = speciesId.charCodeAt(0) * 97 + speciesId.length * 31;
@@ -901,7 +901,7 @@ function getSpeciesConfig(speciesId, isLod1) {
         Neck_02: [0, 3.55, 2.95],
         Head: [0, 3.82, 3.50],
         Snout: [0, 3.82, 4.15],
-        Jaw: [0, 3.55, 3.65],
+        Jaw: [0, 3.60, 3.62],
         Frill: [0, 4.02, 3.35],
         Eye_L: [0.41, 3.98, 3.92],
         Eye_R: [-0.41, 3.98, 3.92],
@@ -922,21 +922,21 @@ function getSpeciesConfig(speciesId, isLod1) {
       },
       // Tail tip -> Tail -> Pelvis -> Waist -> Torso -> Neck -> Head -> Snout tip
       spineKeys: [
-        { s: 0.00, y: 2.80, z: -5.56, rx: 0.05, rTop: 0.07, rBot: 0.06, ridge: 0.01 },
-        { s: 0.08, y: 2.83, z: -4.75, rx: 0.13, rTop: 0.16, rBot: 0.14, ridge: 0.02 },
-        { s: 0.17, y: 2.88, z: -3.70, rx: 0.23, rTop: 0.28, rBot: 0.25, ridge: 0.03 },
-        { s: 0.26, y: 2.96, z: -2.45, rx: 0.35, rTop: 0.44, rBot: 0.40, ridge: 0.04 },
-        { s: 0.34, y: 3.06, z: -1.30, rx: 0.52, rTop: 0.62, rBot: 0.56, ridge: 0.05 },
-        { s: 0.42, y: 3.12, z: -0.35, rx: 0.68, rTop: 0.72, rBot: 0.66, ridge: 0.06 }, // Pelvis/hips
-        { s: 0.49, y: 3.16, z: 0.42, rx: 0.58, rTop: 0.64, rBot: 0.56, ridge: 0.05 },  // Lumbar waist tuck
-        { s: 0.58, y: 3.10, z: 1.35, rx: 0.76, rTop: 0.76, rBot: 0.88, ridge: 0.06 },  // Deep ribcage
-        { s: 0.66, y: 3.18, z: 2.15, rx: 0.62, rTop: 0.66, rBot: 0.72, ridge: 0.05 },  // Pectoral collar
-        { s: 0.73, y: 3.44, z: 2.75, rx: 0.44, rTop: 0.48, rBot: 0.46, ridge: 0.04 },  // Lower neck S-curve
-        { s: 0.79, y: 3.74, z: 3.22, rx: 0.40, rTop: 0.42, rBot: 0.38, ridge: 0.03 },  // Upper neck
-        { s: 0.84, y: 3.88, z: 3.62, rx: 0.47, rTop: 0.46, rBot: 0.30, ridge: 0.03 },  // Temporal cheek cranium
-        { s: 0.89, y: 3.86, z: 4.02, rx: 0.36, rTop: 0.41, rBot: 0.25, ridge: 0.04 },  // Orbit / brow
-        { s: 0.95, y: 3.80, z: 4.55, rx: 0.28, rTop: 0.32, rBot: 0.21, ridge: 0.03 },  // Deep maxilla snout
-        { s: 1.00, y: 3.76, z: 4.98, rx: 0.19, rTop: 0.21, rBot: 0.14, ridge: 0.01 }   // Premaxilla snout tip
+        { s: 0.00, y: 2.80, z: -5.56, rx: 0.05, rTop: 0.07, rBot: 0.06, ridge: 0.015 },
+        { s: 0.08, y: 2.83, z: -4.75, rx: 0.13, rTop: 0.16, rBot: 0.14, ridge: 0.03 },
+        { s: 0.17, y: 2.88, z: -3.70, rx: 0.23, rTop: 0.28, rBot: 0.25, ridge: 0.045 },
+        { s: 0.26, y: 2.96, z: -2.45, rx: 0.35, rTop: 0.44, rBot: 0.40, ridge: 0.06 },
+        { s: 0.34, y: 3.06, z: -1.30, rx: 0.52, rTop: 0.62, rBot: 0.56, ridge: 0.075 },
+        { s: 0.42, y: 3.12, z: -0.35, rx: 0.68, rTop: 0.72, rBot: 0.66, ridge: 0.09 }, // Pelvis/hips
+        { s: 0.49, y: 3.16, z: 0.42, rx: 0.58, rTop: 0.64, rBot: 0.56, ridge: 0.075 },  // Lumbar waist tuck
+        { s: 0.58, y: 3.10, z: 1.35, rx: 0.76, rTop: 0.76, rBot: 0.88, ridge: 0.09 },  // Deep ribcage
+        { s: 0.66, y: 3.18, z: 2.15, rx: 0.62, rTop: 0.66, rBot: 0.72, ridge: 0.075 },  // Pectoral collar
+        { s: 0.73, y: 3.44, z: 2.75, rx: 0.44, rTop: 0.48, rBot: 0.46, ridge: 0.06 },  // Lower neck S-curve
+        { s: 0.79, y: 3.74, z: 3.22, rx: 0.40, rTop: 0.42, rBot: 0.38, ridge: 0.045 },  // Upper neck
+        { s: 0.84, y: 3.88, z: 3.62, rx: 0.47, rTop: 0.46, rBot: 0.30, ridge: 0.045 },  // Temporal cheek cranium
+        { s: 0.89, y: 3.86, z: 4.02, rx: 0.36, rTop: 0.41, rBot: 0.25, ridge: 0.058 },  // Orbit / brow
+        { s: 0.95, y: 3.80, z: 4.55, rx: 0.28, rTop: 0.32, rBot: 0.21, ridge: 0.045 },  // Deep maxilla snout
+        { s: 1.00, y: 3.76, z: 4.98, rx: 0.19, rTop: 0.21, rBot: 0.14, ridge: 0.015 }   // Premaxilla snout tip
       ]
     };
   }
@@ -1032,20 +1032,20 @@ function getSpeciesConfig(speciesId, isLod1) {
       Wing_R: [-0.86, 0.96, 1.24]
     },
     spineKeys: [
-      { s: 0.00, y: 1.52, z: -4.38, rx: 0.08, rTop: 0.08, rBot: 0.07, ridge: 0.01 },
-      { s: 0.08, y: 1.62, z: -3.90, rx: 0.18, rTop: 0.20, rBot: 0.18, ridge: 0.02 },
-      { s: 0.17, y: 1.84, z: -3.25, rx: 0.32, rTop: 0.36, rBot: 0.32, ridge: 0.03 },
-      { s: 0.26, y: 2.12, z: -2.40, rx: 0.48, rTop: 0.54, rBot: 0.48, ridge: 0.04 },
-      { s: 0.35, y: 2.30, z: -1.45, rx: 0.72, rTop: 0.68, rBot: 0.64, ridge: 0.05 }, // Rump / pelvis
-      { s: 0.44, y: 2.36, z: -0.55, rx: 0.88, rTop: 0.76, rBot: 0.80, ridge: 0.05 }, // Deep barrel belly
-      { s: 0.54, y: 2.34, z: 0.42, rx: 0.96, rTop: 0.82, rBot: 0.88, ridge: 0.06 },  // Massive ribcage
-      { s: 0.63, y: 2.38, z: 1.22, rx: 0.84, rTop: 0.78, rBot: 0.76, ridge: 0.05 },  // Muscular shoulder hump
-      { s: 0.71, y: 2.34, z: 1.92, rx: 0.66, rTop: 0.62, rBot: 0.58, ridge: 0.04 },  // Thick bull neck
-      { s: 0.78, y: 2.28, z: 2.58, rx: 0.58, rTop: 0.56, rBot: 0.46, ridge: 0.03 },  // Occipital skull base
-      { s: 0.84, y: 2.26, z: 3.12, rx: 0.54, rTop: 0.52, rBot: 0.36, ridge: 0.03 },  // Jugal / orbit skull
-      { s: 0.90, y: 2.10, z: 3.68, rx: 0.38, rTop: 0.42, rBot: 0.26, ridge: 0.03 },  // Nasal slope
-      { s: 0.96, y: 1.96, z: 4.14, rx: 0.24, rTop: 0.28, rBot: 0.18, ridge: 0.02 },  // Narrow rostrum
-      { s: 1.00, y: 1.88, z: 4.38, rx: 0.14, rTop: 0.16, rBot: 0.12, ridge: 0.01 }
+      { s: 0.00, y: 1.52, z: -4.38, rx: 0.08, rTop: 0.08, rBot: 0.07, ridge: 0.015 },
+      { s: 0.08, y: 1.62, z: -3.90, rx: 0.18, rTop: 0.20, rBot: 0.18, ridge: 0.03 },
+      { s: 0.17, y: 1.84, z: -3.25, rx: 0.32, rTop: 0.36, rBot: 0.32, ridge: 0.045 },
+      { s: 0.26, y: 2.12, z: -2.40, rx: 0.48, rTop: 0.54, rBot: 0.48, ridge: 0.06 },
+      { s: 0.35, y: 2.30, z: -1.45, rx: 0.72, rTop: 0.68, rBot: 0.64, ridge: 0.075 }, // Rump / pelvis
+      { s: 0.44, y: 2.36, z: -0.55, rx: 0.88, rTop: 0.76, rBot: 0.80, ridge: 0.075 }, // Deep barrel belly
+      { s: 0.54, y: 2.34, z: 0.42, rx: 0.96, rTop: 0.82, rBot: 0.88, ridge: 0.09 },  // Massive ribcage
+      { s: 0.63, y: 2.38, z: 1.22, rx: 0.84, rTop: 0.78, rBot: 0.76, ridge: 0.075 },  // Muscular shoulder hump
+      { s: 0.71, y: 2.34, z: 1.92, rx: 0.66, rTop: 0.62, rBot: 0.58, ridge: 0.06 },  // Thick bull neck
+      { s: 0.78, y: 2.28, z: 2.58, rx: 0.58, rTop: 0.56, rBot: 0.46, ridge: 0.045 },  // Occipital skull base
+      { s: 0.84, y: 2.26, z: 3.12, rx: 0.54, rTop: 0.52, rBot: 0.36, ridge: 0.045 },  // Jugal / orbit skull
+      { s: 0.90, y: 2.10, z: 3.68, rx: 0.38, rTop: 0.42, rBot: 0.26, ridge: 0.045 },  // Nasal slope
+      { s: 0.96, y: 1.96, z: 4.14, rx: 0.24, rTop: 0.28, rBot: 0.18, ridge: 0.03 },  // Narrow rostrum
+      { s: 1.00, y: 1.88, z: 4.38, rx: 0.14, rTop: 0.16, rBot: 0.12, ridge: 0.015 }
     ]
   };
 }
@@ -1522,20 +1522,32 @@ function buildLowerJawAndTeeth(mb, spec) {
 
   let jawLen, baseW, baseH, tipW, tipH, tipDrop;
   if (species === 'trex') {
-    jawLen = 1.24; baseW = 0.34; baseH = 0.22; tipW = 0.16; tipH = 0.12; tipDrop = 0.06;
+    jawLen = 1.22; baseW = 0.28; baseH = 0.165; tipW = 0.14; tipH = 0.098; tipDrop = 0.03;
   } else if (species === 'dakotaraptor') {
     jawLen = 0.58; baseW = 0.14; baseH = 0.085; tipW = 0.055; tipH = 0.042; tipDrop = 0.02;
   } else {
     jawLen = 1.26; baseW = 0.34; baseH = 0.22; tipW = 0.12; tipH = 0.11; tipDrop = -0.08;
   }
 
-  const jawStations = [
-    { pos: [0, jawPivot[1] + 0.04, jawPivot[2] - 0.08], rx: baseW * 0.92, rz: baseH * 0.9 },
-    { pos: [0, jawPivot[1] + 0.02, jawPivot[2] + jawLen * 0.25], rx: baseW, rz: baseH },
-    { pos: [0, jawPivot[1] + tipDrop * 0.4, jawPivot[2] + jawLen * 0.62], rx: lerp(baseW, tipW, 0.52), rz: lerp(baseH, tipH, 0.48) },
-    { pos: [0, jawPivot[1] + tipDrop, jawPivot[2] + jawLen], rx: tipW, rz: tipH }
-  ];
-  const jawWeights = (t) => (t < 0.18 ? [['Head', 0.35], ['Jaw', 0.65]] : [['Jaw', 1.0]]);
+  const jawStations = species === 'trex'
+    ? [
+        { pos: [0, jawPivot[1] + 0.05, jawPivot[2] - 0.16], rx: baseW * 0.68, rz: baseH * 0.62 },
+        { pos: [0, jawPivot[1] + 0.05, jawPivot[2] + 0.02], rx: baseW * 0.96, rz: baseH * 0.92 },
+        { pos: [0, jawPivot[1] + 0.03, jawPivot[2] + jawLen * 0.30], rx: baseW, rz: baseH },
+        { pos: [0, jawPivot[1] + tipDrop * 0.45, jawPivot[2] + jawLen * 0.65], rx: lerp(baseW, tipW, 0.55), rz: lerp(baseH, tipH, 0.50) },
+        { pos: [0, jawPivot[1] + tipDrop, jawPivot[2] + jawLen], rx: tipW, rz: tipH }
+      ]
+    : [
+        { pos: [0, jawPivot[1] + 0.04, jawPivot[2] - 0.08], rx: baseW * 0.92, rz: baseH * 0.9 },
+        { pos: [0, jawPivot[1] + 0.02, jawPivot[2] + jawLen * 0.25], rx: baseW, rz: baseH },
+        { pos: [0, jawPivot[1] + tipDrop * 0.4, jawPivot[2] + jawLen * 0.62], rx: lerp(baseW, tipW, 0.52), rz: lerp(baseH, tipH, 0.48) },
+        { pos: [0, jawPivot[1] + tipDrop, jawPivot[2] + jawLen], rx: tipW, rz: tipH }
+      ];
+  const jawWeights = (t) => (
+    species === 'trex' && t < 0.22
+      ? [['Neck_02', 0.22], ['Head', 0.48], ['Jaw', 0.30]]
+      : (t < 0.18 ? [['Head', 0.35], ['Jaw', 0.65]] : [['Jaw', 1.0]])
+  );
   buildLimbChainLoft(mb, jawStations, jawRad, jawWeights, 0.78, 0.94, 'jaw', 0);
 
   // Curved teeth rows on carnivores (omit tiny teeth on LOD1 to save tris)
@@ -1545,9 +1557,9 @@ function buildLowerJawAndTeeth(mb, spec) {
     const tHeight = species === 'trex' ? 0.14 : 0.068;
     const widthCurve = species === 'trex' ? 0.24 : 0.095;
     const zStart = species === 'trex' ? 3.85 : 1.90;
-    const zEnd = species === 'trex' ? 4.84 : 2.38;
+    const zEnd = species === 'trex' ? 4.82 : 2.38;
     const upperY = species === 'trex' ? 3.63 : 1.98;
-    const lowerY = species === 'trex' ? 3.59 : 1.94;
+    const lowerY = species === 'trex' ? 3.61 : 1.94;
 
     for (let i = 0; i < tCount; i += 1) {
       const f = i / (tCount - 1);
@@ -1708,16 +1720,17 @@ function buildTrexDetails(mb, spec) {
     );
   }
 
-  // Subtle dorsal osteoderm/protofeather ridge tufts along neck & anterior back
-  for (let i = 0; i < 6; i += 1) {
-    const z = 2.75 - i * 0.34;
-    const y = 3.68 + Math.max(0, (z - 2.0) * 0.22);
-    const bName = z > 2.2 ? 'Neck_01' : z > 0.9 ? 'Torso' : 'Spine_01';
+  // Dorsal osteoderm/scute ridge along neck, back, pelvis, and tail base
+  for (let i = 0; i < 9; i += 1) {
+    const z = 2.85 - i * 0.56;
+    const spineK = sampleKeyframes(spec.spineKeys, clamp((z + 5.56) / 10.54, 0.05, 0.95));
+    const y = spineK.y + spineK.rTop + (spineK.ridge || 0) * 0.45;
+    const bName = z > 2.45 ? 'Neck_02' : z > 1.85 ? 'Neck_01' : z > 0.90 ? 'Torso' : z > 0.05 ? 'Spine_01' : z > -0.75 ? 'Pelvis' : 'Tail_01';
     mb.addSculptedBlade(
       [
-        { center: [0, y - 0.04, z], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.045, thickScale: 0.09, s: 0.0 },
-        { center: [0, y + 0.14, z - 0.10], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.025, thickScale: 0.06, s: 0.6 },
-        { center: [0, y + 0.22, z - 0.22], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.008, thickScale: 0.02, s: 1.0 }
+        { center: [0, y - 0.04, z], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.038, thickScale: 0.095, s: 0.0 },
+        { center: [0, y + 0.11, z - 0.10], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.022, thickScale: 0.065, s: 0.6 },
+        { center: [0, y + 0.16, z - 0.22], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.007, thickScale: 0.022, s: 1.0 }
       ],
       UV_CREST,
       () => [[bName, 1.0]],

@@ -93,7 +93,7 @@ describe('Thy Kingdom Come smoke tests', () => {
     assert.equal(data.ok, true);
     assert.equal(data.status, 'ok');
     assert.equal(data.game, 'Thy Kingdom Come');
-    assert.equal(data.version, '3.1.0');
+    assert.equal(data.version, '3.2.0');
     assert.equal(typeof data.rooms, 'number');
   });
 
@@ -661,6 +661,7 @@ describe('Thy Kingdom Come smoke tests', () => {
     assert.match(html, /TKC_SPECIES_MANIFEST/);
 
     assert.equal(Object.keys(speciesManifest.STANDARD_ANIMATION_CLIPS).length, 16);
+    assert.ok(speciesManifest.SPECIES_CONFIG.trex.boneScales.Jaw, 'trex Jaw boneScale curve required');
     for (const spId of ['trex', 'dakotaraptor', 'triceratops']) {
       const cfg = speciesManifest.SPECIES_CONFIG[spId];
       assert.ok(cfg, `Missing species manifest for ${spId}`);
@@ -718,10 +719,17 @@ describe('Thy Kingdom Come smoke tests', () => {
       'getGlbGritTextures',
       'PMREMGenerator',
       'reverbConvolver',
-      'callLockTimer'
+      'callLockTimer',
+      'leaf_sprig',
+      'grass_tuft',
+      'grassFadeDist',
+      'uSkyZenith',
+      'customDepthMaterial',
+      'sampleTileableValueNoise'
     ]) {
-      assert.ok(html.includes(requiredToken), `Missing Evrima v3.1.0 token/hook: ${requiredToken}`);
+      assert.ok(html.includes(requiredToken), `Missing Evrima v3.2.0 token/hook: ${requiredToken}`);
     }
+    assert.ok(!html.includes('buildCrownTierGeo'), 'Legacy buildCrownTierGeo cone-stack helper must remain retired');
     assert.doesNotMatch(html, /id="[^"]*texture-quality/i, 'Unexpected texture quality toggle present');
 
     const expectedModels = [

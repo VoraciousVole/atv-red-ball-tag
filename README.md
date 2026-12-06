@@ -1,10 +1,17 @@
-# Thy Kingdom Come (v3.1.0 — Evrima Bioacoustics & High-Res PBR Edition)
+# Thy Kingdom Come (v3.2.0 — Sun-Dappled Evrima Ecosystem & 3-Layer Foliage Edition)
 
 Standalone 3D Hell Creek Dinosaur Survival multiplayer web game powered by Three.js and a zero-dependency Node.js room & WebRTC signaling server, with a Render Blueprint (`render.yaml`) and automated smoke tests.
 
 > **Branch Note:** The `main` branch hosts **Thy Kingdom Come** (live at **https://atv-red-ball-tag.onrender.com**). The `graphics-lab` branch preserves the tank game and must remain untouched.
 
-## What's New in v3.1.0 (Bioacoustics, Call Locks & High-Res PBR)
+## What's New in v3.2.0 (Sun-Dappled Daylight, 3-Layer Foliage & Countershaded Dinosaurs)
+
+- **3-Layer Instanced Vegetation Architecture**: Retired stacked `ConeGeometry` trees in favor of `220` forked/buttressed branching leaf-card trees (including perimeter ridge-line canopies) with `alphaTest` `customDepthMaterial` dappled shadows, **`500` dense broadleaf understory bushes** for crouch ambush cover, and **`3,500` instanced grass/sedge clumps** using upward `(0, 1, 0)` normals and smooth GPU distance shrink culling (`58m`).
+- **Seamless 5-Octave fBM Terrain, Game Trail & Sandstone Cliffs**: Replaced periodic soil waves with `sampleTileableValueNoise`, upgraded the terrain mesh (`128×128`) with smooth multi-biome splatting, cut-bank west hillside bluffs, a winding dirt game trail, multi-ridged canyon rim peaks, and `56` stratified sandstone cliff outcrops.
+- **Atmospheric Sky Dome, Sunlit Contrast & Fresnel River Reflections**: Added a dynamic time-of-day atmospheric `skyDomeMesh` synchronized with brighter `ACESFilmicToneMapping` (`1.08`) sunlit lighting and Schlick Fresnel sky reflections + solar wave glint on Hell Creek water.
+- **High-Contrast Countershaded Skins & Juvenile *T. rex* Jaw Fix**: Tucked the juvenile *T. rex* lower jaw seam (`Jaw` bone scaling + smoothed gular throat transition), sharpened dorsal osteoderm ridges, and upgraded all 5 `1024×1024` skins with luminous pale underbellies, dorsal freckles, warm brow flushes, and crevice AO.
+
+## Highlights from v3.1.0 (Bioacoustics & High-Res PBR)
 
 - **Multi-Layer Web Audio Bioacoustic Call Synth**: Replaced basic calls with a procedural sub-glottal + nonlinear formant vocal tract synthesizer (`SoundEngine.playCall`) using pink `noiseBuffer`, asymmetric `WaveShaperNode` brass saturation, growth-scaled pitch (`8%–120%` Prime), distance lowpass filtering, and a `1.45s` stereo Hell Creek forest slapback `ConvolverNode` across all 12 species×call combinations (*T. rex*, *Dakotaraptor*, *Triceratops*), plus tactile footstep/impact/sniff layers.
 - **Brief Call Animation Locks**: Broadcast (`[1]`) and Threat (`[3]`) calls briefly lock locomotion & combat while executing full-body chest-heaving `Call_Broadcast` / `Call_Threat` animations (cancelled immediately if struck, swimming, or killed), while Friendly (`[2]`) and Distress (`[4]`) calls remain usable on the move with additive head/jaw articulation.
