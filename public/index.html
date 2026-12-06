@@ -932,6 +932,13 @@
       height: 48px;
     }
 
+    #touch-jump-btn {
+      right: 128px;
+      bottom: 16px;
+      width: 48px;
+      height: 48px;
+    }
+
     #touch-sniff-btn {
       right: 6px;
       bottom: 128px;
@@ -1942,6 +1949,12 @@
           </svg>
           <span class="tkc-touch-lbl">EAT</span>
         </button>
+        <button id="touch-jump-btn" type="button" class="tkc-touch-btn" title="Jump">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M7 14l5-5 5 5M7 19l5-5 5 5M12 4v5"/>
+          </svg>
+          <span class="tkc-touch-lbl">JUMP</span>
+        </button>
         <button id="touch-guard-btn" type="button" class="tkc-touch-btn" title="Crouch / Frill Guard">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
             <path d="M12 4l7 3v5c0 4-3 7-7 8-4-1-7-4-7-8V7z"/>
@@ -2287,7 +2300,7 @@
   </div>
 
   <script>
-    window.TKC_CONFIG = {"restUrl":"/api/tkc/v1","legacyRestUrl":"/api/atv-tag/v1","version":"3.2.0"};
+    window.TKC_CONFIG = {"restUrl":"/api/tkc/v1","legacyRestUrl":"/api/atv-tag/v1","version":"3.3.0"};
   </script>
   <script>
     (function () {
@@ -3020,6 +3033,48 @@
               attack: 0.006,
               peak: inWater ? 0.28 : (0.12 + weight * 0.10)
             });
+          } catch (e) {}
+        }
+        playJump(wx, wz, mass, isLanding = false, inWater = false) {
+          if (!this.ctx || this.muted) return;
+          const hearingRange = (weatherState === 'rain' ? 0.72 : 1) * (35 + Math.sqrt(mass) * 1.6);
+          const spatial = this.computePanAndGain(wx, 0, wz, hearingRange);
+          if (!spatial || spatial.gain <= 0.01) return;
+          try {
+            const t = this.ctx.currentTime;
+            const weight = Math.min(1, Math.sqrt(mass) / 85);
+            if (!isLanding) {
+              const bus = this.createSpatialBus(spatial.pan, spatial.gain * (0.26 + weight * 0.18), spatial.gain * weight * 0.12, spatial.distRatio);
+              const fStart = Math.max(48, 130 - weight * 55);
+              const fEnd = Math.max(75, 210 - weight * 70);
+              this._spawnOscVoice(bus, t, 0.14 + weight * 0.04, {
+                f0: fStart,
+                f1: fEnd,
+                type: 'triangle',
+                attack: 0.01,
+                peak: 0.42,
+                sustainRatio: 0.28
+              });
+              this._spawnNoiseVoice(bus, t, 0.12, {
+                f0: inWater ? 680 : 280,
+                fMid: inWater ? 1450 : 620,
+                f1: 180,
+                Q: inWater ? 1.2 : 0.95,
+                attack: 0.006,
+                peak: inWater ? 0.26 : (0.14 + weight * 0.10)
+              });
+            } else {
+              this.playFootstep(wx, wz, mass * 1.25, inWater);
+              const bus = this.createSpatialBus(spatial.pan, spatial.gain * (0.34 + weight * 0.30), spatial.gain * weight * 0.18, spatial.distRatio);
+              this._spawnOscVoice(bus, t, 0.18 + weight * 0.10, {
+                f0: Math.max(32, 92 - weight * 42),
+                f1: 22,
+                type: 'sine',
+                attack: 0.008,
+                peak: 0.35 + weight * 0.38,
+                sustainRatio: 0.22
+              });
+            }
           } catch (e) {}
         }
         playImpact(wx, wz, heavy) {
@@ -6219,6 +6274,7 @@
         if (!dino.alive) return 'Death';
         if (dino.action === 'bite') return 'Bite_Attack';
         if (dino.action === 'special' || dino.action === 'pounce_latch') return 'Secondary_Attack';
+        if (!dino.grounded || dino.gait === 'jump' || dino.action === 'jump') return 'Jump';
         if (dino.action === 'eat') return 'Eat';
         if (dino.action === 'drink') return 'Drink';
         if (dino.resting || dino.sleeping) return 'Rest_Sleep';
@@ -6254,6 +6310,8 @@
 
           this.pos = new THREE.Vector3(startX, getTerrainHeight(startX, startZ), startZ);
           this.vel = new THREE.Vector3();
+          this.velY = 0;
+          this.grounded = true;
           this.heading = Math.random() * Math.PI * 2;
           this.lookYaw = this.heading;
           this.speed = 0;
@@ -6262,6 +6320,9 @@
           this.actionTimer = 0;
           this.attackCd = 0;
           this.specialCd = 0;
+          this.jumpCd = 0;
+          this.jumpAnimTimer = 0;
+          this.deadCleanupTimer = -1;
           this.roarBuffTimer = 0;
           this.fleeTimer = 0;
           this.fleeFrom = null;
@@ -6370,6 +6431,10 @@
         die(reason) {
           if (!this.alive) return;
           this.alive = false;
+          this.velY = 0;
+          this.grounded = true;
+          this.jumpCd = 0;
+          this.jumpAnimTimer = 0;
           this.latchedTo = null;
           this.callLockTimer = 0;
           this.callTimer = 0;
@@ -6378,6 +6443,7 @@
             handlePlayerDeath(reason);
           } else {
             this.rig.root.visible = false;
+            if (!this.isRemote) this.deadCleanupTimer = 0.45;
           }
         }
 
@@ -6386,6 +6452,8 @@
           if (this.spawnShield > 0) this.spawnShield = Math.max(0, this.spawnShield - dt);
           if (this.attackCd > 0) this.attackCd = Math.max(0, this.attackCd - dt);
           if (this.specialCd > 0) this.specialCd = Math.max(0, this.specialCd - dt);
+          if (this.jumpCd > 0) this.jumpCd = Math.max(0, this.jumpCd - dt);
+          if (this.jumpAnimTimer > 0) this.jumpAnimTimer = Math.max(0, this.jumpAnimTimer - dt);
           if (this.roarBuffTimer > 0) this.roarBuffTimer = Math.max(0, this.roarBuffTimer - dt);
           if (this.fleeTimer > 0) this.fleeTimer = Math.max(0, this.fleeTimer - dt);
           if (this.actionTimer > 0) {
@@ -6464,9 +6532,18 @@
         updateMovement(dt) {
           if (!this.alive) return;
           if (this.isRemote) {
-            this.pos.lerp(this.netTargetPos || this.pos, Math.min(1, dt * 10));
+            const remoteJumping = (this.gait === 'jump' || this.action === 'jump');
+            this.grounded = !remoteJumping;
+            const prevY = this.pos.y;
+            const targetPos = this.netTargetPos || this.pos;
+            const xzLerp = Math.min(1, dt * 10);
+            const yLerp = Math.min(1, dt * (remoteJumping ? 15 : 10));
+            this.pos.x = THREE.MathUtils.lerp(this.pos.x, targetPos.x, xzLerp);
+            this.pos.y = THREE.MathUtils.lerp(this.pos.y, targetPos.y, yLerp);
+            this.pos.z = THREE.MathUtils.lerp(this.pos.z, targetPos.z, xzLerp);
+            this.velY = dt > 0.001 ? THREE.MathUtils.clamp((this.pos.y - prevY) / dt, -22, 22) : 0;
             this.heading = lerpAngle(this.heading, this.netTargetHeading ?? this.heading, Math.min(1, dt * 10));
-            if (this.speed > 2.2 && this.gait !== 'swim') {
+            if (this.speed > 2.2 && this.gait !== 'swim' && !remoteJumping) {
               this.animPhase += dt * (this.gait === 'sprint' ? 11.5 : 7.2);
               const half = Math.floor(this.animPhase / Math.PI);
               if (half !== this.lastStepHalf) {
@@ -6556,13 +6633,18 @@
           }
 
           const waterDepth = getWaterDepth(this.pos.x, this.pos.z);
-          const swimming = waterDepth > (this.rig.root.scale.y * 0.72);
+          const swimming = waterDepth > (this.rig.root.scale.y * 0.72) && (this.grounded || this.velY <= 0);
           if (swimming) this.callLockTimer = 0;
           const callLocked = this.callLockTimer > 0 && !swimming;
           if (callLocked) {
             moveX = 0;
             moveZ = 0;
             wantSprint = false;
+          }
+
+          // Agile AI Dakotaraptor occasional bounding leap during high-stamina chases
+          if (!this.isPlayer && !this.isDummy && this.species === 'dakotaraptor' && this.grounded && this.jumpCd <= 0 && wantSprint && this.stamina > 50 && !swimming && !callLocked && Math.random() < dt * 0.18) {
+            performJump(this);
           }
 
           const moving = !callLocked && Math.hypot(moveX, moveZ) > 0.08;
@@ -6587,11 +6669,15 @@
             this.stamina = Math.min(100, this.stamina + dt * 15 * effectiveStamRegen);
           } else if (moving) {
             const targetHeading = Math.atan2(moveX, moveZ);
-            const turnMult = this.crouching ? 1.55 : wantSprint ? 0.78 : 1.0;
+            const turnMult = !this.grounded ? 0.48 : (this.crouching ? 1.55 : wantSprint ? 0.78 : 1.0);
             this.heading = rotateTowards(this.heading, targetHeading, this.stats.turnRate * turnMult * dt);
 
             let maxSpd = this.stats.trotSpeed;
-            if (swimming) {
+            if (!this.grounded) {
+              maxSpd = Math.max(this.speed, this.stats.walkSpeed * 1.05);
+              this.gait = 'jump';
+              if (this.action === 'none') this.action = 'jump';
+            } else if (swimming) {
               maxSpd = this.stats.walkSpeed * 1.15 * this.stats.swimMult;
               this.gait = 'swim';
               this.stamina = Math.max(0, this.stamina - dt * 5.2 * this.stats.stamDrainMult);
@@ -6612,7 +6698,11 @@
             }
 
             const align = Math.max(0.25, Math.cos(angleDiff(this.heading, targetHeading)));
-            this.speed = THREE.MathUtils.lerp(this.speed, maxSpd * align, Math.min(1, dt * 6.5));
+            this.speed = THREE.MathUtils.lerp(this.speed, maxSpd * align, Math.min(1, dt * (this.grounded ? 6.5 : 2.8)));
+          } else if (!this.grounded) {
+            this.speed = THREE.MathUtils.lerp(this.speed, 0, Math.min(1, dt * 1.2));
+            this.gait = 'jump';
+            if (this.action === 'none') this.action = 'jump';
           } else {
             this.speed = THREE.MathUtils.lerp(this.speed, 0, Math.min(1, dt * (callLocked ? 16 : 8)));
             this.gait = swimming ? 'swim' : (!callLocked && this.crouching ? 'crouch' : 'idle');
@@ -6651,14 +6741,44 @@
 
           const terrainY = getTerrainHeight(this.pos.x, this.pos.z);
           if (swimming) {
+            this.grounded = true;
+            this.velY = 0;
             const swimY = Math.max(terrainY, WATER_Y - this.rig.root.scale.y * 1.25);
             this.pos.y = THREE.MathUtils.lerp(this.pos.y, swimY, Math.min(1, dt * 8));
+          } else if (!this.grounded || this.velY > 0) {
+            this.pos.y += this.velY * dt;
+            this.velY -= 22.0 * dt;
+            if (this.pos.y <= terrainY && this.velY <= 0) {
+              const impactSpeed = Math.abs(this.velY);
+              this.pos.y = terrainY;
+              this.velY = 0;
+              this.grounded = true;
+              this.jumpCd = Math.max(this.jumpCd, 0.16);
+              this.jumpAnimTimer = 0;
+              if (this.action === 'jump') {
+                this.action = 'none';
+                this.actionTimer = 0;
+              }
+              if (this.gait === 'jump') {
+                this.gait = moving ? (wantSprint ? 'sprint' : 'trot') : 'idle';
+              }
+              const inWater = waterDepth > 0.05;
+              sound.playJump(this.pos.x, this.pos.z, this.stats.mass, true, inWater);
+              if (this.stats.mass > 420) {
+                emitSoundRipple(this.pos.x, this.pos.z, 'step_heavy', this.id);
+                const distToCam = camera ? camera.position.distanceTo(this.pos) : 999;
+                if (distToCam < 38) {
+                  const weightFactor = Math.min(1, (this.stats.mass - 420) / 5500);
+                  addCameraShake((0.18 + weightFactor * 0.42) * Math.max(0.25, 1 - distToCam / 38) * Math.min(1.2, impactSpeed / 5.5));
+                }
+              }
+            }
           } else {
             this.pos.y = THREE.MathUtils.lerp(this.pos.y, terrainY, Math.min(1, dt * 16));
           }
 
           // Footstep audio, camera shake & directional ripple emission
-          if (this.speed > 2.2 && !swimming) {
+          if (this.speed > 2.2 && !swimming && this.grounded) {
             this.animPhase += dt * (this.gait === 'sprint' ? 11.5 : 7.2);
             const half = Math.floor(this.animPhase / Math.PI);
             if (half !== this.lastStepHalf) {
@@ -6927,6 +7047,12 @@
               rig.modelRoot.visible = !useLod1;
             }
             rig.mixer.update(dt);
+            if (rig.modelRoot) {
+              const targetAirPitch = (!this.grounded || clipName === 'Jump')
+                ? THREE.MathUtils.clamp(-this.velY * 0.026, -0.22, 0.18)
+                : 0;
+              rig.modelRoot.rotation.x = THREE.MathUtils.lerp(rig.modelRoot.rotation.x || 0, targetAirPitch, Math.min(1, dt * 12));
+            }
             if (rig.boneMap && rig.boneMap.Jaw) {
               if (!rig._restJawQuat) rig._restJawQuat = rig.boneMap.Jaw.quaternion.clone();
               if (this.callTimer > 0 && (this.action === 'call2' || this.action === 'call4') && (this.speed >= 1.2 || this.gait === 'swim')) {
@@ -6949,6 +7075,7 @@
 
           if (this.sleeping) {
             rig.pelvis.position.y = THREE.MathUtils.lerp(rig.pelvis.position.y, 0.56, dt * 6);
+            rig.pelvis.rotation.x = THREE.MathUtils.lerp(rig.pelvis.rotation.x || 0, 0, dt * 6);
             rig.pelvis.rotation.z = THREE.MathUtils.lerp(rig.pelvis.rotation.z, 0.35, dt * 6);
             rig.neckPivot.rotation.x = THREE.MathUtils.lerp(rig.neckPivot.rotation.x, 0.45, dt * 6);
             rig.neckPivot.rotation.y = THREE.MathUtils.lerp(rig.neckPivot.rotation.y, 0.75, dt * 6);
@@ -6961,6 +7088,7 @@
           }
           if (this.resting) {
             rig.pelvis.position.y = THREE.MathUtils.lerp(rig.pelvis.position.y, 0.78, dt * 6);
+            rig.pelvis.rotation.x = THREE.MathUtils.lerp(rig.pelvis.rotation.x || 0, 0, dt * 6);
             rig.pelvis.rotation.z = THREE.MathUtils.lerp(rig.pelvis.rotation.z, 0, dt * 6);
             rig.neckPivot.rotation.x = Math.sin(ph) * 0.04;
             rig.neckPivot.rotation.y = Math.sin(ph * 0.5) * 0.14;
@@ -6974,32 +7102,50 @@
 
           rig.pelvis.rotation.z = THREE.MathUtils.lerp(rig.pelvis.rotation.z, 0, dt * 8);
           const basePelvisY = getBasePelvisY(this.species, this.growth);
-          const crouchOffset = this.crouching ? -0.35 : 0;
-          const limpDip = this.fractureTimer > 0 ? Math.max(0, Math.sin(ph)) * 0.18 : 0;
-          rig.pelvis.position.y = THREE.MathUtils.lerp(rig.pelvis.position.y, basePelvisY + crouchOffset + Math.abs(Math.sin(ph)) * 0.12 * spdRatio - limpDip, dt * 12);
-
-          // Legs stride + crouched knee bend
-          const stride = 0.65 * Math.min(1.15, spdRatio + 0.05);
-          const crouchThigh = this.crouching ? -0.42 : 0;
-          const crouchShin = this.crouching ? 0.82 : 0;
-          rig.legL.thighPivot.rotation.x = Math.sin(ph) * stride + crouchThigh;
-          rig.legR.thighPivot.rotation.x = -Math.sin(ph) * stride + crouchThigh;
-          rig.legL.shinPivot.rotation.x = Math.max(0, -Math.cos(ph) * stride * 0.6) + crouchShin;
-          rig.legR.shinPivot.rotation.x = Math.max(0, Math.cos(ph) * stride * 0.6) + crouchShin;
-
-          if (isQuad) {
-            const crouchArm = this.crouching ? -0.32 : 0;
-            rig.armL.armPivot.rotation.x = -Math.sin(ph) * stride * 0.85 + crouchArm;
-            rig.armR.armPivot.rotation.x = Math.sin(ph) * stride * 0.85 + crouchArm;
+          const isJumpingPose = (!this.grounded || this.gait === 'jump' || this.action === 'jump');
+          if (isJumpingPose) {
+            const targetPitch = THREE.MathUtils.clamp(-this.velY * 0.028, -0.22, 0.18);
+            rig.pelvis.rotation.x = THREE.MathUtils.lerp(rig.pelvis.rotation.x || 0, targetPitch, Math.min(1, dt * 12));
+            rig.pelvis.position.y = THREE.MathUtils.lerp(rig.pelvis.position.y, basePelvisY + 0.12, dt * 12);
+            rig.legL.thighPivot.rotation.x = THREE.MathUtils.lerp(rig.legL.thighPivot.rotation.x, -0.62, dt * 14);
+            rig.legR.thighPivot.rotation.x = THREE.MathUtils.lerp(rig.legR.thighPivot.rotation.x, -0.62, dt * 14);
+            rig.legL.shinPivot.rotation.x = THREE.MathUtils.lerp(rig.legL.shinPivot.rotation.x, 1.15, dt * 14);
+            rig.legR.shinPivot.rotation.x = THREE.MathUtils.lerp(rig.legR.shinPivot.rotation.x, 1.15, dt * 14);
+            const airArmX = isQuad ? -0.55 : (this.species === 'dakotaraptor' ? -0.42 : 0.32);
+            rig.armL.armPivot.rotation.x = THREE.MathUtils.lerp(rig.armL.armPivot.rotation.x, airArmX, dt * 12);
+            rig.armR.armPivot.rotation.x = THREE.MathUtils.lerp(rig.armR.armPivot.rotation.x, airArmX, dt * 12);
+            rig.tailBase.rotation.y = THREE.MathUtils.lerp(rig.tailBase.rotation.y, 0, dt * 10);
+            rig.tailMid.rotation.y = THREE.MathUtils.lerp(rig.tailMid.rotation.y, 0, dt * 10);
+            rig.tailTip.rotation.y = THREE.MathUtils.lerp(rig.tailTip.rotation.y, 0, dt * 10);
           } else {
-            rig.armL.armPivot.rotation.x = 0.35 + Math.sin(ph) * 0.25 * spdRatio;
-            rig.armR.armPivot.rotation.x = 0.35 - Math.sin(ph) * 0.25 * spdRatio;
-          }
+            rig.pelvis.rotation.x = THREE.MathUtils.lerp(rig.pelvis.rotation.x || 0, 0, Math.min(1, dt * 10));
+            const crouchOffset = this.crouching ? -0.35 : 0;
+            const limpDip = this.fractureTimer > 0 ? Math.max(0, Math.sin(ph)) * 0.18 : 0;
+            rig.pelvis.position.y = THREE.MathUtils.lerp(rig.pelvis.position.y, basePelvisY + crouchOffset + Math.abs(Math.sin(ph)) * 0.12 * spdRatio - limpDip, dt * 12);
 
-          // Tail balance sway
-          rig.tailBase.rotation.y = Math.sin(ph * 0.85) * (0.1 + 0.14 * spdRatio);
-          rig.tailMid.rotation.y = Math.sin(ph * 0.85 - 0.6) * (0.12 + 0.16 * spdRatio);
-          rig.tailTip.rotation.y = Math.sin(ph * 0.85 - 1.2) * (0.14 + 0.18 * spdRatio);
+            // Legs stride + crouched knee bend
+            const stride = 0.65 * Math.min(1.15, spdRatio + 0.05);
+            const crouchThigh = this.crouching ? -0.42 : 0;
+            const crouchShin = this.crouching ? 0.82 : 0;
+            rig.legL.thighPivot.rotation.x = Math.sin(ph) * stride + crouchThigh;
+            rig.legR.thighPivot.rotation.x = -Math.sin(ph) * stride + crouchThigh;
+            rig.legL.shinPivot.rotation.x = Math.max(0, -Math.cos(ph) * stride * 0.6) + crouchShin;
+            rig.legR.shinPivot.rotation.x = Math.max(0, Math.cos(ph) * stride * 0.6) + crouchShin;
+
+            if (isQuad) {
+              const crouchArm = this.crouching ? -0.32 : 0;
+              rig.armL.armPivot.rotation.x = -Math.sin(ph) * stride * 0.85 + crouchArm;
+              rig.armR.armPivot.rotation.x = Math.sin(ph) * stride * 0.85 + crouchArm;
+            } else {
+              rig.armL.armPivot.rotation.x = 0.35 + Math.sin(ph) * 0.25 * spdRatio;
+              rig.armR.armPivot.rotation.x = 0.35 - Math.sin(ph) * 0.25 * spdRatio;
+            }
+
+            // Tail balance sway
+            rig.tailBase.rotation.y = Math.sin(ph * 0.85) * (0.1 + 0.14 * spdRatio);
+            rig.tailMid.rotation.y = Math.sin(ph * 0.85 - 0.6) * (0.12 + 0.16 * spdRatio);
+            rig.tailTip.rotation.y = Math.sin(ph * 0.85 - 1.2) * (0.14 + 0.18 * spdRatio);
+          }
 
           // Head & jaw expressions (bite / drink / eat / call / look)
           let headPitch = 0, jawOpen = 0.05;
@@ -8291,6 +8437,68 @@
         }
       }
 
+      // ---------- JUMP MECHANIC ----------
+      function performJump(dino) {
+        if (!dino || !dino.alive || dino.isDummy || (dino.isPlayer && cinematicTimer > 0)) return false;
+        const waterDepth = getWaterDepth(dino.pos.x, dino.pos.z);
+
+        // Pounce-latch dismount hop
+        if (dino.latchedTo) {
+          dino.latchedTo = null;
+          dino.grounded = false;
+          dino.velY = 6.8;
+          dino.jumpCd = 0.42;
+          dino.jumpAnimTimer = 0.62;
+          dino.gait = 'jump';
+          dino.action = 'jump';
+          dino.actionTimer = 0.62;
+          dino.heading += Math.PI;
+          dino.speed = Math.max(dino.speed, 6.0);
+          sound.playJump(dino.pos.x, dino.pos.z, dino.stats.mass, false, waterDepth > 0.05);
+          if (dino.isPlayer) showToast('Leapt Off Flank!');
+          return true;
+        }
+
+        if (dino.sleeping || dino.callLockTimer > 0) return false;
+        if (dino.resting) dino.resting = false;
+        if (waterDepth > dino.rig.root.scale.y * 0.72) return false;
+        if (dino.fractureTimer > 0) {
+          if (dino.isPlayer) showToast('Leg Fractured — Cannot Jump!');
+          return false;
+        }
+        if (!dino.grounded || dino.jumpCd > 0) return false;
+
+        const gNorm = Math.max(0, Math.min(1, (dino.growth - 0.08) / 1.02));
+        let jumpVel = 8.4 - gNorm * 2.7;
+        let stamCost = 11 + gNorm * 10;
+        if (dino.species === 'dakotaraptor') {
+          jumpVel = 9.8 - gNorm * 1.0;
+          stamCost = 9 + gNorm * 3;
+        } else if (dino.species === 'triceratops') {
+          jumpVel = 7.5 - gNorm * 2.4;
+          stamCost = 12 + gNorm * 10;
+        }
+
+        const actualCost = stamCost * dino.stats.stamDrainMult;
+        if (dino.stamina < Math.min(8, actualCost * 0.65)) return false;
+        dino.stamina = Math.max(0, dino.stamina - actualCost);
+
+        dino.crouching = false;
+        dino.grounded = false;
+        dino.velY = jumpVel;
+        const airDur = (2 * jumpVel) / 22.0 + 0.10;
+        dino.jumpCd = 0.32;
+        dino.jumpAnimTimer = airDur;
+        dino.gait = 'jump';
+        dino.action = 'jump';
+        dino.actionTimer = airDur;
+        if (dino.speed > 0.5) {
+          dino.speed = Math.min(dino.stats.sprintSpeed * 1.06, dino.speed * 1.06 + 0.75);
+        }
+        sound.playJump(dino.pos.x, dino.pos.z, dino.stats.mass, false, waterDepth > 0.05);
+        return true;
+      }
+
       // ---------- COMBAT & INTERACTION ----------
       function performAttack(attacker, kind = 'bite') {
         if (!attacker || !attacker.alive || attacker.callLockTimer > 0) return;
@@ -8927,6 +9135,11 @@
         playerDino.sleeping = false;
         playerDino.crouching = false;
         playerDino.speed = 0;
+        playerDino.velY = 0;
+        playerDino.grounded = true;
+        playerDino.jumpCd = 0;
+        playerDino.jumpAnimTimer = 0;
+        playerDino.gait = 'idle';
         playerDino.action = 'none';
         playerDino.actionTimer = 0;
         playerDino.callTimer = 0;
@@ -9799,8 +10012,11 @@
         const players = {};
         dinos.forEach((d) => {
           const snap = d.toNetSnapshot();
-          if (d.id.startsWith('bot_')) botDinos.push(snap);
-          else players[d.id] = snap;
+          if (d.id.startsWith('bot_')) {
+            if (d.alive) botDinos.push(snap);
+          } else {
+            players[d.id] = snap;
+          }
         });
         return {
           worldTime: +worldTime.toFixed(2),
@@ -9817,6 +10033,15 @@
         if (typeof s.weather === 'string') weatherState = s.weather;
 
         if (Array.isArray(s.botDinos)) {
+          const activeBotIds = new Set(s.botDinos.map((b) => b.id));
+          for (let i = dinos.length - 1; i >= 0; i--) {
+            const existing = dinos[i];
+            if (existing && existing.isRemote && existing.id.startsWith('bot_') && !activeBotIds.has(existing.id)) {
+              scene.remove(existing.rig.root);
+              if (typeof disposeGroupResources === 'function') disposeGroupResources(existing.rig.root);
+              dinos.splice(i, 1);
+            }
+          }
           s.botDinos.forEach((b) => {
             let d = dinos.find((x) => x.id === b.id);
             if (!d) {
@@ -9921,16 +10146,17 @@
 
           // Host migration mid-ecosystem: take over bot simulation seamlessly
           if (!wasHost && mp.isHost && matchActive) {
+            let migratedLiving = 0;
             dinos.forEach((d) => {
               if (d.id.startsWith('bot_')) {
                 d.isRemote = false;
                 d.aiTimer = 0.5;
                 d.aiTargetPos.set(d.pos.x, 0, d.pos.z);
+                if (d.alive && !d.isDummy) migratedLiving += 1;
               }
             });
-            if (!dinos.some((d) => d.id.startsWith('bot_')) && config.botCount > 0) {
-              spawnMixedBotDinos(config.botCount);
-            }
+            activeTargetBotCount = Math.max(Number(config.botCount) || 0, migratedLiving);
+            maintainBotPopulation(0);
             showToast('Host Migrated to You');
           }
 
@@ -10022,7 +10248,10 @@
         }
       }
 
-      // ---------- SESSION LAUNCHERS ----------
+      // ---------- SESSION LAUNCHERS & AI POPULATION MAINTENANCE ----------
+      let activeTargetBotCount = 0;
+      let botSpawnSerial = 0;
+
       function clearDinos() {
         dinos.forEach((d) => {
           scene.remove(d.rig.root);
@@ -10030,32 +10259,110 @@
         });
         dinos.length = 0;
         playerDino = null;
+        activeTargetBotCount = 0;
+      }
+
+      function pickBotReplacementSpawnXZ(minPlayerDist = 52) {
+        for (let attempt = 0; attempt < 36; attempt++) {
+          const ang = Math.random() * Math.PI * 2;
+          const rad = 42 + Math.random() * 88;
+          const pt = pickSafeSpawnXZ(Math.cos(ang) * rad, Math.sin(ang) * rad, 34);
+          let tooClose = false;
+          for (let i = 0; i < dinos.length; i++) {
+            const d = dinos[i];
+            if (!d || !d.alive) continue;
+            if (d.isPlayer || (d.isRemote && !d.id.startsWith('bot_'))) {
+              if (Math.hypot(pt.x - d.pos.x, pt.z - d.pos.z) < minPlayerDist) {
+                tooClose = true;
+                break;
+              }
+            }
+          }
+          if (!tooClose) return pt;
+        }
+        return pickSafeSpawnXZ(16, 40, 120);
+      }
+
+      function spawnSingleBotDino(opts = {}) {
+        const speciesList = ['trex', 'dakotaraptor', 'triceratops'];
+        let sp = opts.species;
+        if (!sp || !SPECIES_META[sp]) {
+          const counts = { trex: 0, dakotaraptor: 0, triceratops: 0 };
+          for (let i = 0; i < dinos.length; i++) {
+            const d = dinos[i];
+            if (d && d.alive && !d.isPlayer && !d.isRemote && !d.isDummy && counts[d.species] !== undefined) {
+              counts[d.species] += 1;
+            }
+          }
+          const minCount = Math.min(counts.trex, counts.dakotaraptor, counts.triceratops);
+          const least = speciesList.filter((k) => counts[k] === minCount);
+          sp = least[Math.floor(Math.random() * least.length)];
+        }
+        const skinKeys = Object.keys(SKINS);
+        const stagePool = [0.16, 0.24, 0.45, 0.58, 0.82, 0.94, 1.08];
+        const sk = opts.skin || skinKeys[Math.floor(Math.random() * skinKeys.length)];
+        const gr = Number.isFinite(opts.growth) ? opts.growth : stagePool[Math.floor(Math.random() * stagePool.length)];
+        const pt = (Number.isFinite(opts.startX) && Number.isFinite(opts.startZ))
+          ? { x: opts.startX, z: opts.startZ }
+          : pickBotReplacementSpawnXZ(52);
+        const bot = new Dinosaur({
+          id: 'bot_' + (++botSpawnSerial) + '_' + Math.random().toString(36).slice(2, 5),
+          name: `${SPECIES_META[sp].shortName} AI`,
+          species: sp,
+          skin: sk,
+          growth: gr,
+          isPlayer: false,
+          isRemote: false,
+          startX: pt.x,
+          startZ: pt.z
+        });
+        dinos.push(bot);
+        return bot;
       }
 
       function spawnMixedBotDinos(count) {
         const speciesList = ['trex', 'dakotaraptor', 'triceratops'];
         const skinKeys = Object.keys(SKINS);
         const stagePool = [0.16, 0.24, 0.45, 0.58, 0.82, 0.94, 1.08];
-        for (let i = 0; i < count; i++) {
+        const total = Math.max(0, Number(count) || 0);
+        activeTargetBotCount = total;
+        for (let i = 0; i < total; i++) {
           const sp = speciesList[i % speciesList.length];
           const sk = skinKeys[(i * 2) % skinKeys.length];
           const gr = stagePool[i % stagePool.length];
-          const ang = (i / Math.max(1, count)) * Math.PI * 2 + 0.4;
+          const ang = (i / Math.max(1, total)) * Math.PI * 2 + 0.4;
           const dist = 50 + (i % 3) * 35;
-          const bx = Math.cos(ang) * dist;
-          const bz = Math.sin(ang) * dist;
-          const bot = new Dinosaur({
-            id: 'bot_' + i + '_' + Math.random().toString(36).slice(2, 5),
-            name: `${SPECIES_META[sp].shortName} AI`,
+          const spPt = pickSafeSpawnXZ(Math.cos(ang) * dist, Math.sin(ang) * dist, 28);
+          spawnSingleBotDino({
             species: sp,
             skin: sk,
             growth: gr,
-            isPlayer: false,
-            isRemote: false,
-            startX: bx,
-            startZ: bz
+            startX: spPt.x,
+            startZ: spPt.z
           });
-          dinos.push(bot);
+        }
+      }
+
+      function maintainBotPopulation(dt) {
+        if (!matchActive || (mp.active && !mp.isHost)) return;
+        for (let i = dinos.length - 1; i >= 0; i--) {
+          const d = dinos[i];
+          if (!d || d.alive || d.isPlayer || d.isRemote) continue;
+          d.deadCleanupTimer = (d.deadCleanupTimer < 0 ? 0.45 : d.deadCleanupTimer) - dt;
+          if (d.deadCleanupTimer <= 0) {
+            scene.remove(d.rig.root);
+            if (typeof disposeGroupResources === 'function') disposeGroupResources(d.rig.root);
+            dinos.splice(i, 1);
+          }
+        }
+        let activeAiSlots = 0;
+        for (let i = 0; i < dinos.length; i++) {
+          const d = dinos[i];
+          if (d && !d.isPlayer && !d.isRemote && !d.isDummy) activeAiSlots += 1;
+        }
+        while (activeAiSlots < activeTargetBotCount) {
+          spawnSingleBotDino();
+          activeAiSlots += 1;
         }
       }
 
@@ -10114,7 +10421,8 @@
         pendingTraitStage = null;
         document.getElementById('pending-trait-btn').classList.add('hidden');
         dinos.push(playerDino);
-        spawnMixedBotDinos(config.botCount);
+        activeTargetBotCount = Math.max(0, Number(config.botCount) || 0);
+        spawnMixedBotDinos(activeTargetBotCount);
 
         // Seed 1 initial carcass near river bend for immediate scavenging loop
         spawnCarcass(riverCenterX(20) + 18, 20, 'triceratops', 0.45, 350);
@@ -10187,7 +10495,8 @@
         });
 
         if (mp.isHost) {
-          spawnMixedBotDinos(settings?.botCount ?? config.botCount);
+          activeTargetBotCount = Math.max(0, Number(settings?.botCount ?? config.botCount) || 0);
+          spawnMixedBotDinos(activeTargetBotCount);
           spawnCarcass(riverCenterX(15) + 16, 15, 'triceratops', 0.5, 400);
         } else if (initialState) {
           applyHostSnapshot(initialState);
@@ -10531,6 +10840,7 @@
             dinos[i].updateVitalsAndGrowth(dt);
             dinos[i].updateMovement(dt);
           }
+          maintainBotPopulation(dt);
           updateHUD(dt);
           if (!mp.active && playerDino && playerDino.alive) {
             soloAutoSaveTimer -= dt;
@@ -10760,7 +11070,7 @@
               <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.10em;color:var(--text-bone);margin-bottom:6px;">Controls Quick Reference</div>
               <div class="tkc-guide-grid-3" style="font-size:11px;color:var(--text-ash);">
                 <span><b style="color:var(--text-bone);">WASD / Stick</b> Move</span>
-                <span><b style="color:var(--text-bone);">Shift</b> Sprint</span>
+                <span><b style="color:var(--text-bone);">Shift / Space</b> Sprint / Jump</span>
                 <span><b style="color:var(--text-bone);">Drag / RMB</b> Camera</span>
                 <span><b style="color:var(--text-bone);">LMB / F</b> Bite / Horn</span>
                 <span><b style="color:var(--text-bone);">RMB / V</b> Special</span>
@@ -11287,6 +11597,7 @@
             startX: sx,
             startZ: sz
           }));
+          if (!isDummy) activeTargetBotCount += 1;
           showToast(`Spawned ${Math.round(gr * 100)}% ${SPECIES_META[sp].shortName}`);
         });
         document.getElementById('dev-radar-toggle').addEventListener('click', () => {
@@ -11315,7 +11626,10 @@
           if (e.code === 'Digit2') triggerDinoCall(playerDino, 2);
           if (e.code === 'Digit3') triggerDinoCall(playerDino, 3);
           if (e.code === 'Digit4') triggerDinoCall(playerDino, 4);
-          if (e.code === 'Space' && playerDino.latchedTo) { playerDino.latchedTo = null; playerDino.action = 'none'; }
+          if (e.code === 'Space') {
+            e.preventDefault();
+            if (!e.repeat) performJump(playerDino);
+          }
           if (e.code === 'KeyH' && !e.repeat && playerDino.callLockTimer <= 0) {
             sleepHoldTimer = setTimeout(() => {
               if (playerDino && playerDino.callLockTimer <= 0) {
@@ -11448,6 +11762,7 @@
         document.getElementById('touch-attack-btn').addEventListener('click', () => performAttack(playerDino, 'bite'));
         document.getElementById('touch-special-btn').addEventListener('click', () => performAttack(playerDino, 'special'));
         document.getElementById('touch-eat-btn').addEventListener('click', () => performEatOrDrink(playerDino));
+        document.getElementById('touch-jump-btn').addEventListener('click', () => performJump(playerDino));
         document.getElementById('touch-sniff-btn').addEventListener('click', triggerSniff);
         document.getElementById('touch-guard-btn').addEventListener('click', () => {
           if (playerDino && playerDino.callLockTimer <= 0) playerDino.crouching = !playerDino.crouching;

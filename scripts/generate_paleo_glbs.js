@@ -17,7 +17,7 @@
  *   - Embedded 128x128 neutral earthy PNG atlas texture (roughnessFactor: 0.84, metallicFactor: 0.02)
  *   - 26-bone skeleton matching src/config/speciesConfig.js with column-major inverseBindMatrices
  *   - All 5 morph targets (Morph_MuscleBulk, Morph_SnoutDeep, Morph_CrestHorns, Morph_Osteoderms, Morph_PrimeScars)
- *   - All 16 canonical 24 fps skeletal animation clips
+ *   - All 17 canonical 24 fps skeletal animation clips
  *
  * Compresses all 6 GLBs into assets/models/*.glb via scripts/compress_dino.js (--tool gltfpack).
  */
@@ -2302,6 +2302,58 @@ function buildCanonicalAnimations(spec) {
         Foot_R: [-0.35, 0, 0],
         Arm_L: [0.3 + Math.cos(p) * 0.45, 0, 0.2],
         Arm_R: [0.3 - Math.cos(p) * 0.45, 0, -0.2]
+      }
+    };
+  }));
+
+  // 5b. Jump (pre-jump crouch coil -> hindleg launch extension -> tucked airborne hold -> landing settle)
+  clips.push(sampleClip('Jump', 0.875, false, (u) => {
+    const coil = smoothstep(0.0, 0.14, u) * (1 - smoothstep(0.14, 0.28, u));
+    const push = smoothstep(0.14, 0.28, u) * (1 - smoothstep(0.28, 0.46, u));
+    const air = smoothstep(0.16, 0.36, u) * (1 - smoothstep(0.76, 0.96, u));
+    const land = smoothstep(0.78, 0.90, u) * (1 - smoothstep(0.90, 1.0, u));
+    return {
+      pelvisPos: [
+        hipRest[0],
+        hipRest[1] - coil * 0.16 + air * (isRaptor ? 0.12 : isQuad ? 0.06 : 0.08) - land * 0.12,
+        hipRest[2] + push * 0.10
+      ],
+      rot: {
+        Pelvis: [-push * 0.12 + air * 0.06 + land * 0.08, 0, 0],
+        Spine_01: [coil * 0.14 - push * 0.20 - air * 0.08 + land * 0.12, 0, 0],
+        Neck_01: [-push * 0.16 + air * 0.14, 0, 0],
+        Neck_02: [air * 0.10, 0, 0],
+        Head: [push * 0.10 - air * 0.12, 0, 0],
+        Jaw: [push * 0.22 + air * 0.10, 0, 0],
+        Tail_01: [push * 0.16 - air * 0.12, 0, 0],
+        Tail_02: [-air * 0.08, 0, 0],
+        Tail_03: [-air * 0.06, 0, 0],
+        Thigh_L: [-coil * 0.38 + push * 0.52 - air * 0.68 - land * 0.32, 0, 0],
+        Shin_L: [coil * 0.72 - push * 0.48 + air * 1.18 + land * 0.62, 0, 0],
+        Foot_L: [push * 0.45 - air * 0.55, 0, 0],
+        Thigh_R: [-coil * 0.38 + push * 0.52 - air * 0.68 - land * 0.32, 0, 0],
+        Shin_R: [coil * 0.72 - push * 0.48 + air * 1.18 + land * 0.62, 0, 0],
+        Foot_R: [push * 0.45 - air * 0.55, 0, 0],
+        Arm_L: isRaptor
+          ? [-air * 0.48, 0, 0.68 * air]
+          : isQuad
+            ? [-coil * 0.32 + push * 0.42 - air * 0.65 - land * 0.28, 0, 0]
+            : [0.35 - air * 0.25, 0, 0],
+        Wing_L: isRaptor
+          ? [air * 0.24, 0, 0.32 * air]
+          : isQuad
+            ? [air * 0.95 + coil * 0.45, 0, 0]
+            : [-0.20, 0, 0],
+        Arm_R: isRaptor
+          ? [-air * 0.48, 0, -0.68 * air]
+          : isQuad
+            ? [-coil * 0.32 + push * 0.42 - air * 0.65 - land * 0.28, 0, 0]
+            : [0.35 - air * 0.25, 0, 0],
+        Wing_R: isRaptor
+          ? [air * 0.24, 0, -0.32 * air]
+          : isQuad
+            ? [air * 0.95 + coil * 0.45, 0, 0]
+            : [-0.20, 0, 0]
       }
     };
   }));

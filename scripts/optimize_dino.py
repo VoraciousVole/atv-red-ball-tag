@@ -30,6 +30,7 @@ CANONICAL_CLIPS: List[str] = [
     "Trot",
     "Sprint",
     "Swim",
+    "Jump",
     "Bite_Attack",
     "Secondary_Attack",
     "Eat",
@@ -71,7 +72,7 @@ TIER_BUDGETS: Dict[str, Dict[str, int]] = {
 }
 
 # Ordered regex rules mapping heterogeneous Sketchfab/Quaternius/Mixamo clip names
-# onto the 16 canonical Thy Kingdom Come animation clip names.
+# onto the 17 canonical Thy Kingdom Come animation clip names.
 CLIP_ALIAS_PATTERNS: List[Tuple[str, str]] = [
     (r"(^|[\s_\-|])(call_?1|broadcast|roar|bellow)($|[\s_\-|])", "Call_Broadcast"),
     (r"(^|[\s_\-|])(call_?2|friendly|social|herd|greet)($|[\s_\-|])", "Call_Friendly"),
@@ -88,6 +89,7 @@ CLIP_ALIAS_PATTERNS: List[Tuple[str, str]] = [
     (r"(^|[\s_\-|])(rest_?sleep|sleep|rest|sit|lie|lay_?down)($|[\s_\-|])", "Rest_Sleep"),
     (r"(^|[\s_\-|])(drink|lapping|water_?sip)($|[\s_\-|])", "Drink"),
     (r"(^|[\s_\-|])(eat|feed|graze|bite_?down|scavenge)($|[\s_\-|])", "Eat"),
+    (r"(^|[\s_\-|])(jump|leap|hop|bound|airborne)($|[\s_\-|])", "Jump"),
     (r"(^|[\s_\-|])(swim|paddle|wade_?swim)($|[\s_\-|])", "Swim"),
     (r"(^|[\s_\-|])(sprint|run|gallop|charge|dash)($|[\s_\-|])", "Sprint"),
     (r"(^|[\s_\-|])(trot|jog|canter)($|[\s_\-|])", "Trot"),
@@ -111,7 +113,7 @@ PRUNABLE_BONE_PATTERN = re.compile(
 def normalize_clip_name(
     raw_name: str, custom_map: Optional[Dict[str, str]] = None
 ) -> Optional[str]:
-    """Map an arbitrary source clip/action name into one of the 16 canonical clips."""
+    """Map an arbitrary source clip/action name into one of the 17 canonical clips."""
     if not raw_name:
         return None
     cleaned = raw_name.strip()
@@ -169,9 +171,10 @@ def clamp_roughness_value(val: float) -> float:
 
 def run_self_test() -> int:
     """Verify pure-Python clip normalization, bone pruning, and mobile budget caps."""
-    assert len(CANONICAL_CLIPS) == 16
+    assert len(CANONICAL_CLIPS) == 17
     assert normalize_clip_name("Armature|Idle_Breathing") == "Idle"
     assert normalize_clip_name("Rig|Take 001|Run_Forward") == "Sprint"
+    assert normalize_clip_name("Armature|Jump_Launch") == "Jump"
     assert normalize_clip_name("Skeleton/Attack_Bite") == "Bite_Attack"
     assert normalize_clip_name("tail_whip") == "Secondary_Attack"
     assert normalize_clip_name("Dino|Call1") == "Call_Broadcast"
@@ -190,7 +193,7 @@ def run_self_test() -> int:
     assert clamp_roughness_value(0.84) == 0.84
     assert clamp_roughness_value(0.99) == 0.92
 
-    print("optimize_dino.py self-test OK (16 clips, bone heuristics, and budgets verified)")
+    print("optimize_dino.py self-test OK (17 clips, bone heuristics, and budgets verified)")
     return 0
 
 

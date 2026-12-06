@@ -28,6 +28,7 @@ const CANONICAL_CLIPS = new Set([
   'Trot',
   'Sprint',
   'Swim',
+  'Jump',
   'Bite_Attack',
   'Secondary_Attack',
   'Eat',

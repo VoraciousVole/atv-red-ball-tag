@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '3.2.0';
+const VERSION = '3.3.0';
 const GAME_TITLE = 'Thy Kingdom Come';
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PLAYER_COLORS = [
@@ -27,11 +27,12 @@ const VALID_SKINS = new Set([
   'creekbed_slate',
   'melanistic_night'
 ]);
-const VALID_GAITS = new Set(['idle', 'crouch', 'walk', 'trot', 'sprint', 'swim', 'limp']);
+const VALID_GAITS = new Set(['idle', 'crouch', 'walk', 'trot', 'sprint', 'swim', 'limp', 'jump']);
 const VALID_ACTIONS = new Set([
   'none',
   'bite',
   'special',
+  'jump',
   'eat',
   'drink',
   'rest',

@@ -1,10 +1,15 @@
-# Thy Kingdom Come (v3.2.0 — Sun-Dappled Evrima Ecosystem & 3-Layer Foliage Edition)
+# Thy Kingdom Come (v3.3.0 — Sun-Dappled Evrima Ecosystem, Jump & Living AI Roster)
 
 Standalone 3D Hell Creek Dinosaur Survival multiplayer web game powered by Three.js and a zero-dependency Node.js room & WebRTC signaling server, with a Render Blueprint (`render.yaml`) and automated smoke tests.
 
 > **Branch Note:** The `main` branch hosts **Thy Kingdom Come** (live at **https://atv-red-ball-tag.onrender.com**). The `graphics-lab` branch preserves the tank game and must remain untouched.
 
-## What's New in v3.2.0 (Sun-Dappled Daylight, 3-Layer Foliage & Countershaded Dinosaurs)
+## What's New in v3.3.0 (Dinosaur Jump & Continuous AI Ecosystem Population)
+
+- **Allometric Jump & Canonical `Jump` Skeletal Animation (`[Space]` / Mobile `JUMP`)**: Added responsive jumping across *Tyrannosaurus rex*, *Dakotaraptor steini*, and *Triceratops horridus* (light nimble hops in hatchlings/raptors, weighty thuds on heavy sub-adults/adults; `[Space]` also performs a dismount leap from a pounce-latch, and bone fractures block jumping until mended). Baked the `17`th canonical `Jump` skeletal clip into all `.glb` rigs alongside procedural rig fallback animation, spatialized takeoff/landing audio, and multiplayer `'jump'` gait/action sync.
+- **Automatic AI Dinosaur Replacement on Death**: Whenever an AI dinosaur is slain, starves, or bleeds out, its carcass remains in Hell Creek for scavenging while a fresh replacement AI dinosaur automatically enters at a safe distant clearings coordinate—preserving the room's configured AI population in both Solo Survival and Multiplayer Host/Guest ecosystems.
+
+## Highlights from v3.2.0 (Sun-Dappled Daylight, 3-Layer Foliage & Countershaded Dinosaurs)
 
 - **3-Layer Instanced Vegetation Architecture**: Retired stacked `ConeGeometry` trees in favor of `220` forked/buttressed branching leaf-card trees (including perimeter ridge-line canopies) with `alphaTest` `customDepthMaterial` dappled shadows, **`500` dense broadleaf understory bushes** for crouch ambush cover, and **`3,500` instanced grass/sedge clumps** using upward `(0, 1, 0)` normals and smooth GPU distance shrink culling (`58m`).
 - **Seamless 5-Octave fBM Terrain, Game Trail & Sandstone Cliffs**: Replaced periodic soil waves with `sampleTileableValueNoise`, upgraded the terrain mesh (`128×128`) with smooth multi-biome splatting, cut-bank west hillside bluffs, a winding dirt game trail, multi-ridged canyon rim peaks, and `56` stratified sandstone cliff outcrops.
@@ -20,8 +25,8 @@ Standalone 3D Hell Creek Dinosaur Survival multiplayer web game powered by Three
 ## Highlights from v3.0.0 (*Evrima* Edition)
 
 - **Zero-Runtime-CSS *Evrima* Design System (`STYLE_GUIDE.md`)**: Retired Tailwind Play CDN (`~350 KB` JIT) in favor of pure `:root` CSS tokens (`#0B0E0C`, `#1A1815`, `#E2DDD2`, `#9E2A2B`, `#C87D28`, `#3B4D3B`), sharp `0px–2px` chamfered corners, a left-aligned `440px` lobby rail over the foggy 3D Hell Creek diorama, diegetic diamond/blade SVG vitals, and `>=48px` `0.45`-opacity bone line-art mobile thumb controls.
-- **Meshopt-Compressed Single-Draw-Call Rigged `.glb` Dinosaurs**: Shipped `trex.glb`, `dakotaraptor.glb`, and `triceratops.glb` (plus `*_lod1.glb`) via WASM `gltfpack -cc -kn -km -noq` and `src/config/speciesConfig.js`, featuring 26 deform bones, 5 ontogenetic morph targets (`Morph_MuscleBulk`, `Morph_SnoutDeep`, `Morph_CrestHorns`, `Morph_Osteoderms`, `Morph_PrimeScars`), all 16 canonical `24 fps` clips, and seamless live GLB hot-swap on spawn.
-- **Custom `onBeforeCompile` GLSL World, Water & Tapetum Shaders**: Added `WATER_Y` shoreline riverbank mud wetness (`0.92 -> 0.24` roughness + darkened damp silt), GPU vertex wind sway on instanced redwoods and ferns, dual-wave perturbed tannin river normals, drifting low-lying swamp mist planes, `ACESFilmicToneMapping` (`0.92`), and zero-pass Tapetum + Fresnel Rim-Contour Night Vision (`[N]`) that keeps Sniff (`[Q]`) scent highlights vivid.
+- **Meshopt-Compressed Single-Draw-Call Rigged `.glb` Dinosaurs**: Shipped `trex.glb`, `dakotaraptor.glb`, and `triceratops.glb` (plus `*_lod1.glb`) via WASM `gltfpack -cc -kn -km -noq` and `src/config/speciesConfig.js`, featuring 26 deform bones, 5 ontogenetic morph targets (`Morph_MuscleBulk`, `Morph_SnoutDeep`, `Morph_CrestHorns`, `Morph_Osteoderms`, `Morph_PrimeScars`), all 17 canonical `24 fps` clips, and seamless live GLB hot-swap on spawn.
+- **Custom `onBeforeCompile` GLSL World, Water & Tapetum Shaders**: Added `WATER_Y` shoreline riverbank mud wetness (`0.92 -> 0.24` roughness + darkened damp silt), GPU vertex wind sway on instanced redwoods and ferns, dual-wave perturbed tannin river normals, drifting low-lying swamp mist planes, `ACESFilmicToneMapping` (`1.08`), and zero-pass Tapetum + Fresnel Rim-Contour Night Vision (`[N]`) that keeps Sniff (`[Q]`) scent highlights vivid.
 
 ## Highlights from v2.1.0
 
@@ -51,16 +56,16 @@ Choose from **5 High-Detail 256×256 Procedural Paleo Skins** for any species:
 ## Survival Mechanics & Features
 
 - **In-Game Hell Creek Paleo Field Guide (`[G]`)**: Interactive reference modal explaining the Hell Creek species roster, ontogenetic stages, Pack/Herd Aura, nutrients, bleed/fracture recovery, and controls.
-- **Pack / Herd Proximity Aura & Smarter Dinosaur AI**: Staying near friendly packmates or herd members activates the **Pack / Herd Aura** HUD badge, while upgraded Hell Creek AI dinosaurs dynamically hunt, herd, scavenge, and react to threats.
+- **Pack / Herd Proximity Aura & Smarter Dinosaur AI**: Staying near friendly packmates or herd members activates the **Pack / Herd Aura** HUD badge, while upgraded Hell Creek AI dinosaurs dynamically hunt, herd, scavenge, and react to threats—and slain AI dinosaurs automatically respawn at a safe distant clearing so the valley stays populated.
 - **Traits, Life Goals & Toggleable Stage Cinematics**: Pick permanent adaptations at Spawn, Adolescent (35%), Adult (75%), and Prime (100%) via `[T]` or the milestone prompt (automatically synced when switching species). Each trait modifies abilities and sets a species-specific Life Goal. Ontogenetic Stage Cinematics can be toggled **ON/OFF** from the main menu.
 - **3-Nutrient Diet Bars**: Track **Critters / Meat / Organs** (carnivores) or **Ferns / Cycads / Tubers** (herbivores) with live nutrient bars to maintain **Thriving Diet (+35% growth speed)**.
 - **Species-Specific Sniff (`[Q]`) & Directional Sound Compass**:
   - **Sniff** emits a scent pulse and renders world markers + compass icons: carnivores track **carcasses, blood trails, critters, and nearby live prey**; herbivores locate **ferns, cycads, tubers, river water, and nearby predator musk**.
-  - **Directional Sound Compass & Stereo Web Audio** surface directional ripples and distance-attenuated audio for footsteps, combat impacts, and **1–4 vocal calls** (Broadcast Roar, Friendly/Herd Call, Threat Call, Distress Cry).
+  - **Directional Sound Compass & Stereo Web Audio** surface directional ripples and distance-attenuated audio for footsteps, jumps, combat impacts, and **1–4 vocal calls** (Broadcast Roar, Friendly/Herd Call, Threat Call, Distress Cry).
   - Toggle **Night Sense (`[N]`)** for improved twilight and night visibility.
 - **Bleed, Bone Fracture & Rest/Sleep Regeneration**:
   - Movement-sensitive **Bleed** worsens and drops blood decals when sprinting, while walking, resting, or sleeping clots wounds.
-  - **Bone Fracture** causes a movement limp until mended.
+  - **Bone Fracture** causes a movement limp and prevents jumping until mended.
   - **Rest (`[H]` tap)** accelerates clotting and fracture mending; **Sleep (hold `[H]` or Sleep button)** boosts clotting, healing, and growth regeneration while conserving food/water.
 - **3 Solo Save Slots**: Persistent `localStorage` slots (`tkc_solo_saves_v1`) save your dinosaur's species, skin, growth, vitals, nutrients, traits, goals, and world coordinates whenever you Sleep or return to the Menu.
 - **Dev Mode Sandbox (`` ` `` or `🛠 Dev`)**: Live growth slider (`8%–120%`) and stage jump presets (`Juv`, `Adol`, `Adult`, `Prime`), live species/skin switcher, Refill Vitals, Full Heal, Bleed/Fracture toggles, God Mode, Carcass & Test Bot/Dummy spawners, Time-of-Day slider & Clear/Mist/Rain weather controls, Trait Picker, Cinematic tester, and an **Overhead Dev Radar**.
@@ -73,6 +78,7 @@ Choose from **5 High-Detail 256×256 Procedural Paleo Skins** for any species:
 ## Controls
 
 - **Move / Sprint**: `W A S D` / Arrow keys (`Shift` to sprint; virtual thumbstick on mobile)
+- **Jump**: `Space` (or `JUMP` button on mobile; also leaps off a Raptor pounce-latch)
 - **Camera**: Drag or move mouse to orbit, scroll wheel to zoom
 - **Bite / Horn / Slash**: `Left Click` or `F`
 - **Special (Crush / Pounce-Latch / Gore Charge)**: `Right Click` or `V` (`Space` to dismount latch)
@@ -98,8 +104,8 @@ npm test
 The smoke suite (`test/smoke.test.js`) starts the server on an ephemeral port and verifies:
 - Valid JavaScript syntax in `server.js` and every inline `<script>` block in `public/index.html`
 - Valid static DOM element IDs referenced in `public/index.html`
-- `GET /healthz` health check response (`game: "Thy Kingdom Come"`, `version: "3.1.0"`)
-- `GET /` serves the **Thy Kingdom Come** client configured for `/api/tkc/v1` with the Hell Creek roster, sculpted anatomy builders, Pack/Herd Aura HUD, Field Guide modal, AI/trait-sync helpers, Dev Mode, and Solo saves
+- `GET /healthz` health check response (`game: "Thy Kingdom Come"`, `version: "3.3.0"`)
+- `GET /` serves the **Thy Kingdom Come** client configured for `/api/tkc/v1` with the Hell Creek roster, sculpted anatomy builders, Pack/Herd Aura HUD, Field Guide modal, jump mechanics, AI respawn maintenance, Dev Mode, and Solo saves
 - Full multiplayer lifecycle (`create`, `join`, WebRTC `rtcOut`/`rtcIn` signaling, `start`, **Late-Join** into an active room, `sync` state & `eventsOut`/`claimsIn` combat/call relay, and **host migration** on `leave`)
 
 ## Deploy to Render

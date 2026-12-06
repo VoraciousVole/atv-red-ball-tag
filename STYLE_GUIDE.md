@@ -29,7 +29,7 @@ An engineering and visual audit established six production pillars that deliver 
 | :--- | :--- | :--- | :--- |
 | **CSS & UI System** | Tailwind Play CDN (`~350 KB` runtime JS JIT) + utility classes | Pure `:root` CSS design tokens & semantic *Evrima* CSS classes (`~7 KB` inline `<style>`) | Enforces `border-radius <= 2px` structurally; eliminates runtime JIT overhead & speeds mobile first-paint |
 | **Night Vision (`[N]`)** | Full-viewport CSS `backdrop-filter` on `#night-vignette` | Zero-pass Three.js `r128` `onBeforeCompile` GLSL Tapetum & Fresnel Rim-Contour shader (`uNightVision`, `uTime`, `uNightOrigin`, `uNightRange`) + thin dark peripheral `#night-vignette` edge | Avoids expensive per-frame mobile framebuffer copies; desaturates lit geometry inside `36m` (`54m` Nocturnal Ghost) with crisp grazing-angle Fresnel rim contours while keeping Sniff `[Q]` cues vivid |
-| **GLB Pipeline & Compression** | Khronos `toktx`/KTX2 (`-tc` / BasisU) + Blender-only source assumption | WASM `gltfpack` (`-cc -kn -km -noq`) + embedded PNG/WebP atlas + paired `scripts/optimize_dino.py` (Blender) & `scripts/generate_paleo_glbs.js` (deterministic Node skinned `.glb` builder) | Decodes in `< 5 ms` via `~20 KB` `meshopt_decoder.js` and preserves bones, `extras.targetNames` morphs, and all 16 canonical `24 fps` clips |
+| **GLB Pipeline & Compression** | Khronos `toktx`/KTX2 (`-tc` / BasisU) + Blender-only source assumption | WASM `gltfpack` (`-cc -kn -km -noq`) + embedded PNG/WebP atlas + paired `scripts/optimize_dino.py` (Blender) & `scripts/generate_paleo_glbs.js` (deterministic Node skinned `.glb` builder) | Decodes in `< 5 ms` via `~20 KB` `meshopt_decoder.js` and preserves bones, `extras.targetNames` morphs, and all 17 canonical `24 fps` clips |
 | **Always-On High-Res PBR & Terrain Splatting** | Low-res `256×256` bump maps, periodic sine-wave soil loops, MatCap downgrade toggles | Always-on `1024×1024`/`512×512` procedural PBR albedo + Sobel RGB `normalMap` + `roughnessMap` (**zero quality toggle**), seamless tileable fBM value-noise ground + **4-biome GPU terrain splatting** (sand, damp humus, mossy turf, cliff rock) + dual-scale anti-tiling | Eliminates repeating ground swirls and plastic surfaces permanently while capping anisotropy at `4×` (`1×` roughness) and scoping `PMREMGenerator` reflections to water & dinosaurs |
 | **3-Layer Instanced Vegetation & Dappled Shadows** | Stacked `ConeGeometry` pine trees + ~200 sparse ferns on a bare floor | **3-layer `InstancedMesh` ecology** (~8–10 draw calls total): `3,500–4,500` grass/sedge star tufts (upward normals + GPU wind + distance fade), `500–700` dense broadleaf understory bushes, and **branching forked trees with overlapping alpha-cutout leaf-card canopies** + alpha-tested shadow depth | Closes the single largest visual gap vs. *The Isle*; enables genuine bush ambush cover and casts realistic dappled leaf shadows across trails and riverbanks |
 | **Sunlit Atmospheric Sky, Craggy Cliffs & Bioacoustics** | Dark flat `#3B443E` overcast fog, smooth perimeter bowl wall, basic oscillator calls | Procedural **sunlit atmospheric sky dome** (bright misty horizon -> pale sky blue), high-contrast warm sunlight (`1.75`) + cool foliage shadows, `ACESFilmicToneMapping` (`1.08`), Fresnel sky-reflecting river water, **craggy terraced cliff ridges**, and multi-layer Web Audio bioacoustic calls with brief Broadcast/Threat animation locks | Creates deep sunlit valley perspective by day while preserving tense twilight/rain/night dread and visceral creature audio |
@@ -38,7 +38,7 @@ An engineering and visual audit established six production pillars that deliver 
 
 1. **Zero-Runtime-CSS *Evrima* Token Engine:** Pure `:root` CSS design tokens and semantic `.tkc-*` *Evrima* CSS classes (`~7 KB` inline `<style>`) with structural `border-radius <= 2px`.
 2. **Zero-Pass GLSL Tapetum & Fresnel Rim-Contour Night Vision:** Custom Three.js `r128` `onBeforeCompile` shader driven by `uNightVision`, `uTime`, `uNightOrigin`, and `uNightRange` (`36m` / `54m`) + thin dark peripheral `#night-vignette` (zero CSS `backdrop-filter`).
-3. **Deterministic WASM `gltfpack` + Procedural Skinned GLB Pipeline:** Single-draw-call continuous welded `SkinnedMesh` rigs (`trex.glb`, `dakotaraptor.glb`, `triceratops.glb`, plus `*_lod1.glb`) compressed via `gltfpack -cc -kn -km -noq` with `extras.targetNames` morphs and `16` canonical `24 fps` clips, hot-swapped live on load completion.
+3. **Deterministic WASM `gltfpack` + Procedural Skinned GLB Pipeline:** Single-draw-call continuous welded `SkinnedMesh` rigs (`trex.glb`, `dakotaraptor.glb`, `triceratops.glb`, plus `*_lod1.glb`) compressed via `gltfpack -cc -kn -km -noq` with `extras.targetNames` morphs and `17` canonical `24 fps` clips, hot-swapped live on load completion.
 4. **Always-On High-Res PBR & Seamless 4-Biome Terrain Splatting (No Toggle):** `1024×1024`/`512×512` Sobel RGB `normalMap`s, `roughnessMap`s, `4×` trilinear anisotropy, scoped `PMREMGenerator` reflections on water & dinosaurs, tileable fBM value-noise ground (banning periodic sine-wave loops), `WATER_Y` wet-shoreline sheen, and slope-driven sandstone cliff rock.
 5. **3-Layer Instanced Vegetation & Branching Leaf-Card Canopies:** Retire geometric `ConeGeometry` trees in favor of forked trunks + billowing alpha-cutout leaf-card clouds casting dappled shadows, dense waist-high broadleaf understory bushes for ambush cover, and thousands of GPU-swayed grass/sedge tufts with upward-blended normals.
 6. **Sunlit Misty Valley Atmosphere & Craggy Cliff Ridges:** Bright misty daytime horizon (`#B8C8C4`) under a dynamic sky dome, crisp warm sunlight (`1.75`) vs. cool canopy shadow fill, Fresnel sky/tree reflections on the river, and craggy terraced cliff outcrops topped by ridge-line trees.
@@ -501,7 +501,7 @@ Continuous survival growth maps our engine range (`0.08`–`1.00` growth, extend
 
 ### 5.4 Standardized Animation Clips & Naming (`24 fps`, `0.001` Tolerance)
 
-Both our deterministic Node builder (`scripts/generate_paleo_glbs.js`) and Blender source normalizer (`scripts/optimize_dino.py`) emit/remap tracks onto this exact **16-clip contract**, resampling keyframes at **`24 fps`** (tolerance `0.001`) so multiplayer state snapshots (`gait` and `action` from `server.js`) drive every species identically:
+Both our deterministic Node builder (`scripts/generate_paleo_glbs.js`) and Blender source normalizer (`scripts/optimize_dino.py`) emit/remap tracks onto this exact **17-clip contract**, resampling keyframes at **`24 fps`** (tolerance `0.001`) so multiplayer state snapshots (`gait` and `action` from `server.js`) drive every species identically:
 
 | Canonical Clip Name | Multiplayer Trigger (`gait` / `action`) | Loop Mode | Crossfade | Weight / Notes |
 | :--- | :--- | :--- | :--- | :--- |
@@ -510,6 +510,7 @@ Both our deterministic Node builder (`scripts/generate_paleo_glbs.js`) and Blend
 | `Trot` | `gait: 'trot'` | `LoopRepeat` | `0.18s` | Energy-efficient travel cadence |
 | `Sprint` | `gait: 'sprint'` | `LoopRepeat` | `0.14s` | Maximum stride extension, triggers dust/ripples |
 | `Swim` | `gait: 'swim'` | `LoopRepeat` | `0.25s` | Lateral tail undulation + paddling limbs |
+| `Jump` | `gait: 'jump'` / `action: 'jump'` | `LoopOnce` (clamp) | `0.08s` | Pre-jump crouch coil, hindleg launch extension, tucked airborne suspension & landing settle |
 | `Bite_Attack` | `action: 'bite'` | `LoopOnce` | `0.08s` | Snap/Slash/Horn-Thrust upper-body strike |
 | `Secondary_Attack` | `action: 'special'` / `'pounce_latch'` | `LoopOnce` | `0.10s` | Crush bite, Raptor Pounce-Latch, or Trike Gore |
 | `Eat` | `action: 'eat'` | `LoopRepeat` | `0.20s` | Tearing flesh / grazing ferns head-dip |
@@ -527,7 +528,7 @@ Both our deterministic Node builder (`scripts/generate_paleo_glbs.js`) and Blend
 ### 5.5 Deterministic Skinned GLB Generation, Compression & Loader Wiring
 
 1. **First-Party Deterministic Node Skinned `.glb` Builder (`scripts/generate_paleo_glbs.js`):**
-   - Procedurally sculpts continuous welded-mesh, 1-draw-call rigged `.glb` assets (`trex.glb`, `dakotaraptor.glb`, `triceratops.glb`, plus `*_lod1.glb`) with an embedded PNG/WebP atlas, `extras.targetNames` morph targets, and all `16` canonical `24 fps` clips, then runs WASM `gltfpack -cc -kn -km -noq` while preserving `extras.targetNames`:
+   - Procedurally sculpts continuous welded-mesh, 1-draw-call rigged `.glb` assets (`trex.glb`, `dakotaraptor.glb`, `triceratops.glb`, plus `*_lod1.glb`) with an embedded PNG/WebP atlas, `extras.targetNames` morph targets, and all `17` canonical `24 fps` clips, then runs WASM `gltfpack -cc -kn -km -noq` while preserving `extras.targetNames`:
    ```bash
    node scripts/generate_paleo_glbs.js
    ```

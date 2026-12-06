@@ -93,7 +93,7 @@ describe('Thy Kingdom Come smoke tests', () => {
     assert.equal(data.ok, true);
     assert.equal(data.status, 'ok');
     assert.equal(data.game, 'Thy Kingdom Come');
-    assert.equal(data.version, '3.2.0');
+    assert.equal(data.version, '3.3.0');
     assert.equal(typeof data.rooms, 'number');
   });
 
@@ -185,6 +185,17 @@ describe('Thy Kingdom Come smoke tests', () => {
     assert.equal(player.maxHp, 100000);
     assert.equal(player.bleed, 100);
     assert.equal(player.growth, 0.45);
+
+    applySelfPatch(player, {
+      y: 5.4,
+      vy: 7.5,
+      gait: 'jump',
+      action: 'jump'
+    });
+    assert.equal(player.y, 5.4);
+    assert.equal(player.vy, 7.5);
+    assert.equal(player.gait, 'jump');
+    assert.equal(player.action, 'jump');
 
     const ev = sanitizeEventPayload('p_1', {
       kind: 'hit',
@@ -660,7 +671,8 @@ describe('Thy Kingdom Come smoke tests', () => {
     assert.match(html, /\/src\/config\/speciesConfig\.js/);
     assert.match(html, /TKC_SPECIES_MANIFEST/);
 
-    assert.equal(Object.keys(speciesManifest.STANDARD_ANIMATION_CLIPS).length, 16);
+    assert.equal(Object.keys(speciesManifest.STANDARD_ANIMATION_CLIPS).length, 17);
+    assert.ok(speciesManifest.STANDARD_ANIMATION_CLIPS.Jump, 'Jump clip metadata required in manifest');
     assert.ok(speciesManifest.SPECIES_CONFIG.trex.boneScales.Jaw, 'trex Jaw boneScale curve required');
     for (const spId of ['trex', 'dakotaraptor', 'triceratops']) {
       const cfg = speciesManifest.SPECIES_CONFIG[spId];
@@ -725,9 +737,13 @@ describe('Thy Kingdom Come smoke tests', () => {
       'grassFadeDist',
       'uSkyZenith',
       'customDepthMaterial',
-      'sampleTileableValueNoise'
+      'sampleTileableValueNoise',
+      'performJump',
+      'touch-jump-btn',
+      'maintainBotPopulation',
+      'playJump'
     ]) {
-      assert.ok(html.includes(requiredToken), `Missing Evrima v3.2.0 token/hook: ${requiredToken}`);
+      assert.ok(html.includes(requiredToken), `Missing Evrima v3.3.0 token/hook: ${requiredToken}`);
     }
     assert.ok(!html.includes('buildCrownTierGeo'), 'Legacy buildCrownTierGeo cone-stack helper must remain retired');
     assert.doesNotMatch(html, /id="[^"]*texture-quality/i, 'Unexpected texture quality toggle present');

@@ -25,6 +25,7 @@
     Trot: { loop: 'repeat', crossfade: 0.18, gait: 'trot' },
     Sprint: { loop: 'repeat', crossfade: 0.14, gait: 'sprint' },
     Swim: { loop: 'repeat', crossfade: 0.25, gait: 'swim' },
+    Jump: { loop: 'once_clamp', crossfade: 0.08, gait: 'jump', action: 'jump' },
     Bite_Attack: { loop: 'once', crossfade: 0.08, action: 'bite' },
     Secondary_Attack: { loop: 'once', crossfade: 0.10, action: 'special' },
     Eat: { loop: 'repeat', crossfade: 0.20, action: 'eat' },
@@ -271,6 +272,10 @@
   function computeClipTimeScale(speciesId, clipName, growthScalar, currentSpeed) {
     const sp = SPECIES_CONFIG[speciesId];
     if (!sp || !sp.animations) return 1.0;
+    if (clipName === 'Jump') {
+      const g = clamp(Number.isFinite(growthScalar) ? growthScalar : 0.0, 0.0, 1.2);
+      return +(1.18 - g * 0.28).toFixed(3);
+    }
     const baseWeightMult = sampleGrowthCurve(sp.animations.locomotionTimeScale, growthScalar);
     const refSpeed = sp.animations.strideRefSpeed && sp.animations.strideRefSpeed[clipName];
     let speedFactor = 1.0;
