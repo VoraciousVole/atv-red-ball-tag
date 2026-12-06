@@ -1,10 +1,18 @@
-# Thy Kingdom Come (v3.3.0 — Sun-Dappled Evrima Ecosystem, Jump & Living AI Roster)
+# Thy Kingdom Come (v4.0.0 — Modern Three.js 0.180 HDR Engine & Hell Creek Photogrammetry Overhaul)
 
-Standalone 3D Hell Creek Dinosaur Survival multiplayer web game powered by Three.js and a zero-dependency Node.js room & WebRTC signaling server, with a Render Blueprint (`render.yaml`) and automated smoke tests.
+Standalone 3D Hell Creek Dinosaur Survival multiplayer web game powered by Three.js `0.180.0` (with esbuild client bundling & CC0 photogrammetry assets) and a zero-dependency Node.js room & WebRTC signaling server, with a Render Blueprint (`render.yaml`) and automated smoke tests.
 
 > **Branch Note:** The `main` branch hosts **Thy Kingdom Come** (live at **https://atv-red-ball-tag.onrender.com**). The `graphics-lab` branch preserves the tank game and must remain untouched.
 
-## What's New in v3.3.0 (Dinosaur Jump & Continuous AI Ecosystem Population)
+## What's New in v4.0.0 (AAA Three.js 0.180 Engine, Photogrammetry & Dynamic Survival Feel)
+
+- **Three.js `0.180.0` HDR Post-Processing & Texel-Snapped Shadows (`src/engine/postProcessing.js`)**: Upgraded from Three.js `r128` to bundled `0.180.0` (`public/build/tkc-engine.js`) with a half-float MSAA `EffectComposer` running `GTAOPass` contact occlusion, volumetric crepuscular sunbeams (`GodRaysShader`), selective HDR `UnrealBloomPass`, filmic split grading (`EvrimaLensShader`), `OutputPass`, and `2048×2048` texel-snapped directional shadows with zero shimmer.
+- **CC0 Poly Haven Photogrammetry, HDR Sky IBL & Multi-Layer PBR Terrain (`src/engine/environmentPbr.js`)**: Integrated CC0 1.0 Poly Haven photogrammetry rocks, cliffs, stumps, fallen trunks, alpha-composited ferns & shrubs (`assets/env/*.glb`), HDR sky irradiance (`sky_valley_1k.hdr`), 5 1K PBR nature texture sets (`forest`, `mud`, `sand`, `rock`, `bark` in `assets/textures/`), height/slope/wetness-blended 4-layer terrain, and gnarled 3D multi-limbed Dawn Redwood trunks.
+- **`18,000+`-Tri High-Sculpt Dinosaurs & `2048×2048` Physical Skins (`scripts/generate_paleo_glbs.js`, `src/engine/dinoPhysicalSkin.js`)**: Rebuilt all 3 dinosaurs (*T. rex*, *Dakotaraptor*, *Triceratops*) with ~18k-triangle skeletal anatomy (costal contours, sunken eye sockets, layered raptor feathers, raised >45° sickle claws, helically grooved *Triceratops* horns, 17-scallop frill) shaded via `THREE.MeshPhysicalMaterial` (`clearcoat`, `sheen`, crevice AO, `2048×2048` Sobel normals, shoreline wetness, and Tapetum Night Sense).
+- **55,000 Curved 3D Grass Blades w/ Interactive Dinosaur Parting (`src/engine/interactiveGrass.js`)**: Replaced flat grass cross-cards with 55,000 GPU toroidal curved 3D grass blades anchored to exact Hell Creek terrain height that sway in multi-wave wind, glow with backlit translucency, and physically bend/part around up to 12 nearby dinosaurs.
+- **Weighty Slope/Spine/Tail Kinematics, Surface Particles & Survival Camera (`src/engine/locomotionFeel.js`)**: Added 4-point terrain slope alignment, turn-rate spine/neck banking with spring-damped tail whip inertia, 1-draw-call instanced footsteps/landing/combat hit particles, and an over-the-shoulder Evrima camera with dynamic sprint FOV rush and spring-arm terrain/rock collision.
+
+## Highlights from v3.3.0 (Dinosaur Jump & Living AI Roster)
 
 - **Allometric Jump & Canonical `Jump` Skeletal Animation (`[Space]` / Mobile `JUMP`)**: Added responsive jumping across *Tyrannosaurus rex*, *Dakotaraptor steini*, and *Triceratops horridus* (light nimble hops in hatchlings/raptors, weighty thuds on heavy sub-adults/adults; `[Space]` also performs a dismount leap from a pounce-latch, and bone fractures block jumping until mended). Baked the `17`th canonical `Jump` skeletal clip into all `.glb` rigs alongside procedural rig fallback animation, spatialized takeoff/landing audio, and multiplayer `'jump'` gait/action sync.
 - **Automatic AI Dinosaur Replacement on Death**: Whenever an AI dinosaur is slain, starves, or bleeds out, its carcass remains in Hell Creek for scavenging while a fresh replacement AI dinosaur automatically enters at a safe distant clearings coordinate—preserving the room's configured AI population in both Solo Survival and Multiplayer Host/Guest ecosystems.
@@ -102,10 +110,10 @@ npm test
 ```
 
 The smoke suite (`test/smoke.test.js`) starts the server on an ephemeral port and verifies:
-- Valid JavaScript syntax in `server.js` and every inline `<script>` block in `public/index.html`
+- Valid JavaScript syntax in `server.js` and every inline `<script>` block in `public/index.html`, plus built `public/build/tkc-engine.js` bundle delivery
 - Valid static DOM element IDs referenced in `public/index.html`
-- `GET /healthz` health check response (`game: "Thy Kingdom Come"`, `version: "3.3.0"`)
-- `GET /` serves the **Thy Kingdom Come** client configured for `/api/tkc/v1` with the Hell Creek roster, sculpted anatomy builders, Pack/Herd Aura HUD, Field Guide modal, jump mechanics, AI respawn maintenance, Dev Mode, and Solo saves
+- `GET /healthz` health check response (`game: "Thy Kingdom Come"`, `version: "4.0.0"`)
+- `GET /` serves the **Thy Kingdom Come** client configured for `/api/tkc/v1` and wired to `TKCEngine` (`0.180.0` HDR post-processing, photogrammetry environment & props, `2048px` physical skins, interactive 3D grass, locomotion physics & survival camera), `/assets/env/*`, and `/assets/textures/*`
 - Full multiplayer lifecycle (`create`, `join`, WebRTC `rtcOut`/`rtcIn` signaling, `start`, **Late-Join** into an active room, `sync` state & `eventsOut`/`claimsIn` combat/call relay, and **host migration** on `leave`)
 
 ## Deploy to Render

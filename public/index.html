@@ -4,10 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Thy Kingdom Come — Hell Creek Dinosaur Survival</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/meshopt_decoder.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/utils/SkeletonUtils.js"></script>
+  <script src="/build/tkc-engine.js"></script>
   <script src="/src/config/speciesConfig.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Oswald:wght@500;600&family=Roboto+Condensed:wght@400;500;700&display=swap" rel="stylesheet" />
   <style>
@@ -2300,7 +2297,7 @@
   </div>
 
   <script>
-    window.TKC_CONFIG = {"restUrl":"/api/tkc/v1","legacyRestUrl":"/api/atv-tag/v1","version":"3.3.0"};
+    window.TKC_CONFIG = {"restUrl":"/api/tkc/v1","legacyRestUrl":"/api/atv-tag/v1","version":"4.0.0"};
   </script>
   <script>
     (function () {
@@ -2489,6 +2486,10 @@
 
       let scene, camera, renderer, clock;
       let worldGroup = null;
+      let terrainMesh = null, treeTrunkMat = null, postPipeline = null, interactiveGrassField = null;
+      let dinoKinematicsCtrl = null, terrainParticles = null, survivalCameraCtrl = null;
+      let pbrEnvAssets = null, photogrammetryPropBatch = null;
+      const placeholderPropMeshes = [];
       let hemiLight = null, sunLight = null, starField = null, rainPoints = null, waterMesh = null;
       let matchActive = false;
       let menuOrbitAngle = 0;
@@ -3569,6 +3570,16 @@
         return false;
       }
 
+      function getGroundSurface(x, z, waterDepth = getWaterDepth(x, z)) {
+        if (waterDepth > 0.05) return 'water';
+        const distRiver = Math.abs(x - riverCenterX(z));
+        const rw = riverHalfWidth(z);
+        if (distRiver < rw + 4.5) return 'sand';
+        if ((typeof getGameTrailFactor === 'function' && getGameTrailFactor(x, z) > 0.35) || distRiver < rw + 10) return 'mud';
+        if (getTerrainHeight(x, z) > 6.5) return 'rock';
+        return 'forest';
+      }
+
       // ---------- HIGH-RES PROCEDURAL PBR TEXTURES & SOBEL NORMAL MAPS (HIGHEST ALWAYS ON) ----------
       const EnvShaderUniforms = {
         uTime: { value: 0 },
@@ -3580,6 +3591,7 @@
         uNightOrigin: { value: new THREE.Vector3() },
         uWindStrength: { value: 0.38 },
         uRainIntensity: { value: 0.0 },
+        uWetness: { value: 0.0 },
         uSkyZenith: { value: new THREE.Color(0x7FA7C6) },
         uSkyHorizon: { value: new THREE.Color(0xB8C8C4) },
         uSunDir: { value: new THREE.Vector3(0.55, 0.68, 0.48).normalize() },
@@ -3597,11 +3609,13 @@
         tex.wrapS = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
         tex.wrapT = repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
         tex.flipY = flipY;
-        tex.encoding = srgb ? THREE.sRGBEncoding : THREE.LinearEncoding;
+        tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         tex.generateMipmaps = true;
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
-        if (typeof renderer !== 'undefined' && renderer && renderer.capabilities) {
+        if (typeof isSoftwareGl !== 'undefined' && isSoftwareGl) {
+          tex.anisotropy = 1;
+        } else if (typeof renderer !== 'undefined' && renderer && renderer.capabilities) {
           tex.anisotropy = Math.max(1, Math.min(desiredAniso, renderer.capabilities.getMaxAnisotropy()));
         } else {
           tex.anisotropy = desiredAniso;
@@ -4313,6 +4327,7 @@
 
       function applyEvrimaWorldShader(mat, opts = {}) {
         if (!mat || !mat.isMeshStandardMaterial) return mat;
+        if (typeof isSoftwareGl !== 'undefined' && isSoftwareGl) return mat;
         const isDino = Boolean(opts.isDino);
         const isTerrain = Boolean(opts.isTerrain);
         const topMoss = Boolean(opts.topMoss);
@@ -4345,8 +4360,18 @@
               uniform float uTime;
               uniform float uWindStrength;
               uniform vec3 uCamPos;
+              varying vec2 vEvrimaUv;
               varying vec3 vEvrimaWorldPos;
               varying vec3 vEvrimaWorldNormal;`
+            )
+            .replace(
+              '#include <uv_vertex>',
+              `#include <uv_vertex>
+              #ifdef USE_UV
+                vEvrimaUv = uv;
+              #else
+                vEvrimaUv = vec2(0.0);
+              #endif`
             )
             .replace(
               '#include <begin_vertex>',
@@ -4401,6 +4426,7 @@
               uniform float uNightRange;
               uniform vec3 uCamPos;
               uniform float uRainIntensity;
+              varying vec2 vEvrimaUv;
               varying vec3 vEvrimaWorldPos;
               varying vec3 vEvrimaWorldNormal;`
             )
@@ -4412,7 +4438,7 @@
                 #ifdef USE_MAP
                   vec2 evMacroUv1 = vEvrimaWorldPos.xz * 0.036;
                   vec2 evRotUv1 = vec2(evMacroUv1.x * 0.866 - evMacroUv1.y * 0.5, evMacroUv1.x * 0.5 + evMacroUv1.y * 0.866);
-                  vec3 evMacroTex = mapTexelToLinear(texture2D(map, evRotUv1)).rgb;
+                  vec3 evMacroTex = texture2D(map, evRotUv1).rgb;
                   diffuseColor.rgb *= mix(vec3(1.0), evMacroTex * 1.14, 0.38);
                 #endif
                 vec3 evNrmN = normalize(vEvrimaWorldNormal);
@@ -4505,7 +4531,7 @@
                 evSilverAsh += vec3(0.24, 0.29, 0.27) * evFresnel * evNightMask * ${isDino ? '1.35' : '0.45'};
                 ${tapetumGlbUv ? `
                 #ifdef USE_UV
-                float evTapetum = 1.0 - smoothstep(0.018, 0.052, length((vUv - vec2(0.35, 0.86)) / vec2(0.88, 1.0)));
+                float evTapetum = 1.0 - smoothstep(0.018, 0.052, length((vEvrimaUv - vec2(0.35, 0.86)) / vec2(0.88, 1.0)));
                 evSilverAsh += vec3(0.38, 0.46, 0.28) * evTapetum * (0.45 + 0.55 * evNightMask);
                 #endif` : ''}
                 vec3 evNightFinal = evSilverAsh + totalEmissiveRadiance * (1.15 + 0.35 * evNightMask);
@@ -4520,6 +4546,7 @@
 
       function applyWaterShader(waterMat) {
         if (!waterMat || !waterMat.isMeshStandardMaterial) return waterMat;
+        if (typeof isSoftwareGl !== 'undefined' && isSoftwareGl) return waterMat;
         waterMat.customProgramCacheKey = () => 'evrima_water_v32';
         waterMat.onBeforeCompile = (shader) => {
           shader.uniforms.uTime = EnvShaderUniforms.uTime;
@@ -6073,16 +6100,25 @@
           const manifest = window.TKC_SPECIES_MANIFEST && window.TKC_SPECIES_MANIFEST.SPECIES_CONFIG;
           if (!manifest) return;
 
+          const swOnly = (typeof isSoftwareGl !== 'undefined' && isSoftwareGl);
           const jobs = [];
           for (const spKey of Object.keys(manifest)) {
             const cfg = manifest[spKey];
             const baseFile = cfg.modelPath ? cfg.modelPath.split('/').pop() : '';
-            if (baseFile && this.availableModels.has(baseFile)) {
-              jobs.push(this.loadTemplate(cfg.modelPath));
-            }
             const lodFile = cfg.lod1Path ? cfg.lod1Path.split('/').pop() : '';
-            if (lodFile && this.availableModels.has(lodFile)) {
-              jobs.push(this.loadTemplate(cfg.lod1Path));
+            if (swOnly) {
+              if (lodFile && this.availableModels.has(lodFile)) {
+                jobs.push(this.loadTemplate(cfg.lod1Path, cfg.modelPath));
+              } else if (baseFile && this.availableModels.has(baseFile)) {
+                jobs.push(this.loadTemplate(cfg.modelPath));
+              }
+            } else {
+              if (baseFile && this.availableModels.has(baseFile)) {
+                jobs.push(this.loadTemplate(cfg.modelPath));
+              }
+              if (lodFile && this.availableModels.has(lodFile)) {
+                jobs.push(this.loadTemplate(cfg.lod1Path));
+              }
             }
           }
           await Promise.all(jobs);
@@ -6115,9 +6151,9 @@
           }
         },
 
-        loadTemplate(url) {
+        loadTemplate(url, storeKey = url) {
           if (!this.loader || !url) return Promise.resolve(null);
-          if (this.templates.has(url)) return Promise.resolve(this.templates.get(url));
+          if (this.templates.has(storeKey)) return Promise.resolve(this.templates.get(storeKey));
           return new Promise((resolve) => {
             this.loader.load(
               url,
@@ -6129,7 +6165,7 @@
                   });
                 }
                 const entry = { scene: gltf.scene, clips };
-                this.templates.set(url, entry);
+                this.templates.set(storeKey, entry);
                 resolve(entry);
               },
               undefined,
@@ -6146,8 +6182,8 @@
           if (!entry || !entry.scene) return null;
 
           const chosenSkin = skinId || (typeof config !== 'undefined' && config.skin) || 'floodplain_camo';
-          const skinTex = getGlbAtlasTexture(species, chosenSkin);
-          const scaleGrit = getGlbGritTextures(species);
+          let skinTex = null;
+          let scaleGrit = null;
 
           const root = new THREE.Group();
           root.userData.preserveSharedGeometry = true;
@@ -6162,25 +6198,37 @@
                 obj.castShadow = true;
                 obj.receiveShadow = true;
                 obj.frustumCulled = false;
-                const hasMorphs = Boolean(obj.morphTargetDictionary && obj.morphTargetInfluences && obj.morphTargetInfluences.length > 0);
                 if (obj.morphTargetDictionary && obj.morphTargetInfluences) {
                   collectedMorphs.push(obj);
                 }
-                const origMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-                const evrimaMat = new THREE.MeshStandardMaterial({
-                  map: skinTex,
-                  normalMap: (origMat && origMat.normalMap) ? origMat.normalMap : scaleGrit.normalMap,
-                  normalScale: new THREE.Vector2(1.40, 1.40),
-                  roughnessMap: scaleGrit.roughnessMap,
-                  roughness: 0.84,
-                  metalness: 0.04,
-                  envMap: hellCreekEnvMap,
-                  envMapIntensity: 0.70,
-                  skinning: Boolean(obj.isSkinnedMesh),
-                  morphTargets: hasMorphs,
-                  morphNormals: Boolean(hasMorphs && obj.geometry && obj.geometry.morphAttributes && obj.geometry.morphAttributes.normal)
-                });
-                applyEvrimaWorldShader(evrimaMat, { isDino: true, shoreWetness: true, tapetumGlbUv: true });
+                const physSkinFactory = window.TKCEngine && window.TKCEngine.dinoPhysicalSkin && window.TKCEngine.dinoPhysicalSkin.createDinoPhysicalMaterial;
+                let evrimaMat = null;
+                if (typeof physSkinFactory === 'function') {
+                  evrimaMat = physSkinFactory({
+                    species,
+                    skinId: chosenSkin,
+                    skinDef: (typeof SKINS !== 'undefined' && SKINS[chosenSkin]) || (typeof SKINS !== 'undefined' ? SKINS.floodplain_camo : null),
+                    envUniforms: typeof EnvShaderUniforms !== 'undefined' ? EnvShaderUniforms : null,
+                    renderer: typeof renderer !== 'undefined' ? renderer : null,
+                    isSoftwareGl
+                  });
+                }
+                if (!evrimaMat) {
+                  if (!skinTex) skinTex = getGlbAtlasTexture(species, chosenSkin);
+                  if (!scaleGrit) scaleGrit = getGlbGritTextures(species);
+                  const origMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+                  evrimaMat = new THREE.MeshStandardMaterial({
+                    map: skinTex,
+                    normalMap: (origMat && origMat.normalMap) ? origMat.normalMap : scaleGrit.normalMap,
+                    normalScale: new THREE.Vector2(1.40, 1.40),
+                    roughnessMap: scaleGrit.roughnessMap,
+                    roughness: 0.84,
+                    metalness: 0.04,
+                    envMap: hellCreekEnvMap,
+                    envMapIntensity: 0.70
+                  });
+                  applyEvrimaWorldShader(evrimaMat, { isDino: true, shoreWetness: true, tapetumGlbUv: true });
+                }
                 obj.material = evrimaMat;
               }
             });
@@ -6548,8 +6596,20 @@
               const half = Math.floor(this.animPhase / Math.PI);
               if (half !== this.lastStepHalf) {
                 this.lastStepHalf = half;
-                const inWater = getWaterDepth(this.pos.x, this.pos.z) > 0.05;
+                const waterDepthRemote = getWaterDepth(this.pos.x, this.pos.z);
+                const inWater = waterDepthRemote > 0.05;
                 sound.playFootstep(this.pos.x, this.pos.z, this.stats.mass, inWater);
+                if (terrainParticles) {
+                  terrainParticles.emitFootstep({
+                    x: this.pos.x,
+                    y: this.pos.y,
+                    z: this.pos.z,
+                    scale: this.rig.root.scale.y,
+                    surface: getGroundSurface(this.pos.x, this.pos.z, waterDepthRemote),
+                    speedRatio: this.speed / Math.max(1, this.stats.trotSpeed),
+                    heading: this.heading
+                  });
+                }
                 maybeTriggerFootstepShake(this);
                 if (this.gait !== 'crouch' && (this.gait === 'sprint' || this.stats.mass > 1200)) {
                   emitSoundRipple(this.pos.x, this.pos.z, this.gait === 'sprint' ? 'step_heavy' : 'step', this.id);
@@ -6561,6 +6621,9 @@
             this.rig.root.position.copy(this.pos);
             this.rig.root.rotation.y = this.heading;
             this.updateRigAnim(dt);
+            if (dinoKinematicsCtrl) {
+              dinoKinematicsCtrl.updateSlopeAndSpine(this, dt, { getTerrainHeight, waterY: WATER_Y });
+            }
             return;
           }
 
@@ -6764,6 +6827,16 @@
               }
               const inWater = waterDepth > 0.05;
               sound.playJump(this.pos.x, this.pos.z, this.stats.mass, true, inWater);
+              if (terrainParticles) {
+                terrainParticles.emitLandingImpact({
+                  x: this.pos.x,
+                  y: this.pos.y,
+                  z: this.pos.z,
+                  scale: this.rig.root.scale.y,
+                  surface: getGroundSurface(this.pos.x, this.pos.z, waterDepth),
+                  mass: this.stats.mass
+                });
+              }
               if (this.stats.mass > 420) {
                 emitSoundRipple(this.pos.x, this.pos.z, 'step_heavy', this.id);
                 const distToCam = camera ? camera.position.distanceTo(this.pos) : 999;
@@ -6785,6 +6858,17 @@
               this.lastStepHalf = half;
               const inWater = waterDepth > 0.05;
               sound.playFootstep(this.pos.x, this.pos.z, this.stats.mass, inWater);
+              if (terrainParticles) {
+                terrainParticles.emitFootstep({
+                  x: this.pos.x,
+                  y: this.pos.y,
+                  z: this.pos.z,
+                  scale: this.rig.root.scale.y,
+                  surface: getGroundSurface(this.pos.x, this.pos.z, waterDepth),
+                  speedRatio: this.speed / Math.max(1, this.stats.trotSpeed),
+                  heading: this.heading
+                });
+              }
               maybeTriggerFootstepShake(this);
               if (!this.crouching && (this.gait === 'sprint' || this.stats.mass > 1200)) {
                 emitSoundRipple(this.pos.x, this.pos.z, this.gait === 'sprint' ? 'step_heavy' : 'step', this.id);
@@ -6797,6 +6881,9 @@
           this.rig.root.position.copy(this.pos);
           this.rig.root.rotation.y = this.heading;
           this.updateRigAnim(dt);
+          if (dinoKinematicsCtrl) {
+            dinoKinematicsCtrl.updateSlopeAndSpine(this, dt, { getTerrainHeight, waterY: WATER_Y });
+          }
         }
 
         computeAISteering(dt) {
@@ -7041,7 +7128,7 @@
             }
             if (rig.lod1Group && rig.modelRoot && typeof camera !== 'undefined' && camera) {
               const spCfg = manifest && manifest.SPECIES_CONFIG[this.species];
-              const lodDist = (spCfg && spCfg.lod1SwitchDist) || 85;
+              const lodDist = (spCfg && spCfg.lod1SwitchDist) || 115;
               const useLod1 = camera.position.distanceTo(this.pos) >= lodDist;
               rig.lod1Group.visible = useLod1;
               rig.modelRoot.visible = !useLod1;
@@ -7251,11 +7338,14 @@
       // ---------- BUILD HELL CREEK 3D WORLD ----------
       function disposeGroupResources(grp) {
         if (!grp) return;
-        const keepGeo = Boolean(grp.userData && grp.userData.preserveSharedGeometry);
+        const rootKeepGeo = Boolean(grp.userData && grp.userData.preserveSharedGeometry);
+        const rootKeepMat = Boolean(grp.userData && grp.userData.preserveSharedMaterial);
         const mats = new Set();
         grp.traverse((obj) => {
-          if (!keepGeo && obj.geometry && typeof obj.geometry.dispose === 'function') obj.geometry.dispose();
-          if (obj.material) {
+          const skipGeo = rootKeepGeo || Boolean(obj.userData && obj.userData.preserveSharedGeometry);
+          const skipMat = rootKeepMat || Boolean(obj.userData && obj.userData.preserveSharedMaterial);
+          if (!skipGeo && obj.geometry && typeof obj.geometry.dispose === 'function') obj.geometry.dispose();
+          if (!skipMat && obj.material) {
             if (Array.isArray(obj.material)) obj.material.forEach((m) => mats.add(m));
             else mats.add(obj.material);
           }
@@ -7301,6 +7391,8 @@
         worldGroup = new THREE.Group();
         scene.add(worldGroup);
 
+        placeholderPropMeshes.length = 0;
+        photogrammetryPropBatch = null;
         foodNodes.length = 0;
         fernCoverPatches.length = 0;
         worldRockObstacles.length = 0;
@@ -7373,19 +7465,22 @@
         geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         geo.computeVertexNormals();
 
-        const terrainMat = applyEvrimaWorldShader(
-          new THREE.MeshStandardMaterial({
-            vertexColors: true,
-            map: terPbr.map,
-            normalMap: terPbr.normalMap,
-            normalScale: new THREE.Vector2(1.75, 1.75),
-            roughnessMap: terPbr.roughnessMap,
-            roughness: 0.90,
-            metalness: 0.02
-          }),
-          { isTerrain: true, shoreWetness: true }
-        );
-        const terrainMesh = new THREE.Mesh(geo, terrainMat);
+        const terrainPbrMatFn = window.TKCEngine && window.TKCEngine.environmentPbr && window.TKCEngine.environmentPbr.createPhotogrammetryTerrainMaterial;
+        const terrainMat = (!isSoftwareGl && pbrEnvAssets && pbrEnvAssets.textures && pbrEnvAssets.textures.forest && typeof terrainPbrMatFn === 'function')
+          ? terrainPbrMatFn({ envUniforms: EnvShaderUniforms, textures: pbrEnvAssets.textures })
+          : applyEvrimaWorldShader(
+              new THREE.MeshStandardMaterial({
+                vertexColors: true,
+                map: terPbr.map,
+                normalMap: terPbr.normalMap,
+                normalScale: new THREE.Vector2(1.75, 1.75),
+                roughnessMap: terPbr.roughnessMap,
+                roughness: 0.90,
+                metalness: 0.02
+              }),
+              { isTerrain: true, shoreWetness: true }
+            );
+        terrainMesh = new THREE.Mesh(geo, terrainMat);
         terrainMesh.receiveShadow = true;
         worldGroup.add(terrainMesh);
 
@@ -7408,112 +7503,122 @@
         waterMesh.receiveShadow = true;
         worldGroup.add(waterMesh);
 
-        // 3. 3-Layer Foliage Architecture (fill-rate & shadow-pass optimized):
-        //    Layer A: Forked-Trunk Broadleaf Trees w/ Alpha-Cutout Leaf-Card Canopies & Dappled Shadows (220)
-        //    Layer B: Dense Broadleaf Understory Shrubs & Ambush Cover (500)
-        //    Layer C: Sunlit Meadow & Riverbank Grass/Sedge Field w/ GPU Distance Shrink (3,500)
-        const trunkParts = [];
-        const lowTrunk = new THREE.CylinderGeometry(0.44, 0.92, 6.2, 6);
-        lowTrunk.translate(0, 3.0, 0);
-        scaleGeometryUVs(lowTrunk, 2, 3);
-        trunkParts.push(lowTrunk);
+        // 3. 3-Layer Foliage Architecture:
+        //    Layer A: Gnarled Multi-Limbed Photogrammetry-Bark Dawn Redwoods w/ Curved Bough Canopies (220)
+        //    Layer B: Photogrammetry & Understory Shrubs / Ferns for Ambush Cover
+        //    Layer C: GPU-Driven 55,000 Curved 3D Grass Blades w/ Interactive Dinosaur Parting
+        const redwoodBuilder = window.TKCEngine && window.TKCEngine.environmentPbr && window.TKCEngine.environmentPbr.buildDetailedRedwoodTreeGeometry;
+        const rwTree = typeof redwoodBuilder === 'function' ? redwoodBuilder(seed || 6600) : null;
+        let treeTrunkGeo = rwTree && rwTree.trunkGeo ? rwTree.trunkGeo : null;
+        let treeCanopyGeo = rwTree && rwTree.canopyGeo ? rwTree.canopyGeo : null;
+        if (!treeTrunkGeo || !treeCanopyGeo) {
+          const trunkParts = [];
+          const lowTrunk = new THREE.CylinderGeometry(0.44, 0.92, 6.2, 6);
+          lowTrunk.translate(0, 3.0, 0);
+          scaleGeometryUVs(lowTrunk, 2, 3);
+          trunkParts.push(lowTrunk);
 
-        const upperTrunk = new THREE.CylinderGeometry(0.22, 0.45, 6.6, 5);
-        upperTrunk.rotateZ(0.08);
-        upperTrunk.rotateX(-0.05);
-        upperTrunk.translate(-0.18, 8.6, 0.14);
-        scaleGeometryUVs(upperTrunk, 2, 3);
-        trunkParts.push(upperTrunk);
+          const upperTrunk = new THREE.CylinderGeometry(0.22, 0.45, 6.6, 5);
+          upperTrunk.rotateZ(0.08);
+          upperTrunk.rotateX(-0.05);
+          upperTrunk.translate(-0.18, 8.6, 0.14);
+          scaleGeometryUVs(upperTrunk, 2, 3);
+          trunkParts.push(upperTrunk);
 
-        for (let b = 0; b < 3; b++) {
-          const ba = (b / 3) * Math.PI * 2 + 0.35;
-          const buttress = new THREE.CylinderGeometry(0.18, 0.54, 4.0, 4);
-          scaleGeometryUVs(buttress, 1, 2);
-          buttress.rotateZ(0.24);
-          buttress.rotateY(ba);
-          buttress.translate(Math.cos(ba) * 0.46, 1.5, -Math.sin(ba) * 0.46);
-          trunkParts.push(buttress);
-        }
-        for (let l = 0; l < 4; l++) {
-          const la = (l / 4) * Math.PI * 2 + 0.28;
-          const limbY = 9.0 + (l % 2) * 0.95;
-          const limb = new THREE.CylinderGeometry(0.10, 0.25, 5.1, 4);
-          scaleGeometryUVs(limb, 1, 2);
-          limb.rotateZ(-0.62 - (l % 2) * 0.14);
-          limb.rotateY(la);
-          limb.translate(Math.cos(la) * 1.45, limbY + 1.05, -Math.sin(la) * 1.45);
-          trunkParts.push(limb);
-        }
-        const treeTrunkGeo = mergeNonIndexedGeos(trunkParts);
-        {
-          const tPos = treeTrunkGeo.attributes.position;
-          const trunkCountV = tPos.count;
-          const tUvs = new Float32Array(trunkCountV * 2);
-          for (let i = 0; i + 2 < trunkCountV; i += 3) {
-            const x0 = tPos.getX(i), y0 = tPos.getY(i), z0 = tPos.getZ(i);
-            const ux = tPos.getX(i + 1) - x0, uy = tPos.getY(i + 1) - y0, uz = tPos.getZ(i + 1) - z0;
-            const vx = tPos.getX(i + 2) - x0, vy = tPos.getY(i + 2) - y0, vz = tPos.getZ(i + 2) - z0;
-            const nx = uy * vz - uz * vy, nz = ux * vy - uy * vx;
-            const useZ = Math.abs(nx) > Math.abs(nz);
-            for (let k = 0; k < 3; k++) {
-              const idx = i + k;
-              tUvs[idx * 2] = (useZ ? tPos.getZ(idx) : tPos.getX(idx)) * 0.92;
-              tUvs[idx * 2 + 1] = tPos.getY(idx) * 0.42;
+          for (let b = 0; b < 3; b++) {
+            const ba = (b / 3) * Math.PI * 2 + 0.35;
+            const buttress = new THREE.CylinderGeometry(0.18, 0.54, 4.0, 4);
+            scaleGeometryUVs(buttress, 1, 2);
+            buttress.rotateZ(0.24);
+            buttress.rotateY(ba);
+            buttress.translate(Math.cos(ba) * 0.46, 1.5, -Math.sin(ba) * 0.46);
+            trunkParts.push(buttress);
+          }
+          for (let l = 0; l < 4; l++) {
+            const la = (l / 4) * Math.PI * 2 + 0.28;
+            const limbY = 9.0 + (l % 2) * 0.95;
+            const limb = new THREE.CylinderGeometry(0.10, 0.25, 5.1, 4);
+            scaleGeometryUVs(limb, 1, 2);
+            limb.rotateZ(-0.62 - (l % 2) * 0.14);
+            limb.rotateY(la);
+            limb.translate(Math.cos(la) * 1.45, limbY + 1.05, -Math.sin(la) * 1.45);
+            trunkParts.push(limb);
+          }
+          treeTrunkGeo = mergeNonIndexedGeos(trunkParts);
+          {
+            const tPos = treeTrunkGeo.attributes.position;
+            const trunkCountV = tPos.count;
+            const tUvs = new Float32Array(trunkCountV * 2);
+            for (let i = 0; i + 2 < trunkCountV; i += 3) {
+              const x0 = tPos.getX(i), y0 = tPos.getY(i), z0 = tPos.getZ(i);
+              const ux = tPos.getX(i + 1) - x0, uy = tPos.getY(i + 1) - y0, uz = tPos.getZ(i + 1) - z0;
+              const vx = tPos.getX(i + 2) - x0, vy = tPos.getY(i + 2) - y0, vz = tPos.getZ(i + 2) - z0;
+              const nx = uy * vz - uz * vy, nz = ux * vy - uy * vx;
+              const useZ = Math.abs(nx) > Math.abs(nz);
+              for (let k = 0; k < 3; k++) {
+                const idx = i + k;
+                tUvs[idx * 2] = (useZ ? tPos.getZ(idx) : tPos.getX(idx)) * 0.92;
+                tUvs[idx * 2 + 1] = tPos.getY(idx) * 0.42;
+              }
+            }
+            treeTrunkGeo.setAttribute('uv', new THREE.BufferAttribute(tUvs, 2));
+          }
+
+          const canopyPlanes = [];
+          const subCrowns = [
+            { x: 0.0, y: 13.8, z: 0.0, s: 1.22 },
+            { x: 2.8, y: 9.2, z: 0.8, s: 1.08 },
+            { x: -2.7, y: 9.5, z: -0.9, s: 1.06 },
+            { x: 0.7, y: 8.8, z: -2.8, s: 1.04 },
+            { x: -0.9, y: 9.8, z: 2.7, s: 1.06 },
+            { x: 1.9, y: 11.8, z: -1.6, s: 1.02 },
+            { x: -1.8, y: 12.0, z: 1.5, s: 1.02 }
+          ];
+          for (let si = 0; si < subCrowns.length; si++) {
+            const scC = subCrowns[si];
+            for (let ci = 0; ci < 2; ci++) {
+              const card = new THREE.PlaneGeometry(8.2 * scC.s, 6.6 * scC.s);
+              card.rotateX((ci === 0 ? -0.34 : 0.34));
+              card.rotateZ(((si % 2) - 0.5) * 0.26);
+              card.rotateY(ci * (Math.PI * 0.5) + si * 0.68);
+              card.translate(scC.x, scC.y + (ci - 0.5) * 0.45 * scC.s, scC.z);
+              canopyPlanes.push(card);
             }
           }
-          treeTrunkGeo.setAttribute('uv', new THREE.BufferAttribute(tUvs, 2));
-        }
-
-        const canopyPlanes = [];
-        const subCrowns = [
-          { x: 0.0, y: 13.8, z: 0.0, s: 1.22 },
-          { x: 2.8, y: 9.2, z: 0.8, s: 1.08 },
-          { x: -2.7, y: 9.5, z: -0.9, s: 1.06 },
-          { x: 0.7, y: 8.8, z: -2.8, s: 1.04 },
-          { x: -0.9, y: 9.8, z: 2.7, s: 1.06 },
-          { x: 1.9, y: 11.8, z: -1.6, s: 1.02 },
-          { x: -1.8, y: 12.0, z: 1.5, s: 1.02 }
-        ];
-        for (let si = 0; si < subCrowns.length; si++) {
-          const scC = subCrowns[si];
-          for (let ci = 0; ci < 2; ci++) {
-            const card = new THREE.PlaneGeometry(8.2 * scC.s, 6.6 * scC.s);
-            card.rotateX((ci === 0 ? -0.34 : 0.34));
-            card.rotateZ(((si % 2) - 0.5) * 0.26);
-            card.rotateY(ci * (Math.PI * 0.5) + si * 0.68);
-            card.translate(scC.x, scC.y + (ci - 0.5) * 0.45 * scC.s, scC.z);
-            canopyPlanes.push(card);
+          treeCanopyGeo = mergeNonIndexedGeos(canopyPlanes);
+          {
+            const cp = treeCanopyGeo.attributes.position;
+            const cn = treeCanopyGeo.attributes.normal;
+            for (let i = 0; i < cp.count; i++) {
+              const dx = cp.getX(i) * 0.85;
+              const dy = Math.max(0.55, cp.getY(i) - 7.8);
+              const dz = cp.getZ(i) * 0.85;
+              const len = Math.hypot(dx, dy, dz) || 1;
+              cn.setXYZ(i, dx / len, dy / len, dz / len);
+            }
+            cn.needsUpdate = true;
           }
         }
-        const treeCanopyGeo = mergeNonIndexedGeos(canopyPlanes);
-        {
-          const cp = treeCanopyGeo.attributes.position;
-          const cn = treeCanopyGeo.attributes.normal;
-          for (let i = 0; i < cp.count; i++) {
-            const dx = cp.getX(i) * 0.85;
-            const dy = Math.max(0.55, cp.getY(i) - 7.8);
-            const dz = cp.getZ(i) * 0.85;
-            const len = Math.hypot(dx, dy, dz) || 1;
-            cn.setXYZ(i, dx / len, dy / len, dz / len);
-          }
-          cn.needsUpdate = true;
-        }
 
-        const treeCount = 220;
+        const treeCount = isSoftwareGl ? 72 : 220;
+        const barkMaps = pbrEnvAssets && pbrEnvAssets.textures && pbrEnvAssets.textures.bark;
         const trunkMat = applyEvrimaWorldShader(
           new THREE.MeshStandardMaterial({
             color: 0xE6DDD2,
-            map: barkPbr.map,
-            normalMap: barkPbr.normalMap,
-            normalScale: new THREE.Vector2(1.85, 1.85),
-            roughnessMap: barkPbr.roughnessMap,
+            vertexColors: Boolean(treeTrunkGeo.attributes && treeTrunkGeo.attributes.color),
+            map: (barkMaps && barkMaps.diff) ? barkMaps.diff : barkPbr.map,
+            normalMap: (barkMaps && barkMaps.nor) ? barkMaps.nor : barkPbr.normalMap,
+            normalScale: new THREE.Vector2(1.75, 1.75),
+            roughnessMap: (barkMaps && barkMaps.rough) ? barkMaps.rough : barkPbr.roughnessMap,
             roughness: 0.92
           }),
           { shoreWetness: true }
         );
+        treeTrunkMat = trunkMat;
         const treeCanopyMat = applyEvrimaWorldShader(
           new THREE.MeshStandardMaterial({
             color: 0xffffff,
+            vertexColors: Boolean(treeCanopyGeo.attributes && treeCanopyGeo.attributes.color),
             map: leafSprigPbr.map,
             roughness: 0.78,
             alphaTest: 0.42,
@@ -7524,8 +7629,8 @@
 
         const trunkInst = new THREE.InstancedMesh(treeTrunkGeo, trunkMat, treeCount);
         const treeCanopyInst = new THREE.InstancedMesh(treeCanopyGeo, treeCanopyMat, treeCount);
-        trunkInst.castShadow = true; trunkInst.receiveShadow = false;
-        treeCanopyInst.castShadow = true; treeCanopyInst.receiveShadow = false;
+        trunkInst.castShadow = !isSoftwareGl; trunkInst.receiveShadow = false;
+        treeCanopyInst.castShadow = !isSoftwareGl; treeCanopyInst.receiveShadow = false;
         treeCanopyInst.customDepthMaterial = new THREE.MeshDepthMaterial({
           depthPacking: THREE.RGBADepthPacking,
           map: leafSprigPbr.map,
@@ -7537,7 +7642,7 @@
         const foliagePalette = [0x58733C, 0x658044, 0x4A6432, 0x718B4B];
         let treePlaced = 0;
 
-        for (let attempt = 0; attempt < 880 && treePlaced < 175; attempt++) {
+        for (let attempt = 0; attempt < 880 && treePlaced < (isSoftwareGl ? 56 : 175); attempt++) {
           const tx = (rand() - 0.5) * 344, tz = (rand() - 0.5) * 344;
           if (Math.hypot(tx, tz) > 174 || getWaterDepth(tx, tz) > 0.04) continue;
           if (typeof getGameTrailFactor === 'function' && getGameTrailFactor(tx, tz) > 0.62) continue;
@@ -7644,58 +7749,20 @@
         bushInst.instanceMatrix.needsUpdate = true;
         if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
         worldGroup.add(bushInst);
+        placeholderPropMeshes.push(bushInst);
 
-        // Layer C: Instanced Meadow & Riverbank Grass/Sedge Carpets (3,500 wide patches, 3 offset ribbons each)
-        const grassCards = [];
-        for (let gi = 0; gi < 3; gi++) {
-          const gCard = new THREE.PlaneGeometry(2.75, 1.02);
-          gCard.rotateY((gi / 3) * Math.PI + 0.25);
-          gCard.translate(Math.cos(gi * 2.09) * 0.42, 0.46, Math.sin(gi * 2.09) * 0.42);
-          grassCards.push(gCard);
+        // Layer C: GPU-Driven Interactive 3D Curved Meadow & Riverbank Grass Field (55,000 blades w/ dino parting)
+        const grassFactory = window.TKCEngine && window.TKCEngine.interactiveGrass && window.TKCEngine.interactiveGrass.createInteractiveGrassField;
+        if (typeof grassFactory === 'function') {
+          if (!interactiveGrassField) {
+            interactiveGrassField = grassFactory({ envUniforms: EnvShaderUniforms, isSoftwareGl });
+          }
+          if (interactiveGrassField && interactiveGrassField.mesh) {
+            interactiveGrassField.mesh.userData.preserveSharedGeometry = true;
+            interactiveGrassField.mesh.userData.preserveSharedMaterial = true;
+            worldGroup.add(interactiveGrassField.mesh);
+          }
         }
-        const grassGeo = mergeNonIndexedGeos(grassCards);
-        {
-          const gn = grassGeo.attributes.normal;
-          for (let i = 0; i < gn.count; i++) gn.setXYZ(i, 0, 1, 0);
-          gn.needsUpdate = true;
-        }
-        const grassMat = applyEvrimaWorldShader(
-          new THREE.MeshStandardMaterial({
-            color: 0xffffff,
-            map: grassTuftPbr.map,
-            roughness: 0.86,
-            alphaTest: 0.43,
-            side: THREE.DoubleSide
-          }),
-          { windSway: true, windMinY: 0.06, windAmp: 0.24, windFreq: 2.15, windScale: 0.42, grassFadeDist: 64.0, foliageCard: true, shoreWetness: true }
-        );
-        const grassCount = 3500;
-        const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount);
-        grassInst.castShadow = false; grassInst.receiveShadow = true;
-        const grassPalette = [0x587038, 0x678040, 0x4B6230, 0x748846, 0x5F7338];
-        let grassPlaced = 0;
-        for (let attempt = 0; attempt < 7500 && grassPlaced < grassCount; attempt++) {
-          const gx = (rand() - 0.5) * 304, gz = (rand() - 0.5) * 304;
-          if (Math.hypot(gx, gz) > 152 || getWaterDepth(gx, gz) > 0.02) continue;
-          const trail = (typeof getGameTrailFactor === 'function') ? getGameTrailFactor(gx, gz) : 0;
-          if (trail > 0.45 && rand() < 0.78) continue;
-          const gy = getTerrainHeight(gx, gz);
-          const slopeApprox = Math.hypot(getTerrainHeight(gx + 2, gz) - gy, getTerrainHeight(gx, gz + 2) - gy);
-          if (slopeApprox > 0.85) continue;
-          const sc = 0.85 + rand() * 0.75;
-          dummy.position.set(gx, gy - 0.04, gz);
-          dummy.scale.set(sc * (0.9 + rand() * 0.35), sc * (0.85 + rand() * 0.45), sc * (0.9 + rand() * 0.35));
-          dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-          dummy.updateMatrix();
-          grassInst.setMatrixAt(grassPlaced, dummy.matrix);
-          cObj.setHex(grassPalette[grassPlaced % grassPalette.length]);
-          grassInst.setColorAt(grassPlaced, cObj);
-          grassPlaced++;
-        }
-        grassInst.count = grassPlaced;
-        grassInst.instanceMatrix.needsUpdate = true;
-        if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
-        worldGroup.add(grassInst);
 
         // Cypress Root Knees along wet riverbanks
         const kneeShaft = new THREE.ConeGeometry(0.24, 1.35, 6);
@@ -7990,6 +8057,7 @@
         logInst.count = logPlaced;
         logInst.instanceMatrix.needsUpdate = true;
         worldGroup.add(logInst);
+        placeholderPropMeshes.push(logInst);
 
         const rockMain = new THREE.DodecahedronGeometry(1.9, 0); rockMain.scale(1.25, 0.72, 1.0);
         const rockShoulder = new THREE.DodecahedronGeometry(1.15, 0); rockShoulder.translate(1.1, -0.25, 0.5);
@@ -8035,6 +8103,7 @@
         rockInst.instanceMatrix.needsUpdate = true;
         if (rockInst.instanceColor) rockInst.instanceColor.needsUpdate = true;
         worldGroup.add(rockInst);
+        placeholderPropMeshes.push(rockInst);
 
         // Stratified Hell Creek Sandstone Cliff Outcrops (west cut-bank bluffs & perimeter ridges)
         const slabA = new THREE.CylinderGeometry(3.1, 4.2, 2.8, 7, 2); slabA.scale(1.38, 1.0, 0.94);
@@ -8099,6 +8168,8 @@
         cliffOutcropInst.instanceMatrix.needsUpdate = true;
         if (cliffOutcropInst.instanceColor) cliffOutcropInst.instanceColor.needsUpdate = true;
         worldGroup.add(cliffOutcropInst);
+        placeholderPropMeshes.push(cliffOutcropInst);
+        if (pbrEnvAssets) applyLoadedPbrEnvironment(pbrEnvAssets, seed);
 
         // Drifting Low-Lying Swamp Mist Planes along riverbanks & cypress forest floor
         const mistTex = getMistTexture();
@@ -8592,6 +8663,16 @@
 
           sound.playImpact(target.pos.x, target.pos.z, isSpecial || attacker.growth > 0.7);
           emitSoundRipple(target.pos.x, target.pos.z, 'fight', attacker.id);
+          if (terrainParticles) {
+            const hitScale = (target.rig && target.rig.root) ? target.rig.root.scale.y : 1;
+            terrainParticles.emitCombatHit({
+              x: target.pos.x,
+              y: target.pos.y + Math.max(0.6, hitScale * 0.9),
+              z: target.pos.z,
+              scale: Math.max(0.55, hitScale),
+              colorHex: 0x7c1111
+            });
+          }
           if (attacker.isPlayer) {
             showToast(`Hit ${target.name}: ${Math.round(dmg)} DMG${bleed > 12 ? ' +BLEED' : ''}${fracture ? ' +FRACTURE!' : ''}`);
             recordGoalProgress('combat_hit');
@@ -9280,10 +9361,17 @@
           const sunAng = ((worldTime - 6) / 24) * Math.PI * 2;
           const focusX = (matchActive && playerDino) ? playerDino.pos.x : 0;
           const focusZ = (matchActive && playerDino) ? playerDino.pos.z : 0;
-          sunLight.target.position.set(focusX, 0, focusZ);
-          sunLight.target.updateMatrixWorld();
-          sunLight.position.set(focusX + Math.cos(sunAng) * 160, Math.max(22, Math.sin(sunAng) * 160 + 25), focusZ + 85);
-          sunLight.castShadow = (dayRatio > 0.05) && !nightSenseOn;
+          const offX = Math.cos(sunAng) * 160;
+          const offY = Math.max(22, Math.sin(sunAng) * 160 + 25);
+          const offZ = 85;
+          if (postPipeline) {
+            postPipeline.updateSunShadowFrustum({ x: focusX, y: 0, z: focusZ }, { x: offX, y: offY, z: offZ });
+          } else {
+            sunLight.target.position.set(focusX, 0, focusZ);
+            sunLight.target.updateMatrixWorld();
+            sunLight.position.set(focusX + offX, offY, focusZ + offZ);
+          }
+          sunLight.castShadow = !isSoftwareGl && (dayRatio > 0.05) && !nightSenseOn;
           sunLight.intensity = targetSunInt;
           sunLight.color.copy(_sunNight).lerp(sunDayCol, dayRatio);
           if (duskRatio > 0.1) sunLight.color.lerp(_sunDusk, duskRatio * 0.5);
@@ -9291,7 +9379,7 @@
         }
 
         if (nightLight) {
-          nightLight.intensity = nightSenseOn ? (isNocturnalTrait ? 1.50 : 1.15) : 0;
+          nightLight.intensity = nightSenseOn ? (isNocturnalTrait ? 4.2 : 3.2) : 0;
           nightLight.distance = nightRange;
         }
 
@@ -9321,6 +9409,32 @@
         }
         EnvShaderUniforms.uWindStrength.value = weatherState === 'rain' ? 0.85 : weatherState === 'mist' ? 0.25 : 0.40;
         EnvShaderUniforms.uRainIntensity.value = weatherState === 'rain' ? 1.0 : 0.0;
+        if (EnvShaderUniforms.uWetness) {
+          EnvShaderUniforms.uWetness.value = weatherState === 'rain' ? 1.0 : weatherState === 'mist' ? 0.25 : 0.0;
+        }
+        if (window.TKCEngine && window.TKCEngine.environmentPbr && typeof window.TKCEngine.environmentPbr.updateEnvironmentLighting === 'function') {
+          window.TKCEngine.environmentPbr.updateEnvironmentLighting({
+            dayRatio,
+            duskRatio,
+            weatherState,
+            nightSenseOn,
+            scene
+          });
+        }
+        if (interactiveGrassField && scene && scene.fog) {
+          interactiveGrassField.updateFog(scene.fog.color, scene.fog.density);
+        }
+        if (postPipeline) {
+          postPipeline.update({
+            dt,
+            camera,
+            sunDir: EnvShaderUniforms.uSunDir ? EnvShaderUniforms.uSunDir.value : null,
+            dayRatio,
+            duskRatio,
+            weatherState,
+            nightSenseOn
+          });
+        }
 
         // Tapetum eye glint on dinosaurs strictly while Night Sense is active
         if (typeof dinos !== 'undefined' && Array.isArray(dinos)) {
@@ -10532,37 +10646,151 @@
       let isSoftwareGl = false;
       let stamIdleTimer = 0;
 
+      function applyLoadedPbrEnvironment(assets, seed = config.biomeSeed) {
+        if (!assets) return;
+        pbrEnvAssets = assets;
+        const envPbr = window.TKCEngine && window.TKCEngine.environmentPbr;
+        if (!envPbr) return;
+
+        if (assets.envMap) {
+          hellCreekEnvMap = assets.envMap;
+          if (waterMesh && waterMesh.material) {
+            waterMesh.material.envMap = assets.envMap;
+            waterMesh.material.needsUpdate = true;
+          }
+        }
+
+        if (assets.textures && assets.textures.forest && terrainMesh) {
+          if (isSoftwareGl) {
+            const fTex = assets.textures.forest;
+            if (terrainMesh.material) {
+              if (fTex.diff) terrainMesh.material.map = fTex.diff;
+              if (fTex.nor) terrainMesh.material.normalMap = fTex.nor;
+              if (fTex.rough) terrainMesh.material.roughnessMap = fTex.rough;
+              terrainMesh.material.needsUpdate = true;
+            }
+          } else if (typeof envPbr.createPhotogrammetryTerrainMaterial === 'function') {
+            const prevMat = terrainMesh.material;
+            terrainMesh.material = envPbr.createPhotogrammetryTerrainMaterial({
+              envUniforms: EnvShaderUniforms,
+              textures: assets.textures
+            });
+            if (prevMat && prevMat !== terrainMesh.material && typeof prevMat.dispose === 'function') {
+              prevMat.dispose();
+            }
+          }
+        }
+
+        if (assets.textures && assets.textures.bark && treeTrunkMat) {
+          const bTex = assets.textures.bark;
+          if (bTex.diff) treeTrunkMat.map = bTex.diff;
+          if (bTex.nor) {
+            treeTrunkMat.normalMap = bTex.nor;
+            treeTrunkMat.normalScale.set(1.65, 1.65);
+          }
+          if (bTex.rough) treeTrunkMat.roughnessMap = bTex.rough;
+          treeTrunkMat.needsUpdate = true;
+        }
+
+        if (worldGroup && assets.envModels && typeof envPbr.populatePhotogrammetryProps === 'function') {
+          const hasRocks = Boolean(assets.envModels.rock_face_01 && assets.envModels.rock_07);
+          const hasBotanical = Boolean(assets.envModels.fern_02 && assets.envModels.shrub_03);
+          if (hasRocks || hasBotanical) {
+            if (photogrammetryPropBatch && photogrammetryPropBatch.group && photogrammetryPropBatch.group.parent === worldGroup) {
+              worldGroup.remove(photogrammetryPropBatch.group);
+            }
+            for (let pi = 0; pi < placeholderPropMeshes.length; pi++) {
+              const pm = placeholderPropMeshes[pi];
+              if (!pm) continue;
+              if (pm.parent) pm.parent.remove(pm);
+              if (pm.geometry && typeof pm.geometry.dispose === 'function') pm.geometry.dispose();
+            }
+            const placeholderMats = new Set();
+            for (let pi = 0; pi < placeholderPropMeshes.length; pi++) {
+              const pm = placeholderPropMeshes[pi];
+              if (pm && pm.material) placeholderMats.add(pm.material);
+            }
+            placeholderMats.forEach((m) => { if (m && typeof m.dispose === 'function') m.dispose(); });
+            placeholderPropMeshes.length = 0;
+
+            if (hasRocks) {
+              worldRockObstacles.length = 0;
+            }
+            const batch = envPbr.populatePhotogrammetryProps({
+              worldGroup,
+              envAssets: assets,
+              terrainSize: MAP_SIZE,
+              waterY: WATER_Y,
+              getTerrainHeight,
+              riverCenterX,
+              riverHalfWidth,
+              worldRockObstacles: hasRocks ? worldRockObstacles : null,
+              rand: mulberry32((seed || 6600) + 911),
+              isSoftwareGl
+            });
+            if (batch && batch.group) {
+              batch.group.userData.preserveSharedGeometry = true;
+              batch.group.userData.preserveSharedMaterial = true;
+              batch.group.traverse((obj) => {
+                obj.userData.preserveSharedGeometry = true;
+                obj.userData.preserveSharedMaterial = true;
+              });
+            }
+            photogrammetryPropBatch = batch;
+          }
+        }
+      }
+
       function initScene() {
         const canvas = document.getElementById('game-canvas');
         const isCoarseTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
 
         try {
-          const probeCan = document.createElement('canvas');
-          probeCan.width = 1; probeCan.height = 1;
-          const pgl = probeCan.getContext('webgl') || probeCan.getContext('experimental-webgl');
-          if (pgl) {
-            const dbg = pgl.getExtension('WEBGL_debug_renderer_info');
-            const renStr = `${dbg ? pgl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''} ${pgl.getParameter(pgl.RENDERER) || ''}`;
-            isSoftwareGl = /SwiftShader|llvmpipe|lavapipe|Software|Mesa OffScreen/i.test(renStr);
-            const loseExt = pgl.getExtension('WEBGL_lose_context');
+          const caveatCan = document.createElement('canvas');
+          caveatCan.width = 1; caveatCan.height = 1;
+          const hwGl = caveatCan.getContext('webgl2', { failIfMajorPerformanceCaveat: true }) || caveatCan.getContext('webgl', { failIfMajorPerformanceCaveat: true });
+          if (!hwGl) {
+            isSoftwareGl = true;
+          } else {
+            const dbg = hwGl.getExtension('WEBGL_debug_renderer_info');
+            const renStr = `${dbg ? hwGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : ''} ${hwGl.getParameter(hwGl.RENDERER) || ''}`;
+            isSoftwareGl = /SwiftShader|llvmpipe|lavapipe|Software|Mesa OffScreen|Subzero/i.test(renStr);
+            const loseExt = hwGl.getExtension('WEBGL_lose_context');
             if (loseExt) loseExt.loseContext();
           }
         } catch {}
 
-        renderer = new THREE.WebGLRenderer({ canvas, antialias: !isCoarseTouch && !isSoftwareGl, powerPreference: 'high-performance' });
+        let glCtx = null;
+        try {
+          glCtx = canvas.getContext('webgl2', {
+            alpha: false,
+            depth: true,
+            stencil: false,
+            antialias: !isCoarseTouch && !isSoftwareGl,
+            powerPreference: 'high-performance'
+          });
+        } catch {}
+        renderer = new THREE.WebGLRenderer({
+          canvas,
+          context: glCtx || undefined,
+          alpha: false,
+          antialias: !isCoarseTouch && !isSoftwareGl,
+          powerPreference: 'high-performance'
+        });
         const computePixelRatio = (coarse) => {
           if (isSoftwareGl) {
             const px = Math.max(1, window.innerWidth * window.innerHeight);
-            return Math.min(1, Math.sqrt(280000 / px));
+            return Math.min(1, Math.sqrt(150000 / px));
           }
           return Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2);
         };
-        renderer.setPixelRatio(computePixelRatio(isCoarseTouch));
+        const initialPr = computePixelRatio(isCoarseTouch);
+        renderer.setPixelRatio(initialPr);
         renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMapping = isSoftwareGl ? THREE.ReinhardToneMapping : THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.08;
-        renderer.outputEncoding = THREE.sRGBEncoding;
-        renderer.shadowMap.enabled = true;
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.shadowMap.enabled = !isSoftwareGl;
         renderer.shadowMap.type = isSoftwareGl ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
         if (isSoftwareGl) {
           renderer.shadowMap.autoUpdate = false;
@@ -10627,7 +10855,7 @@
         skyDomeMesh.renderOrder = 1;
         scene.add(skyDomeMesh);
 
-        try {
+        if (!isSoftwareGl) try {
           const envCan = document.createElement('canvas');
           envCan.width = 256;
           envCan.height = 128;
@@ -10654,11 +10882,15 @@
           }
           const envTex = new THREE.CanvasTexture(envCan);
           envTex.mapping = THREE.EquirectangularReflectionMapping;
-          envTex.encoding = THREE.sRGBEncoding;
+          envTex.colorSpace = THREE.SRGBColorSpace;
           const pmremGen = new THREE.PMREMGenerator(renderer);
           pmremGen.compileEquirectangularShader();
           const envRT = pmremGen.fromEquirectangular(envTex);
           hellCreekEnvMap = envRT.texture;
+          if (!isSoftwareGl) {
+            scene.environment = hellCreekEnvMap;
+            scene.environmentIntensity = 0.72;
+          }
           envTex.dispose();
           pmremGen.dispose();
         } catch {}
@@ -10667,7 +10899,7 @@
         camera.position.set(0, 14, 24);
         scene.add(camera);
 
-        nightLight = new THREE.PointLight(0x889992, 0, 36, 1.8);
+        nightLight = new THREE.PointLight(0x889992, 0, 42, 0.85);
         camera.add(nightLight);
 
         hemiLight = new THREE.HemisphereLight(0x8BAEC4, 0x232B1D, 0.58);
@@ -10675,11 +10907,11 @@
 
         sunLight = new THREE.DirectionalLight(0xFFF1D6, 1.75);
         sunLight.position.set(110, 150, 80);
-        sunLight.castShadow = true;
-        sunLight.shadow.mapSize.width = 1024;
-        sunLight.shadow.mapSize.height = 1024;
-        sunLight.shadow.bias = -0.0004;
-        sunLight.shadow.normalBias = 0.02;
+        sunLight.castShadow = !isSoftwareGl;
+        sunLight.shadow.mapSize.width = isSoftwareGl ? 512 : 2048;
+        sunLight.shadow.mapSize.height = isSoftwareGl ? 512 : 2048;
+        sunLight.shadow.bias = -0.00035;
+        sunLight.shadow.normalBias = 0.025;
         const sd = isCoarseTouch ? 68 : 86;
         sunLight.shadow.camera.left = -sd;
         sunLight.shadow.camera.right = sd;
@@ -10689,8 +10921,44 @@
         scene.add(sunLight);
         scene.add(sunLight.target);
 
+        const eng = window.TKCEngine || {};
+        if (eng.locomotionFeel) {
+          if (typeof eng.locomotionFeel.DinoKinematicsController === 'function') {
+            dinoKinematicsCtrl = new eng.locomotionFeel.DinoKinematicsController();
+          }
+          if (typeof eng.locomotionFeel.TerrainParticleSystem === 'function') {
+            terrainParticles = new eng.locomotionFeel.TerrainParticleSystem({ maxInstances: 280, isSoftwareGl });
+            if (terrainParticles.mesh) scene.add(terrainParticles.mesh);
+          }
+          if (typeof eng.locomotionFeel.SurvivalCameraController === 'function') {
+            survivalCameraCtrl = new eng.locomotionFeel.SurvivalCameraController();
+          }
+        }
+        if (!isSoftwareGl && eng.postProcessing && typeof eng.postProcessing.createPostProcessingPipeline === 'function') {
+          postPipeline = eng.postProcessing.createPostProcessingPipeline({
+            renderer,
+            scene,
+            camera,
+            sunLight,
+            envUniforms: EnvShaderUniforms,
+            isSoftwareGl
+          });
+          if (postPipeline) {
+            postPipeline.setSize(window.innerWidth, window.innerHeight, initialPr);
+          }
+        }
+
         buildWorld(config.biomeSeed);
-        const maxAniso = renderer.capabilities ? Math.min(4, Math.max(1, renderer.capabilities.getMaxAnisotropy())) : 4;
+        if (eng.environmentPbr && typeof eng.environmentPbr.loadEnvironmentAssets === 'function') {
+          eng.environmentPbr.loadEnvironmentAssets({
+            renderer,
+            scene,
+            isSoftwareGl,
+            onEnvReady: (assets) => applyLoadedPbrEnvironment(assets, config.biomeSeed)
+          });
+        }
+
+        const maxAniso = isSoftwareGl ? 1 : (renderer.capabilities ? Math.min(8, Math.max(1, renderer.capabilities.getMaxAnisotropy())) : 4);
         for (let ti = 0; ti < allManagedTextures.length; ti++) {
           const tex = allManagedTextures[ti];
           if (tex) {
@@ -10706,11 +10974,13 @@
 
         const onResize = () => {
           const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-          renderer.setPixelRatio(computePixelRatio(coarse));
+          const pr = computePixelRatio(coarse);
+          renderer.setPixelRatio(pr);
           camera.aspect = window.innerWidth / window.innerHeight;
           camera.far = coarse ? 260 : 380;
           camera.updateProjectionMatrix();
           renderer.setSize(window.innerWidth, window.innerHeight);
+          if (postPipeline) postPipeline.setSize(window.innerWidth, window.innerHeight, pr);
         };
         window.addEventListener('resize', onResize);
         document.addEventListener('fullscreenchange', () => { setTimeout(onResize, 60); updateFsLabels(); });
@@ -10737,6 +11007,9 @@
         }
         menuPreviewDino.animPhase += dt * 1.8;
         menuPreviewDino.updateRigAnim(dt);
+        if (dinoKinematicsCtrl) {
+          dinoKinematicsCtrl.updateSlopeAndSpine(menuPreviewDino, dt, { getTerrainHeight, waterY: WATER_Y });
+        }
         menuOrbitAngle += dt * 0.22;
 
         const p = menuPreviewDino.pos;
@@ -10746,6 +11019,10 @@
         const camX = p.x + Math.cos(menuOrbitAngle) * dist;
         const camZ = p.z + Math.sin(menuOrbitAngle) * dist;
         camera.position.set(camX, p.y + camYOff, camZ);
+        if (Math.abs(camera.fov - 60) > 0.05) {
+          camera.fov = THREE.MathUtils.lerp(camera.fov, 60, Math.min(1, dt * 6));
+          camera.updateProjectionMatrix();
+        }
 
         // Offset lookAt left relative to camera right-axis so dino stands clearly in the right 65% viewport beside the 440px rail
         let shiftLeft = 0;
@@ -10792,6 +11069,21 @@
           return;
         }
 
+        if (survivalCameraCtrl) {
+          survivalCameraCtrl.updateGameplayCamera({
+            camera,
+            playerDino,
+            cameraOrbit,
+            cameraShake,
+            getTerrainHeight,
+            worldRockObstacles,
+            dt,
+            scale,
+            portraitMult
+          });
+          return;
+        }
+
         const targetDist = (4.2 + scale * 4.1) * (cameraOrbit.dist / 14) * portraitMult;
         const camX = playerDino.pos.x + Math.sin(cameraOrbit.yaw) * Math.cos(cameraOrbit.pitch) * targetDist;
         const camZ = playerDino.pos.z + Math.cos(cameraOrbit.yaw) * Math.cos(cameraOrbit.pitch) * targetDist;
@@ -10824,6 +11116,7 @@
       }
 
       let shadowBootFrames = 0;
+      let slowSwFrames = 0;
       const _lastShadowPos = new THREE.Vector3(1e6, 0, 1e6);
       let _lastShadowWorldTime = -999;
       function animate() {
@@ -10831,6 +11124,7 @@
           requestAnimationFrame(animate);
           return;
         }
+        const frameStartMs = typeof performance !== 'undefined' ? performance.now() : 0;
         const dt = Math.min(0.05, clock.getDelta());
         updateWorldEnvironment(dt);
         updateAmbientEcosystem(dt);
@@ -10856,6 +11150,13 @@
           }
         }
         updateCamera(dt);
+        if (interactiveGrassField && camera) {
+          const colliderPool = matchActive ? dinos : (menuPreviewDino ? [menuPreviewDino] : []);
+          interactiveGrassField.updateColliders(colliderPool, camera.position);
+        }
+        if (terrainParticles && camera) {
+          terrainParticles.update(dt, camera, getTerrainHeight);
+        }
         if (renderer && renderer.shadowMap && !renderer.shadowMap.autoUpdate) {
           const sunMoved = sunLight && sunLight.target && sunLight.target.position.distanceToSquared(_lastShadowPos) > 6.25;
           const timeChanged = Math.abs(worldTime - _lastShadowWorldTime) > 0.05;
@@ -10866,8 +11167,33 @@
             renderer.shadowMap.needsUpdate = true;
           }
         }
-        renderer.render(scene, camera);
-        if (isSoftwareGl) setTimeout(() => requestAnimationFrame(animate), 105);
+        if (postPipeline) {
+          postPipeline.render(dt);
+        } else {
+          renderer.render(scene, camera);
+        }
+        if (!isSoftwareGl && frameStartMs > 0 && typeof performance !== 'undefined') {
+          const renderMs = performance.now() - frameStartMs;
+          if (renderMs > 180) {
+            slowSwFrames++;
+            if (slowSwFrames >= 3) {
+              isSoftwareGl = true;
+              const px = Math.max(1, window.innerWidth * window.innerHeight);
+              const swPr = Math.min(1, Math.sqrt(180000 / px));
+              renderer.setPixelRatio(swPr);
+              renderer.setSize(window.innerWidth, window.innerHeight);
+              renderer.shadowMap.autoUpdate = false;
+              renderer.shadowMap.needsUpdate = true;
+              if (scene) scene.environment = null;
+              if (postPipeline && typeof postPipeline.setSoftwareMode === 'function') {
+                postPipeline.setSoftwareMode(true);
+              }
+            }
+          } else {
+            slowSwFrames = 0;
+          }
+        }
+        if (isSoftwareGl) setTimeout(() => requestAnimationFrame(animate), 320);
         else requestAnimationFrame(animate);
       }
 

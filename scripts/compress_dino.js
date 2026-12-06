@@ -43,9 +43,9 @@ const CANONICAL_CLIPS = new Set([
 ]);
 
 const TIER_LIMITS = {
-  adult: { maxTris: 6500, maxBones: 45, maxTex: 1024, maxBytes: 1800 * 1024 },
-  juvenile: { maxTris: 3500, maxBones: 35, maxTex: 512, maxBytes: 950 * 1024 },
-  lod1: { maxTris: 1499, maxBones: 45, maxTex: 256, maxBytes: 300 * 1024 }
+  adult: { maxTris: 36000, maxBones: 45, maxTex: 2048, maxBytes: 6 * 1024 * 1024 },
+  juvenile: { maxTris: 26000, maxBones: 40, maxTex: 2048, maxBytes: 4500 * 1024 },
+  lod1: { maxTris: 4500, maxBones: 45, maxTex: 512, maxBytes: 900 * 1024 }
 };
 
 function parseGlbJson(buffer) {

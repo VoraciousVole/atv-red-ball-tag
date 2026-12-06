@@ -93,7 +93,7 @@ describe('Thy Kingdom Come smoke tests', () => {
     assert.equal(data.ok, true);
     assert.equal(data.status, 'ok');
     assert.equal(data.game, 'Thy Kingdom Come');
-    assert.equal(data.version, '3.3.0');
+    assert.equal(data.version, '4.0.0');
     assert.equal(typeof data.rooms, 'number');
   });
 
@@ -663,10 +663,10 @@ describe('Thy Kingdom Come smoke tests', () => {
     assert.ok(invalidReport.errors.some((e) => e.includes('Deform bone count')));
   });
 
-  it('serves speciesConfig.js, safe GLB asset endpoints, and wires MeshoptDecoder in index.html', async () => {
+  it('serves speciesConfig.js, safe GLB/env/texture asset endpoints, and wires /build/tkc-engine.js in index.html', async () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-    assert.match(html, /meshopt_decoder\.js/);
-    assert.match(html, /GLTFLoader\.js/);
+    assert.match(html, /\/build\/tkc-engine\.js/);
+    assert.match(html, /TKCEngine/);
     assert.match(html, /setMeshoptDecoder/);
     assert.match(html, /\/src\/config\/speciesConfig\.js/);
     assert.match(html, /TKC_SPECIES_MANIFEST/);
@@ -685,6 +685,10 @@ describe('Thy Kingdom Come smoke tests', () => {
       assert.ok(speciesManifest.evaluateMorphWeights(spId, 1.15, true).Morph_PrimeScars > 0.5);
     }
 
+    const resBundle = await fetch(`${baseUrl}/build/tkc-engine.js`);
+    assert.equal(resBundle.status, 200);
+    assert.match(resBundle.headers.get('content-type') || '', /javascript/);
+
     const resManifest = await fetch(`${baseUrl}/src/config/speciesConfig.js`);
     assert.equal(resManifest.status, 200);
     assert.match(resManifest.headers.get('content-type') || '', /javascript/);
@@ -694,12 +698,34 @@ describe('Thy Kingdom Come smoke tests', () => {
     const assetsData = await resAssets.json();
     assert.equal(assetsData.ok, true);
     assert.ok(Array.isArray(assetsData.models));
+    assert.ok(Array.isArray(assetsData.envModels));
+    assert.ok(Array.isArray(assetsData.textures));
+    assert.ok(assetsData.envModels.includes('rock_07.glb'));
+    assert.ok(assetsData.envModels.includes('fern_02.glb'));
+    assert.ok(assetsData.envModels.includes('shrub_03.glb'));
+    assert.ok(assetsData.textures.includes('forest_diff.jpg'));
+    assert.ok(assetsData.textures.includes('bark_nor.jpg'));
+
+    const resEnvGlb = await fetch(`${baseUrl}/assets/env/rock_07.glb`);
+    assert.equal(resEnvGlb.status, 200);
+    assert.match(resEnvGlb.headers.get('content-type') || '', /model\/gltf-binary/);
+
+    const resHdr = await fetch(`${baseUrl}/assets/env/sky_valley_1k.hdr`);
+    assert.equal(resHdr.status, 200);
+
+    const resTex = await fetch(`${baseUrl}/assets/textures/forest_diff.jpg`);
+    assert.equal(resTex.status, 200);
+    assert.match(resTex.headers.get('content-type') || '', /image\/jpeg/);
 
     const resTraversal = await fetch(`${baseUrl}/assets/models/..%2Fserver.js`);
     assert.equal(resTraversal.status, 404);
+    const resEnvTraversal = await fetch(`${baseUrl}/assets/env/..%2Fserver.js`);
+    assert.equal(resEnvTraversal.status, 404);
+    const resTexTraversal = await fetch(`${baseUrl}/assets/textures/..%2Fserver.js`);
+    assert.equal(resTexTraversal.status, 404);
   });
 
-  it('enforces v3.0.0 Evrima STYLE_GUIDE rules and ships valid Meshopt-compressed .glb rigs', async () => {
+  it('enforces v4.0.0 Evrima STYLE_GUIDE rules and ships valid Meshopt-compressed .glb rigs', async () => {
     const rootDir = path.join(__dirname, '..');
     const html = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
 
@@ -741,9 +767,15 @@ describe('Thy Kingdom Come smoke tests', () => {
       'performJump',
       'touch-jump-btn',
       'maintainBotPopulation',
-      'playJump'
+      'playJump',
+      'createDinoPhysicalMaterial',
+      'createPostProcessingPipeline',
+      'createInteractiveGrassField',
+      'DinoKinematicsController',
+      'TerrainParticleSystem',
+      'SurvivalCameraController'
     ]) {
-      assert.ok(html.includes(requiredToken), `Missing Evrima v3.3.0 token/hook: ${requiredToken}`);
+      assert.ok(html.includes(requiredToken), `Missing Evrima v4.0.0 token/hook: ${requiredToken}`);
     }
     assert.ok(!html.includes('buildCrownTierGeo'), 'Legacy buildCrownTierGeo cone-stack helper must remain retired');
     assert.doesNotMatch(html, /id="[^"]*texture-quality/i, 'Unexpected texture quality toggle present');

@@ -4,3 +4,4 @@ node_modules/
 *.log
 assets/raw/
 assets/build/
+public/build/

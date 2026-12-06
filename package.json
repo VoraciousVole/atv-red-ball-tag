@@ -1,14 +1,21 @@
 {
   "name": "atv-red-ball-tag",
-  "version": "3.3.0",
+  "version": "4.0.0",
   "description": "Thy Kingdom Come — 3D Hell Creek Dinosaur Survival multiplayer web game",
   "main": "server.js",
   "engines": {
     "node": ">=20.0.0"
   },
+  "dependencies": {
+    "esbuild": "^0.25.0",
+    "three": "0.180.0"
+  },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/smoke.test.js",
+    "build": "node scripts/build_client.js",
+    "postinstall": "node scripts/build_client.js",
+    "test": "npm run build && node --test test/smoke.test.js",
+    "assets:env": "python3 scripts/fetch_polyhaven_assets.py",
     "assets:generate": "node scripts/generate_paleo_glbs.js",
     "assets:optimize": "blender --background --python scripts/optimize_dino.py --",
     "assets:compress": "node scripts/compress_dino.js",

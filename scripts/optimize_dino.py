@@ -46,28 +46,28 @@ CANONICAL_CLIPS: List[str] = [
 
 TIER_BUDGETS: Dict[str, Dict[str, int]] = {
     "adult": {
-        "target_tris": 6200,
-        "max_tris": 6500,
+        "target_tris": 24000,
+        "max_tris": 36000,
         "min_tris": 4500,
         "max_bones": 45,
-        "max_tex": 1024,
-        "max_bytes": 1800 * 1024,
+        "max_tex": 2048,
+        "max_bytes": 6 * 1024 * 1024,
     },
     "juvenile": {
-        "target_tris": 3300,
-        "max_tris": 3500,
+        "target_tris": 16000,
+        "max_tris": 26000,
         "min_tris": 2500,
-        "max_bones": 35,
-        "max_tex": 512,
-        "max_bytes": 950 * 1024,
+        "max_bones": 40,
+        "max_tex": 2048,
+        "max_bytes": 4500 * 1024,
     },
     "lod1": {
-        "target_tris": 1350,
-        "max_tris": 1499,
+        "target_tris": 2800,
+        "max_tris": 4500,
         "min_tris": 400,
         "max_bones": 45,
-        "max_tex": 256,
-        "max_bytes": 300 * 1024,
+        "max_tex": 512,
+        "max_bytes": 900 * 1024,
     },
 }
 
@@ -186,9 +186,9 @@ def run_self_test() -> int:
     assert is_prunable_bone("Head", is_leaf=False) is False
     assert is_prunable_bone("Tail_03", is_leaf=True) is False
 
-    assert compute_decimate_ratio(25000, "adult") < 0.30
-    assert compute_decimate_ratio(5800, "adult") == 1.0
-    assert compute_decimate_ratio(12000, "lod1") < 0.15
+    assert compute_decimate_ratio(80000, "adult") < 0.35
+    assert compute_decimate_ratio(22000, "adult") == 1.0
+    assert compute_decimate_ratio(25000, "lod1") < 0.15
     assert clamp_roughness_value(0.20) == 0.75
     assert clamp_roughness_value(0.84) == 0.84
     assert clamp_roughness_value(0.99) == 0.92

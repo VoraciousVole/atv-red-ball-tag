@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '3.3.0';
+const VERSION = '4.0.0';
 const GAME_TITLE = 'Thy Kingdom Come';
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PLAYER_COLORS = [
@@ -744,25 +744,32 @@ function sendJson(res, statusCode, data) {
   res.end(payload);
 }
 
-function listAvailableGlbModels(modelsDir) {
+function listMatchingFiles(dirPath, pattern) {
   try {
-    if (!fs.existsSync(modelsDir)) return [];
+    if (!fs.existsSync(dirPath)) return [];
     return fs
-      .readdirSync(modelsDir)
-      .filter((name) => /^[a-z0-9_-]+\.glb$/i.test(name))
+      .readdirSync(dirPath)
+      .filter((name) => pattern.test(name))
       .sort();
   } catch {
     return [];
   }
 }
 
+function listAvailableGlbModels(modelsDir) {
+  return listMatchingFiles(modelsDir, /^[a-z0-9_-]+\.glb$/i);
+}
+
 function createServer(options = {}) {
   const store = options.store || createRoomStore();
   const indexPath = options.indexPath || path.join(__dirname, 'public', 'index.html');
   const indexHtml = fs.readFileSync(indexPath, 'utf8');
+  const engineBundlePath = options.engineBundlePath || path.join(__dirname, 'public', 'build', 'tkc-engine.js');
   const speciesConfigPath = options.speciesConfigPath || path.join(__dirname, 'src', 'config', 'speciesConfig.js');
   const speciesConfigJs = fs.existsSync(speciesConfigPath) ? fs.readFileSync(speciesConfigPath, 'utf8') : '';
   const modelsDir = path.resolve(options.modelsDir || path.join(__dirname, 'assets', 'models'));
+  const envDir = path.resolve(options.envDir || path.join(__dirname, 'assets', 'env'));
+  const texturesDir = path.resolve(options.texturesDir || path.join(__dirname, 'assets', 'textures'));
 
   const cleanupTimer = setInterval(() => store.pruneAll(), 15_000);
   cleanupTimer.unref();
@@ -795,6 +802,20 @@ function createServer(options = {}) {
       return;
     }
 
+    if (req.method === 'GET' && pathname === '/build/tkc-engine.js') {
+      if (fs.existsSync(engineBundlePath)) {
+        const bundleBuf = fs.readFileSync(engineBundlePath);
+        res.writeHead(200, {
+          'Content-Type': 'application/javascript; charset=utf-8',
+          'Content-Length': String(bundleBuf.length),
+          'Cache-Control': 'public, max-age=3600'
+        });
+        res.end(bundleBuf);
+        return;
+      }
+      return sendJson(res, 404, { ok: false, error: 'Client engine bundle not built.' });
+    }
+
     if (req.method === 'GET' && pathname === '/src/config/speciesConfig.js' && speciesConfigJs) {
       res.writeHead(200, {
         'Content-Type': 'application/javascript; charset=utf-8',
@@ -807,7 +828,9 @@ function createServer(options = {}) {
     if (req.method === 'GET' && pathname === '/api/tkc/v1/assets') {
       return sendJson(res, 200, {
         ok: true,
-        models: listAvailableGlbModels(modelsDir)
+        models: listAvailableGlbModels(modelsDir),
+        envModels: listAvailableGlbModels(envDir),
+        textures: listMatchingFiles(texturesDir, /^[a-z0-9_-]+\.(jpg|jpeg|png|webp)$/i)
       });
     }
 
@@ -820,13 +843,58 @@ function createServer(options = {}) {
           res.writeHead(200, {
             'Content-Type': 'model/gltf-binary',
             'Content-Length': String(glbBuf.length),
-            'Cache-Control': 'public, max-age=86400'
+            'Cache-Control': 'public, max-age=604800'
           });
           res.end(glbBuf);
           return;
         }
       }
       return sendJson(res, 404, { ok: false, error: 'Model asset not found.' });
+    }
+
+    if (req.method === 'GET' && pathname.startsWith('/assets/env/')) {
+      const requested = pathname.slice('/assets/env/'.length);
+      if (/^[a-z0-9_-]+\.(glb|hdr)$/i.test(requested)) {
+        const resolved = path.resolve(envDir, requested);
+        if (resolved.startsWith(envDir + path.sep) && fs.existsSync(resolved)) {
+          const envBuf = fs.readFileSync(resolved);
+          const contentType = requested.toLowerCase().endsWith('.glb')
+            ? 'model/gltf-binary'
+            : 'application/octet-stream';
+          res.writeHead(200, {
+            'Content-Type': contentType,
+            'Content-Length': String(envBuf.length),
+            'Cache-Control': 'public, max-age=604800'
+          });
+          res.end(envBuf);
+          return;
+        }
+      }
+      return sendJson(res, 404, { ok: false, error: 'Environment asset not found.' });
+    }
+
+    if (req.method === 'GET' && pathname.startsWith('/assets/textures/')) {
+      const requested = pathname.slice('/assets/textures/'.length);
+      if (/^[a-z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(requested)) {
+        const resolved = path.resolve(texturesDir, requested);
+        if (resolved.startsWith(texturesDir + path.sep) && fs.existsSync(resolved)) {
+          const texBuf = fs.readFileSync(resolved);
+          const lower = requested.toLowerCase();
+          const contentType = lower.endsWith('.png')
+            ? 'image/png'
+            : lower.endsWith('.webp')
+              ? 'image/webp'
+              : 'image/jpeg';
+          res.writeHead(200, {
+            'Content-Type': contentType,
+            'Content-Length': String(texBuf.length),
+            'Cache-Control': 'public, max-age=604800'
+          });
+          res.end(texBuf);
+          return;
+        }
+      }
+      return sendJson(res, 404, { ok: false, error: 'Texture asset not found.' });
     }
 
     const apiPrefix = pathname.startsWith('/api/tkc/v1/')

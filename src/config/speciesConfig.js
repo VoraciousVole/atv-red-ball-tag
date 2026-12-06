@@ -90,12 +90,12 @@
       tier: 'adult',
       modelPath: '/assets/models/trex.glb',
       lod1Path: '/assets/models/trex_lod1.glb',
-      lod1SwitchDist: 85,
+      lod1SwitchDist: 115,
       budgets: {
-        maxTris: 6500,
+        maxTris: 36000,
         maxDeformBones: 45,
-        maxTextureSize: 1024,
-        maxGlbBytes: 1800 * 1024
+        maxTextureSize: 2048,
+        maxGlbBytes: 6 * 1024 * 1024
       },
       rootScale: [
         [0.0, 0.16],
@@ -142,12 +142,12 @@
       tier: 'juvenile',
       modelPath: '/assets/models/dakotaraptor.glb',
       lod1Path: '/assets/models/dakotaraptor_lod1.glb',
-      lod1SwitchDist: 85,
+      lod1SwitchDist: 110,
       budgets: {
-        maxTris: 3500,
-        maxDeformBones: 35,
-        maxTextureSize: 512,
-        maxGlbBytes: 950 * 1024
+        maxTris: 26000,
+        maxDeformBones: 40,
+        maxTextureSize: 2048,
+        maxGlbBytes: 4500 * 1024
       },
       rootScale: [
         [0.0, 0.22],
@@ -189,12 +189,12 @@
       tier: 'adult',
       modelPath: '/assets/models/triceratops.glb',
       lod1Path: '/assets/models/triceratops_lod1.glb',
-      lod1SwitchDist: 85,
+      lod1SwitchDist: 115,
       budgets: {
-        maxTris: 6500,
+        maxTris: 36000,
         maxDeformBones: 45,
-        maxTextureSize: 1024,
-        maxGlbBytes: 1800 * 1024
+        maxTextureSize: 2048,
+        maxGlbBytes: 6 * 1024 * 1024
       },
       rootScale: [
         [0.0, 0.18],

@@ -293,22 +293,22 @@ All touch controls inside `#mobile-controls` (`max-width: 639px` or `pointer: co
 
 ---
 
-## 3. 3D Environment, Layered Vegetation & High-Res PBR (Mobile-Optimized)
+## 3. 3D Environment, Photogrammetry PBR & Maximum-Spec Post-Processing
 
-*Goal:* Deliver a **bright, sun-dappled, vegetation-dense Hell Creek river valley** inspired by *The Isle (Evrima)*—with crisp sunlight, deep cool foliage shadows, lush 3-layer instanced ground cover, branching leaf-card canopies, seamless multi-biome terrain, and always-on high-resolution procedural PBR maps (**no texture-quality downgrade toggle**)—while staying under mobile draw-call budgets (`r128`, `<= 140` draw calls via `InstancedMesh`).
+*Goal:* Deliver a **bright, sun-dappled, vegetation-dense Hell Creek river valley** inspired by *The Isle (Evrima)*—with Three.js `0.180.0` HDR `GTAOPass` contact occlusion, volumetric crepuscular sunbeams, soft `UnrealBloomPass`, CC0 Poly Haven photogrammetry rocks/ferns/shrubs/bark/soils + HDRI sky reflections, `55,000` curved 3D parting grass blades, gnarled 3D redwood boughs, and high-sculpt `MeshPhysicalMaterial` dinosaurs—targeting desktop browsers and flagship phones at maximum visual fidelity (**no texture-quality downgrade toggle**).
 
-### 3.1 Naturalistic Sun-Dappled Hell Creek Palette & Renderer Grading
+### 3.1 Naturalistic Sun-Dappled Hell Creek Palette & HDR Grading
 
-#### Renderer Calibration (`initScene`)
-- Enable physically grounded tone mapping calibrated for sunlit daytime readability without blowing out mist or pale bellies:
+#### Renderer & Post-Processing Calibration (`initScene` + `postProcessing.js`)
+- Configure Three.js `0.180.0` physically grounded color & shadow output:
   ```js
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.08;
-  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMappingExposure = 1.05;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   ```
-- Cap pixel ratio on mobile to conserve battery & fill-rate: `Math.min(window.devicePixelRatio || 1, isCoarseTouch ? 1.5 : 2)`.
-- Scope `PMREMGenerator` overcast/sunlit sky reflection probe (`hellCreekEnvMap`) explicitly to **river water** and **dinosaur materials** (corneas, wet snouts, damp dorsal scales) so matte terrain and foliage avoid unnecessary cube-UV lookups.
-- Cap texture anisotropy cleanly at **`4×`** on albedo/normal maps and **`1×`** on roughness maps. **Never add a user-facing low-texture downgrade toggle**—always ship the highest procedural PBR fidelity.
+- Route rendering through a half-float MSAA `EffectComposer` (`GTAOPass` grounded contact shadows -> volumetric sunbeam `GodRaysShaderPass` -> high-threshold `UnrealBloomPass` -> `EvrimaLensPass` vignette/grading -> `OutputPass`).
+- Cap pixel ratio cleanly at `Math.min(window.devicePixelRatio || 1, 2)` on hardware GPUs and use `RGBELoader` + `PMREMGenerator` with Poly Haven `sky_valley_1k.hdr` for realistic sky/canopy environment reflections.
+- Enforce maximum hardware anisotropy across all photogrammetry PBR maps and `2048×2048` physical dinosaur skins. **Never add a user-facing low-texture downgrade toggle**—always ship the highest fidelity.
 
 #### Sun-Dappled Terrain, Water & Flora Hex Targets
 Calibrate world colors so they read naturally under crisp `1.75` warm daylight and cast deep cool shadows beneath layered canopies:
@@ -457,32 +457,32 @@ Because **Thy Kingdom Come** generates Hell Creek terrain, river channels, dawn 
 
 ---
 
-### 5.2 Strict Mobile Memory, Polygon, Bone & Draw-Call Budgets
+### 5.2 Strict Desktop & Flagship Mobile Polygon, Bone & Draw-Call Budgets
 
 Every `.glb` built for `assets/models/` must pass either the deterministic Node skinned `.glb` builder (`scripts/generate_paleo_glbs.js`) or the Blender budget reducer (`scripts/optimize_dino.py`), followed by WASM `gltfpack` compression and the binary `.glb` inspector (`scripts/compress_dino.js --inspect-only`):
 
 | Tier / Target Role | Max Triangle Budget | Deform Bone Cap | Single Mesh & Draw Calls | Max Texture Atlas Size | Compressed `.glb` Budget |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Adult Apex / Megaherbivore** (*T. rex*, *Triceratops*) | **4,500 – 6,500 tris** (`6,500` hard cap) | **≤ 45 bones** (target `35–45`) | **1 Mesh / 1 Material** (`1 draw call`) | **1024 × 1024** (PNG/WebP) | **≤ 1.8 MB** |
-| **Juvenile / Small Theropod** (*Dakotaraptor*, Hatchling base) | **2,500 – 3,500 tris** (`3,500` hard cap) | **≤ 35 bones** (target `28–35`) | **1 Mesh / 1 Material** (`1 draw call`) | **512 × 512** (PNG/WebP) | **≤ 950 KB** |
-| **Distant Fog Silhouette (`LOD1`)** (Switched `>= 85m` in `FogExp2`) | **< 1,500 tris** (`1,499` hard cap) | Same shared `<45` skeleton | **1 Mesh / 1 Material** (`1 draw call`) | **256 × 256** (PNG/WebP) | **≤ 300 KB** |
+| **Adult Apex / Megaherbivore** (*T. rex*, *Triceratops*) | **16,000 – 36,000 tris** (`36,000` hard cap) | **≤ 45 bones** (target `26–45`) | **1 Mesh / 1 Material** (`1 draw call`) | **2048 × 2048** (Physical PBR) | **≤ 6.0 MB** |
+| **Juvenile / Small Theropod** (*Dakotaraptor*, Hatchling base) | **11,000 – 26,000 tris** (`26,000` hard cap) | **≤ 40 bones** (target `26–40`) | **1 Mesh / 1 Material** (`1 draw call`) | **2048 × 2048** (Physical PBR) | **≤ 4.5 MB** |
+| **Distant Fog Silhouette (`LOD1`)** (Switched `>= 110m` in `FogExp2`) | **1,500 – 4,500 tris** (`4,500` hard cap) | Same shared `<45` skeleton | **1 Mesh / 1 Material** (`1 draw call`) | **512 × 512** (PNG/WebP) | **≤ 900 KB** |
 
 #### Mandatory Pipeline Rules
-1. **Single Continuous Welded `SkinnedMesh` + Single Embedded Material Atlas (`1 Draw Call`):** Join eyes, teeth, keratin beaks, horns, osteoderms, feathers, and skin into one continuous welded `SkinnedMesh` sharing one UV atlas material (embedded PNG/WebP).
-2. **Why `EXT_meshopt_compression` + WASM `gltfpack -cc -kn -km -noq` + Embedded PNG/WebP Replaces Draco & KTX2:**
+1. **Single Continuous Welded `SkinnedMesh` + Single Unified Material (`1 Draw Call`):** Join eyes, teeth, keratin beaks, horns, osteoderms, feathers, and skin into one continuous welded `SkinnedMesh` sharing one UV atlas material, upgraded on client load with `THREE.MeshPhysicalMaterial` (`2048×2048` anatomical albedo/normal/roughness/AO + clearcoat/sheen).
+2. **Why `EXT_meshopt_compression` + WASM `gltfpack -cc -kn -km -noq` Replaces Draco & KTX2:**
    - **Never use Draco (`KHR_draco_mesh_compression`)** on animated rigged dinosaurs: Draco ignores animation tracks and morph targets and causes `150–400ms` WASM decoding stalls per creature on mobile CPUs.
-   - **Retire Khronos `toktx` / KTX2 (`-tc` / BasisU):** `toktx` is absent in standard CI and Render build environments and would require shipping a `~380 KB` BasisU transcoder on every page load. Instead, embed lightweight **PNG or WebP** atlases directly inside the `.glb`.
+   - **Retire Khronos `toktx` / KTX2 (`-tc` / BasisU):** `toktx` is absent in standard CI and Render build environments. Instead, embed lightweight PNG/WebP atlases inside `.glb` or serve high-res JPEG/PNG PBR textures with long-lived `Cache-Control` headers.
    - **Standardize on WASM `gltfpack` with `-cc -kn -km -noq`:**
-     - `-cc` applies **`EXT_meshopt_compression`** across vertex buffers, bone indices, morph deltas, and quantized `24 fps` animation channels, decoding in **`< 5 ms`** via the tiny **`~20 KB` `meshopt_decoder.js`**.
-     - `-kn -km` preserves named deform bones (`Head`, `Jaw`, `Snout`, `Tail_01..03`) and the single unified material atlas.
-     - `-noq` disables attribute quantization (`KHR_mesh_quantization`) so skinning weights, bone offsets, and morph target deltas stay exact in Three.js `r128`.
+     - `-cc` applies **`EXT_meshopt_compression`** across vertex buffers, bone indices, morph deltas, and quantized `24 fps` animation channels, decoding in **`< 5 ms`** via Three.js `0.180` `meshopt_decoder.module.js`.
+     - `-kn -km` preserves named deform bones (`Head`, `Jaw`, `Snout`, `Tail_01..04`) and the single unified material atlas.
+     - `-noq` disables attribute quantization (`KHR_mesh_quantization`) so skinning weights, bone offsets, and morph target deltas stay exact.
    - **Preserve `extras.targetNames`:** Always verify or re-attach `mesh.extras.targetNames` (`Morph_MuscleBulk`, `Morph_SnoutDeep`, `Morph_CrestHorns`, `Morph_Osteoderms`, `Morph_PrimeScars`) after `gltfpack` passes so Three.js `GLTFLoader` binds `morphTargetDictionary` cleanly for real-time ontogenetic morphing.
 
 ---
 
 ### 5.3 Continuous Growth Architecture (`0.0` Hatchling → `1.0` Adult)
 
-Do **not** author or download four separate `.glb` files per species. Each species loads **one base `.glb`** (paired only with a lightweight `*_lod1.glb` fog silhouette at `>= 85m`), cloned per dinosaur instance with `THREE.SkeletonUtils.clone()`.
+Do **not** author or download four separate `.glb` files per species. Each species loads **one base `.glb`** (paired only with a lightweight `*_lod1.glb` fog silhouette at `>= 110m–115m`), cloned per dinosaur instance with `THREE.SkeletonUtils.clone()`.
 
 Continuous survival growth maps our engine range (`0.08`–`1.00` growth, extending to `1.20` Prime) to a normalized growth scalar **`g`** (`0.0` Hatchling → `0.25` Juvenile → `0.60` Sub-Adult → `1.0` Adult, plus optional `1.2` Prime bull bulk) configured declaratively in [`src/config/speciesConfig.js`](src/config/speciesConfig.js):
 

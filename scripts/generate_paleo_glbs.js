@@ -658,6 +658,142 @@ class MeshBuilder {
   }
 
   /**
+   * Add a cambered 6-point airfoil feather card with raised central rachis and sharp tapered vane edges.
+   */
+  addSculptedAirfoil(stations, uvRegion, weightsFn, partTag, side = 0) {
+    const rings = [];
+    for (let i = 0; i < stations.length; i += 1) {
+      const st = stations[i];
+      const w = scale3(st.widthVec, st.widthScale);
+      const t = scale3(st.thickVec, st.thickScale);
+      const pts = [
+        add3(st.center, scale3(t, 1.35)),
+        add3(add3(st.center, scale3(w, 0.55)), scale3(t, 0.42)),
+        add3(st.center, w),
+        sub3(st.center, scale3(t, 0.52)),
+        sub3(st.center, w),
+        add3(sub3(st.center, scale3(w, 0.55)), scale3(t, 0.42))
+      ];
+      const uMid = lerp(uvRegion.u0, uvRegion.u1, st.s);
+      const v0 = uvRegion.v0;
+      const v1 = lerp(uvRegion.v0, uvRegion.v1, 0.28);
+      const v2 = lerp(uvRegion.v0, uvRegion.v1, 0.50);
+      const v3 = uvRegion.v1;
+      const uvs = [
+        [uMid, v0],
+        [uMid, v1],
+        [uMid, v2],
+        [uMid, v3],
+        [uMid, v2],
+        [uMid, v1]
+      ];
+      const bw = weightsFn(st);
+      rings.push({
+        center: st.center,
+        points: pts,
+        uvs,
+        weights: Array(6).fill(bw),
+        metas: [0, 1, 2, 3, 4, 5].map((k) => ({
+          part: partTag,
+          s: st.s,
+          theta: (k / 6) * Math.PI * 2,
+          side,
+          center: st.center,
+          hornT: st.hornT ?? st.s,
+          dorsal: st.dorsal ?? 0
+        }))
+      });
+    }
+
+    const first = stations[0];
+    const last = stations[stations.length - 1];
+    const startDir = stations.length > 1 ? norm3(sub3(stations[1].center, first.center)) : [0, 0, 1];
+    const endDir = stations.length > 1 ? norm3(sub3(last.center, stations[stations.length - 2].center)) : [0, 0, 1];
+    this.addContinuousLoft(rings, {
+      startPole: {
+        pos: sub3(first.center, scale3(startDir, 0.008)),
+        uv: [uvRegion.u0, (uvRegion.v0 + uvRegion.v1) * 0.5],
+        weights: weightsFn(first),
+        meta: { part: partTag, s: 0, side, center: first.center, hornT: first.hornT ?? 0 }
+      },
+      endPole: {
+        pos: add3(last.center, scale3(endDir, 0.024)),
+        uv: [uvRegion.u1, (uvRegion.v0 + uvRegion.v1) * 0.5],
+        weights: weightsFn(last),
+        meta: { part: partTag, s: 1, side, center: last.center, hornT: last.hornT ?? 1 }
+      }
+    });
+  }
+
+  /**
+   * Add a smooth welded variable-segment sculpted cone/horn/tooth/scute loft.
+   * stations: [{ center, rx, ry, s, hornT, dorsal }]
+   */
+  addSculptedCone(stations, uvRegion, weightsFn, partTag, side = 0, radialSegs = 8, shapeFn = null) {
+    const rings = [];
+    for (let i = 0; i < stations.length; i += 1) {
+      const st = stations[i];
+      const prev = stations[Math.max(0, i - 1)].center;
+      const next = stations[Math.min(stations.length - 1, i + 1)].center;
+      const tang = norm3(sub3(next, prev));
+      const fallbackAxis = Math.abs(dot3(tang, [1, 0, 0])) > 0.88 ? [0, 1, 0] : [1, 0, 0];
+      const refAxis = st.refAxis || fallbackAxis;
+      const b2 = norm3(cross3(tang, refAxis));
+      const b1 = norm3(cross3(b2, tang));
+
+      const pts = [];
+      const uvs = [];
+      const weights = [];
+      const metas = [];
+      const bw = weightsFn(st);
+      const u = lerp(uvRegion.u0, uvRegion.u1, st.s);
+
+      for (let j = 0; j < radialSegs; j += 1) {
+        const a = (j / radialSegs) * Math.PI * 2;
+        const mod = shapeFn ? shapeFn(a, st) : 1.0;
+        const lx = Math.sin(a) * st.rx * mod;
+        const ly = Math.cos(a) * st.ry * mod;
+        const pt = add3(st.center, add3(scale3(b1, lx), scale3(b2, ly)));
+        const v = lerp(uvRegion.v0, uvRegion.v1, 0.5 + 0.5 * Math.cos(a));
+        pts.push(pt);
+        uvs.push([u, v]);
+        weights.push(bw);
+        metas.push({
+          part: partTag,
+          s: st.s,
+          theta: a,
+          side,
+          center: st.center,
+          hornT: st.hornT ?? st.s,
+          dorsal: st.dorsal ?? 0
+        });
+      }
+      rings.push({ center: st.center, points: pts, uvs, weights, metas });
+    }
+
+    const first = stations[0];
+    const last = stations[stations.length - 1];
+    const startDir = stations.length > 1 ? norm3(sub3(stations[1].center, first.center)) : [0, 1, 0];
+    const endDir = stations.length > 1 ? norm3(sub3(last.center, stations[stations.length - 2].center)) : [0, 1, 0];
+    const endTipOffset = last.tipExtend !== undefined ? last.tipExtend : 0.015;
+
+    this.addContinuousLoft(rings, {
+      startPole: {
+        pos: sub3(first.center, scale3(startDir, first.baseExtend !== undefined ? first.baseExtend : 0.012)),
+        uv: [uvRegion.u0, (uvRegion.v0 + uvRegion.v1) * 0.5],
+        weights: weightsFn(first),
+        meta: { part: partTag, s: 0, side, center: first.center, hornT: first.hornT ?? 0 }
+      },
+      endPole: {
+        pos: add3(last.center, scale3(endDir, endTipOffset)),
+        uv: [uvRegion.u1, (uvRegion.v0 + uvRegion.v1) * 0.5],
+        weights: weightsFn(last),
+        meta: { part: partTag, s: 1, side, center: last.center, hornT: last.hornT ?? 1 }
+      }
+    });
+  }
+
+  /**
    * Add a smooth welded UV-sphere (used for eye corneas/eyeballs with iris-mapped front hemisphere).
    */
   addEyeSphere(center, radius, side, boneName, isTriceratops = false, rings = 8, segs = 12) {
@@ -747,9 +883,11 @@ class MeshBuilder {
 // Species Anatomy Specs & Procedural Loft Builders
 // ---------------------------------------------------------------------------
 
-const UV_KERATIN = { u0: 0.03, u1: 0.21, v0: 0.77, v1: 0.95 };
-const UV_EYE_DARK = [0.27, 0.77];
-const UV_CREST = { u0: 0.50, u1: 0.94, v0: 0.77, v1: 0.95 };
+const UV_TEETH = { u0: 0.015, u1: 0.075, v0: 0.77, v1: 0.95 };
+const UV_KERATIN = { u0: 0.095, u1: 0.225, v0: 0.77, v1: 0.95 };
+const UV_EYE_DARK = [0.26, 0.77];
+const UV_MUCOSA = { u0: 0.468, u1: 0.532, v0: 0.77, v1: 0.95 };
+const UV_CREST = { u0: 0.555, u1: 0.960, v0: 0.77, v1: 0.95 };
 
 function computeSpineWeights(species, z, y) {
   if (species === 'trex') {
@@ -890,8 +1028,8 @@ function getSpeciesConfig(speciesId, isLod1) {
       id: 'trex',
       tier: isLod1 ? 'lod1' : 'adult',
       isLod1,
-      spineStations: isLod1 ? 21 : 60,
-      ringSegs: isLod1 ? 11 : 24,
+      spineStations: isLod1 ? 40 : 116,
+      ringSegs: isLod1 ? 14 : 26,
       bones: {
         Root: [0, 0, 0],
         Pelvis: [0, 3.05, -0.35],
@@ -935,8 +1073,8 @@ function getSpeciesConfig(speciesId, isLod1) {
         { s: 0.79, y: 3.74, z: 3.22, rx: 0.40, rTop: 0.42, rBot: 0.38, ridge: 0.045 },  // Upper neck
         { s: 0.84, y: 3.88, z: 3.62, rx: 0.47, rTop: 0.46, rBot: 0.30, ridge: 0.045 },  // Temporal cheek cranium
         { s: 0.89, y: 3.86, z: 4.02, rx: 0.36, rTop: 0.41, rBot: 0.25, ridge: 0.058 },  // Orbit / brow
-        { s: 0.95, y: 3.80, z: 4.55, rx: 0.28, rTop: 0.32, rBot: 0.21, ridge: 0.045 },  // Deep maxilla snout
-        { s: 1.00, y: 3.76, z: 4.98, rx: 0.19, rTop: 0.21, rBot: 0.14, ridge: 0.015 }   // Premaxilla snout tip
+        { s: 0.95, y: 3.80, z: 4.55, rx: 0.28, rTop: 0.34, rBot: 0.21, ridge: 0.052 },  // Deep rugose maxilla snout
+        { s: 1.00, y: 3.76, z: 4.98, rx: 0.19, rTop: 0.22, rBot: 0.14, ridge: 0.015 }   // Premaxilla snout tip
       ]
     };
   }
@@ -946,8 +1084,8 @@ function getSpeciesConfig(speciesId, isLod1) {
       id: 'dakotaraptor',
       tier: isLod1 ? 'lod1' : 'juvenile',
       isLod1,
-      spineStations: isLod1 ? 15 : 36,
-      ringSegs: isLod1 ? 8 : 15,
+      spineStations: isLod1 ? 36 : 96,
+      ringSegs: isLod1 ? 14 : 22,
       bones: {
         Root: [0, 0, 0],
         Pelvis: [0, 1.56, -0.22],
@@ -988,9 +1126,9 @@ function getSpeciesConfig(speciesId, isLod1) {
         { s: 0.66, y: 1.64, z: 1.06, rx: 0.27, rTop: 0.30, rBot: 0.32, ridge: 0.025 }, // Shoulders
         { s: 0.73, y: 1.84, z: 1.32, rx: 0.18, rTop: 0.20, rBot: 0.19, ridge: 0.02 },  // Neck curve
         { s: 0.79, y: 2.04, z: 1.56, rx: 0.16, rTop: 0.18, rBot: 0.16, ridge: 0.02 },
-        { s: 0.84, y: 2.11, z: 1.80, rx: 0.21, rTop: 0.21, rBot: 0.15, ridge: 0.015 }, // Cranium
-        { s: 0.89, y: 2.09, z: 2.00, rx: 0.15, rTop: 0.17, rBot: 0.12, ridge: 0.015 }, // Orbits
-        { s: 0.95, y: 2.05, z: 2.26, rx: 0.11, rTop: 0.13, rBot: 0.09, ridge: 0.01 },  // Narrow snout
+        { s: 0.84, y: 2.11, z: 1.80, rx: 0.21, rTop: 0.21, rBot: 0.15, ridge: 0.018 }, // Cranium
+        { s: 0.89, y: 2.09, z: 2.00, rx: 0.15, rTop: 0.17, rBot: 0.12, ridge: 0.020 }, // Orbits
+        { s: 0.95, y: 2.05, z: 2.26, rx: 0.11, rTop: 0.13, rBot: 0.09, ridge: 0.012 }, // Aerodynamic snout
         { s: 1.00, y: 2.03, z: 2.45, rx: 0.07, rTop: 0.08, rBot: 0.06, ridge: 0.005 }
       ]
     };
@@ -1001,8 +1139,8 @@ function getSpeciesConfig(speciesId, isLod1) {
     id: 'triceratops',
     tier: isLod1 ? 'lod1' : 'adult',
     isLod1,
-    spineStations: isLod1 ? 16 : 52,
-    ringSegs: isLod1 ? 8 : 22,
+    spineStations: isLod1 ? 38 : 108,
+    ringSegs: isLod1 ? 14 : 26,
     bones: {
       Root: [0, 0, 0],
       Pelvis: [0, 2.28, -1.10],
@@ -1089,24 +1227,66 @@ function buildSpinalLoft(mb, spec) {
       let rx = cur.rx;
       let ry = cosT >= 0 ? cur.rTop : cur.rBot;
 
-      // Anatomical shaping harmonics
-      const dorsalPeak = Math.pow(Math.max(0, cosT), 6) * (cur.ridge || 0);
-      // Flatten / tuck palate under snout so lower jaw and teeth fit cleanly
+      // 1. Dorsum neural spine ridge + subtle parasagittal epaxial muscle furrow
+      const dorsalPeak = Math.pow(Math.max(0, cosT), 8) * (cur.ridge || 0);
+      const epaxialMask = cur.s > 0.10 && cur.s < 0.78 ? 1 : 0;
+      const epaxialGroove = -0.022 * epaxialMask * Math.exp(-Math.pow((Math.abs(theta) - 0.36) / 0.16, 2));
+
+      // 2. Pectoralis breast keel (chest zone s ~ 0.55..0.69)
+      const pecBell = Math.exp(-Math.pow((cur.s - 0.61) / 0.055, 2));
+      const pecKeel = Math.pow(Math.max(0, -cosT), 3) * pecBell * (species === 'trex' ? 0.135 : species === 'triceratops' ? 0.115 : 0.055);
+
+      // 3. Subtle costal ribcage contour (flank zone s ~ 0.49..0.65)
+      const ribEnv = Math.exp(-Math.pow((cur.s - 0.56) / 0.075, 2)) * Math.max(0, Math.abs(sinT) - 0.25);
+      const ribRipple = Math.sin((cur.s - 0.48) * Math.PI * 18) * (species === 'dakotaraptor' ? 0.011 : 0.022) * ribEnv;
+
+      // 4. Tucked gastralia belly (theropod lumbar waist s ~ 0.43..0.53)
+      const gastEnv = Math.exp(-Math.pow((cur.s - 0.48) / 0.045, 2)) * Math.pow(Math.max(0, -cosT), 2);
+      const gastTuck = gastEnv * (species === 'trex' ? 0.088 : species === 'dakotaraptor' ? 0.046 : 0.014);
+
+      // 5. Iliac hip crest flare (s ~ 0.42)
+      const hipS = Math.exp(-Math.pow((cur.s - 0.42) / 0.048, 2));
+      const iliumWidth = 1 + (species === 'triceratops' ? 0.12 : 0.11) * hipS * (cosT > 0.05 ? Math.abs(sinT) : 0);
+      const iliumCrest = (species === 'triceratops' ? 0.060 : 0.056) * hipS * Math.exp(-Math.pow((Math.abs(theta) - 0.65) / 0.26, 2));
+
+      // 6. Heavy caudofemoralis thigh-to-tail muscle bridge (s ~ 0.22..0.39)
+      const caudoS = Math.exp(-Math.pow((cur.s - 0.33) / 0.075, 2));
+      const caudoMask = Math.exp(-Math.pow((Math.abs(theta) - 1.72) / 0.52, 2));
+      const caudoBulge = 1 + (species === 'trex' ? 0.20 : species === 'dakotaraptor' ? 0.16 : 0.14) * caudoS * caudoMask;
+
+      // 7. Palatal tuck under snout so lower jaw & teeth seat cleanly
       const isSnoutUnder = cur.s > 0.86 && cosT < -0.2;
       if (isSnoutUnder) {
         ry *= 0.65;
       }
-      // Subtle eye orbit hollow on skull sides (s ~ 0.85..0.89)
-      const orbitS = Math.exp(-Math.pow((cur.s - 0.865) / 0.025, 2));
-      const orbitSide = Math.exp(-Math.pow((Math.abs(sinT) - 0.92) / 0.25, 2)) * (cosT > -0.15 && cosT < 0.55 ? 1 : 0);
-      const orbitHollow = 1 - 0.18 * orbitS * orbitSide;
 
-      // Subtle pelvic iliac crest & shoulder muscle contour
-      const hipS = Math.exp(-Math.pow((cur.s - 0.42) / 0.06, 2));
-      const iliumBump = 1 + 0.09 * hipS * (cosT > 0.1 ? Math.abs(sinT) : 0);
+      // 8. Sunken orbital eye sockets + supraorbital brow arch + temporal fenestra hollows
+      const orbitCenter = species === 'triceratops' ? 0.845 : 0.868;
+      const orbitS = Math.exp(-Math.pow((cur.s - orbitCenter) / 0.022, 2));
+      const orbitSide = Math.exp(-Math.pow((Math.abs(sinT) - 0.92) / 0.24, 2)) * (cosT > -0.18 && cosT < 0.48 ? 1 : 0);
+      const orbitHollow = 1 - (species === 'trex' ? 0.26 : 0.22) * orbitS * orbitSide;
 
-      const lx = sinT * rx * orbitHollow * iliumBump;
-      const ly = cosT * ry + dorsalPeak;
+      const tempCenter = species === 'triceratops' ? 0.818 : 0.834;
+      const tempS = Math.exp(-Math.pow((cur.s - tempCenter) / 0.022, 2));
+      const tempSide = Math.exp(-Math.pow((Math.abs(theta) - 1.05) / 0.32, 2)) * (cosT > 0.05 ? 1 : 0);
+      const tempHollow = 1 - (species === 'trex' ? 0.17 : 0.14) * tempS * tempSide;
+
+      // 9. Species-specific maxillary/nasal sculpt
+      let snoutSculptX = 1.0;
+      let snoutSculptY = 0.0;
+      if (species === 'trex' && cur.s > 0.88 && cur.s < 0.985) {
+        // Deep squared rugose maxilla shelf & nasal rugosity
+        if (cosT > -0.15 && cosT < 0.45) snoutSculptX = 1.08;
+        if (cosT > 0.55) snoutSculptY += 0.012 * Math.sin(cur.s * 150);
+      } else if (species === 'dakotaraptor' && cur.s > 0.84) {
+        // Aerodynamic compressed antorbital fossa hollow
+        const antOrbS = Math.exp(-Math.pow((cur.s - 0.905) / 0.025, 2));
+        const antOrbSide = Math.exp(-Math.pow((Math.abs(sinT) - 0.90) / 0.25, 2)) * (cosT > -0.1 && cosT < 0.4 ? 1 : 0);
+        snoutSculptX = 1.0 - 0.14 * antOrbS * antOrbSide;
+      }
+
+      const lx = sinT * (rx * orbitHollow * tempHollow * iliumWidth * caudoBulge * snoutSculptX + ribRipple);
+      const ly = cosT * ry + dorsalPeak + epaxialGroove - pecKeel + gastTuck + iliumCrest + snoutSculptY;
       const worldPt = add3(center, add3(scale3(right, lx), scale3(up, ly)));
 
       // Symmetrical continuous v in [0.04, 0.72]: 0.04 dorsal -> 0.38 flank -> 0.72 underbelly
@@ -1174,8 +1354,22 @@ function buildLimbChainLoft(mb, stations, radialSegs, boneChainWeightsFn, uStart
     for (let j = 0; j < radialSegs; j += 1) {
       const rawA = (j / radialSegs) * Math.PI * 2;
       const a = rawA > Math.PI ? rawA - Math.PI * 2 : rawA;
-      const lx = Math.sin(a) * st.rx;
-      const ly = Math.cos(a) * st.rz;
+      const sinA = Math.sin(a);
+      const cosA = Math.cos(a);
+      let modX = 1.0;
+      let modZ = 1.0;
+      // Optional anatomical muscular cross-section harmonics on limbs/jaws
+      if (st.muscleSplit) {
+        // Bilateral gastrocnemius / thigh quadriceps groove
+        modX += st.muscleSplit * (1 - Math.abs(cosA)) * 0.14;
+        modZ += st.muscleSplit * (cosA < 0 ? 0.16 : 0.08);
+      }
+      if (st.jawFlange && cosA > 0) {
+        // Slightly flatten inner jaw oral deck
+        modZ *= 0.82;
+      }
+      const lx = sinA * st.rx * modX;
+      const ly = cosA * st.rz * modZ;
       const pt = add3(st.pos, add3(scale3(b1, lx), scale3(b2, ly)));
       if (st.groundClamp && pt[1] < 0) pt[1] = 0;
       const u = isLimb ? lerp(uStart, uEnd, Math.abs(a) / Math.PI) : uLine;
@@ -1214,28 +1408,41 @@ function buildLimbChainLoft(mb, stations, radialSegs, boneChainWeightsFn, uStart
 }
 
 function buildDigitToeAndClaw(mb, basePos, dirZ, length, toeRadius, clawLen, boneName, side, isLod1, isHoof = false, lowDetail = false) {
-  const segs = lowDetail ? 4 : isLod1 ? 5 : 7;
+  const segs = lowDetail ? (isLod1 ? 5 : 6) : isLod1 ? 6 : 12;
   const dir = norm3(dirZ);
   const right = norm3(cross3([0, 1, 0], dir));
   const up = [0, 1, 0];
 
   const stations = isHoof
-    ? [
-        { s: 0.0, offset: 0.0, rx: toeRadius * 0.95, ry: toeRadius * 0.85, keratin: false },
-        { s: 0.65, offset: length * 0.65, rx: toeRadius * 0.90, ry: toeRadius * 0.76, keratin: true },
-        { s: 1.0, offset: length + clawLen * 0.45, rx: toeRadius * 0.55, ry: toeRadius * 0.45, keratin: true }
-      ]
+    ? (isLod1
+      ? [
+          { s: 0.0, offset: 0.0, rx: toeRadius * 1.02, ry: toeRadius * 0.92, keratin: false },
+          { s: 0.62, offset: length * 0.68, rx: toeRadius * 0.98, ry: toeRadius * 0.80, keratin: true },
+          { s: 1.0, offset: length + clawLen * 0.48, rx: toeRadius * 0.64, ry: toeRadius * 0.46, keratin: true }
+        ]
+      : [
+          { s: 0.0, offset: 0.0, rx: toeRadius * 1.02, ry: toeRadius * 0.94, keratin: false },
+          { s: 0.25, offset: length * 0.28, rx: toeRadius * 0.96, ry: toeRadius * 0.88, keratin: false },
+          { s: 0.48, offset: length * 0.54, rx: toeRadius * 1.00, ry: toeRadius * 0.84, keratin: true },
+          { s: 0.72, offset: length * 0.80, rx: toeRadius * 0.94, ry: toeRadius * 0.76, keratin: true },
+          { s: 0.90, offset: length + clawLen * 0.28, rx: toeRadius * 0.80, ry: toeRadius * 0.58, keratin: true },
+          { s: 1.0, offset: length + clawLen * 0.50, rx: toeRadius * 0.58, ry: toeRadius * 0.40, keratin: true }
+        ])
     : lowDetail
       ? [
           { s: 0.0, offset: 0.0, rx: toeRadius, ry: toeRadius * 0.9, keratin: false },
-          { s: 0.66, offset: length, rx: toeRadius * 0.70, ry: toeRadius * 0.68, keratin: true },
+          { s: 0.42, offset: length * 0.54, rx: toeRadius * 0.84, ry: toeRadius * 0.78, keratin: false },
+          { s: 0.70, offset: length, rx: toeRadius * 0.70, ry: toeRadius * 0.68, keratin: true },
           { s: 1.0, offset: length + clawLen, rx: toeRadius * 0.16, ry: toeRadius * 0.16, keratin: true }
         ]
       : [
-          { s: 0.0, offset: 0.0, rx: toeRadius, ry: toeRadius * 0.9, keratin: false },
-          { s: 0.45, offset: length * 0.58, rx: toeRadius * 0.84, ry: toeRadius * 0.80, keratin: false },
-          { s: 0.70, offset: length, rx: toeRadius * 0.72, ry: toeRadius * 0.70, keratin: true },
-          { s: 1.0, offset: length + clawLen, rx: toeRadius * 0.16, ry: toeRadius * 0.18, keratin: true }
+          { s: 0.0, offset: 0.0, rx: toeRadius, ry: toeRadius * 0.92, keratin: false },
+          { s: 0.25, offset: length * 0.30, rx: toeRadius * 0.88, ry: toeRadius * 0.84, keratin: false },
+          { s: 0.48, offset: length * 0.58, rx: toeRadius * 0.84, ry: toeRadius * 0.80, keratin: false },
+          { s: 0.64, offset: length * 0.82, rx: toeRadius * 0.78, ry: toeRadius * 0.76, keratin: false },
+          { s: 0.72, offset: length, rx: toeRadius * 0.72, ry: toeRadius * 0.72, keratin: true },
+          { s: 0.86, offset: length + clawLen * 0.50, rx: toeRadius * 0.44, ry: toeRadius * 0.48, keratin: true },
+          { s: 1.0, offset: length + clawLen, rx: toeRadius * 0.14, ry: toeRadius * 0.16, keratin: true }
         ];
 
   const rings = [];
@@ -1243,7 +1450,7 @@ function buildDigitToeAndClaw(mb, basePos, dirZ, length, toeRadius, clawLen, bon
     const st = stations[i];
     const center = add3(basePos, scale3(dir, st.offset));
     if (st.keratin && !isHoof) {
-      center[1] -= (st.s - 0.66) * clawLen * 0.28;
+      center[1] -= (st.s - 0.68) * clawLen * 0.30;
     }
     center[1] = Math.max(st.ry, center[1]);
 
@@ -1262,7 +1469,7 @@ function buildDigitToeAndClaw(mb, basePos, dirZ, length, toeRadius, clawLen, bon
 
       let u, v;
       if (st.keratin) {
-        u = lerp(UV_KERATIN.u0, UV_KERATIN.u1, clamp((st.s - 0.65) / 0.35, 0, 1));
+        u = lerp(UV_KERATIN.u0, UV_KERATIN.u1, clamp((st.s - 0.48) / 0.52, 0, 1));
         v = lerp(UV_KERATIN.v0, UV_KERATIN.v1, Math.abs(a) / Math.PI);
       } else {
         u = lerp(0.32, 0.48, st.s);
@@ -1276,8 +1483,8 @@ function buildDigitToeAndClaw(mb, basePos, dirZ, length, toeRadius, clawLen, bon
     rings.push({ center, points: pts, uvs, weights, metas });
   }
 
-  const tipCenter = add3(basePos, scale3(dir, length + (isHoof ? clawLen * 0.55 : clawLen * 1.06)));
-  tipCenter[1] = Math.max(0.004, isHoof ? basePos[1] * 0.4 : tipCenter[1] - clawLen * 0.14);
+  const tipCenter = add3(basePos, scale3(dir, length + (isHoof ? clawLen * 0.58 : clawLen * 1.06)));
+  tipCenter[1] = Math.max(0.004, isHoof ? basePos[1] * 0.35 : tipCenter[1] - clawLen * 0.14);
 
   mb.addContinuousLoft(rings, {
     startPole: {
@@ -1299,7 +1506,7 @@ function buildSpeciesHindLegs(mb, spec) {
   const { id: species, bones, isLod1 } = spec;
   const isTrike = species === 'triceratops';
   const isRaptor = species === 'dakotaraptor';
-  const radSegs = isLod1 ? 6 : isRaptor ? 8 : 12;
+  const radSegs = isLod1 ? 10 : isRaptor ? 20 : 22;
 
   for (const side of [1, -1]) {
     const suf = side > 0 ? 'L' : 'R';
@@ -1315,16 +1522,56 @@ function buildSpeciesHindLegs(mb, spec) {
     const footY = isTrike ? (isLod1 ? 0.08 : 0.11) : isRaptor ? 0.05 : 0.09;
     const footPos = [ankle[0], footY, ankle[2] + (isTrike ? 0.06 : isRaptor ? 0.18 : 0.34)];
 
-    const stations = [
-      { pos: [hip[0] * 0.88, hip[1] + 0.16, hip[2] - 0.04], rx: 0.30 * scaleR, rz: 0.40 * scaleR },
-      { pos: [hip[0] * 0.96, hip[1] - 0.12, hip[2]], rx: 0.36 * scaleR, rz: 0.48 * scaleR },
-      { pos: lerp3(hip, knee, 0.48), rx: 0.28 * scaleR, rz: 0.34 * scaleR },
-      { pos: knee, rx: 0.20 * scaleR, rz: 0.22 * scaleR },
-      { pos: lerp3(knee, ankle, 0.42), rx: 0.18 * scaleR, rz: 0.21 * scaleR },
-      { pos: ankle, rx: 0.13 * scaleR, rz: 0.14 * scaleR },
-      { pos: lerp3(ankle, footPos, 0.65), rx: (isTrike ? 0.24 : 0.16) * scaleR, rz: (isTrike ? 0.24 : 0.20) * scaleR, groundClamp: true },
-      { pos: footPos, rx: (isTrike ? 0.29 : 0.21) * scaleR, rz: (isTrike ? 0.28 : 0.22) * scaleR, groundClamp: true }
-    ];
+    // High-sculpt muscular leg chain with defined thigh, patella/knee, gastrocnemius calf swell, and hock/ankle taper
+    const ctrlPts = isLod1
+      ? [
+          { pos: [hip[0] * 0.88, hip[1] + 0.16, hip[2] - 0.04], rx: 0.31 * scaleR, rz: 0.42 * scaleR, muscleSplit: 0.5 },
+          { pos: [hip[0] * 0.96, hip[1] - 0.14, hip[2]], rx: 0.37 * scaleR, rz: 0.50 * scaleR, muscleSplit: 0.8 },
+          { pos: lerp3(hip, knee, 0.50), rx: 0.28 * scaleR, rz: 0.35 * scaleR, muscleSplit: 0.6 },
+          { pos: knee, rx: 0.20 * scaleR, rz: 0.23 * scaleR },
+          { pos: lerp3(knee, ankle, 0.28), rx: 0.22 * scaleR, rz: 0.26 * scaleR, muscleSplit: 0.7 }, // Calf swell
+          { pos: lerp3(knee, ankle, 0.68), rx: 0.14 * scaleR, rz: 0.16 * scaleR }, // Defined hock taper
+          { pos: ankle, rx: 0.125 * scaleR, rz: 0.135 * scaleR },
+          { pos: lerp3(ankle, footPos, 0.62), rx: (isTrike ? 0.24 : 0.15) * scaleR, rz: (isTrike ? 0.24 : 0.19) * scaleR, groundClamp: true },
+          { pos: footPos, rx: (isTrike ? 0.30 : 0.21) * scaleR, rz: (isTrike ? 0.29 : 0.22) * scaleR, groundClamp: true }
+        ]
+      : [
+          { pos: [hip[0] * 0.84, hip[1] + 0.18, hip[2] - 0.04], rx: 0.30 * scaleR, rz: 0.42 * scaleR, muscleSplit: 0.4 },
+          { pos: [hip[0] * 0.94, hip[1] + 0.02, hip[2]], rx: 0.36 * scaleR, rz: 0.50 * scaleR, muscleSplit: 0.8 },
+          { pos: [hip[0] * 0.98, hip[1] - 0.18, hip[2] + 0.02], rx: 0.36 * scaleR, rz: 0.48 * scaleR, muscleSplit: 0.9 },
+          { pos: lerp3(hip, knee, 0.36), rx: 0.31 * scaleR, rz: 0.39 * scaleR, muscleSplit: 0.7 },
+          { pos: lerp3(hip, knee, 0.68), rx: 0.25 * scaleR, rz: 0.30 * scaleR, muscleSplit: 0.4 },
+          { pos: knee, rx: 0.205 * scaleR, rz: 0.235 * scaleR }, // Knee patella
+          { pos: lerp3(knee, ankle, 0.18), rx: 0.22 * scaleR, rz: 0.26 * scaleR, muscleSplit: 0.7 }, // Upper gastrocnemius calf bulge
+          { pos: lerp3(knee, ankle, 0.36), rx: 0.205 * scaleR, rz: 0.245 * scaleR, muscleSplit: 0.6 },
+          { pos: lerp3(knee, ankle, 0.58), rx: 0.155 * scaleR, rz: 0.180 * scaleR }, // Tapered calf-to-tendon
+          { pos: lerp3(knee, ankle, 0.80), rx: 0.130 * scaleR, rz: 0.145 * scaleR }, // Defined hock taper
+          { pos: ankle, rx: 0.122 * scaleR, rz: 0.135 * scaleR }, // Hock / ankle joint
+          { pos: lerp3(ankle, footPos, 0.35), rx: (isTrike ? 0.20 : 0.125) * scaleR, rz: (isTrike ? 0.21 : 0.150) * scaleR }, // Metatarsal shaft
+          { pos: lerp3(ankle, footPos, 0.70), rx: (isTrike ? 0.26 : 0.165) * scaleR, rz: (isTrike ? 0.26 : 0.195) * scaleR, groundClamp: true },
+          { pos: footPos, rx: (isTrike ? 0.30 : 0.215) * scaleR, rz: (isTrike ? 0.29 : 0.225) * scaleR, groundClamp: true }
+        ];
+
+    // Subdivide limb chain to 22-24 stations on LOD0 for silky smooth muscle flow
+    const stations = isLod1 ? ctrlPts : [];
+    if (!isLod1) {
+      const targetSteps = 22;
+      for (let si = 0; si < targetSteps; si += 1) {
+        const u = si / (targetSteps - 1);
+        const fIdx = u * (ctrlPts.length - 1);
+        const i0 = Math.min(ctrlPts.length - 2, Math.floor(fIdx));
+        const lt = fIdx - i0;
+        const a = ctrlPts[i0];
+        const b = ctrlPts[i0 + 1];
+        stations.push({
+          pos: lerp3(a.pos, b.pos, lt),
+          rx: lerp(a.rx, b.rx, lt),
+          rz: lerp(a.rz, b.rz, lt),
+          muscleSplit: lerp(a.muscleSplit || 0, b.muscleSplit || 0, lt),
+          groundClamp: a.groundClamp || b.groundClamp
+        });
+      }
+    }
 
     const legWeights = (t) => {
       if (t < 0.16) {
@@ -1346,63 +1593,106 @@ function buildSpeciesHindLegs(mb, spec) {
     buildLimbChainLoft(mb, stations, radSegs, legWeights, 0.24, 0.48, 'leg', side);
 
     if (isTrike) {
+      // 3 broad, heavy hoofed weight-bearing pillar toes per hind foot
+      for (let ti = -1; ti <= 1; ti += 1) {
+        const ang = ti * 0.46;
+        const toeBase = [footPos[0] + Math.sin(ang) * 0.17, 0.095, footPos[2] + Math.cos(ang) * 0.17];
+        buildDigitToeAndClaw(mb, toeBase, [Math.sin(ang) * 0.65, 0, Math.cos(ang)], 0.18, ti === 0 ? 0.096 : 0.088, 0.11, footB, side, isLod1, true);
+      }
+    } else if (isRaptor) {
+      // Grounded forward toes (Digit III & IV)
+      const groundedDirs = isLod1 ? [0] : [0, 1];
+      for (const ti of groundedDirs) {
+        const toeLen = ti === 0 ? 0.25 : 0.19;
+        const toeBase = [footPos[0] + side * ti * 0.072, 0.045, footPos[2] + 0.04];
+        buildDigitToeAndClaw(mb, toeBase, [side * ti * 0.22, 0, 1], toeLen, 0.046, 0.115, footB, side, isLod1, false, isLod1);
+      }
+
+      // Dakotaraptor raised >45 deg recurved Hallux / Digit-II sickle claw on both hind feet!
+      const innerX = footPos[0] - side * 0.095;
+      const innerZ = footPos[2] + 0.02;
+      const phalanxPts = isLod1
+        ? [
+            { center: [innerX, 0.10, innerZ - 0.01], rx: 0.028, ry: 0.026, s: 0.0 },
+            { center: [innerX, 0.20, innerZ + 0.05], rx: 0.024, ry: 0.024, s: 0.5 },
+            { center: [innerX, 0.28, innerZ + 0.095], rx: 0.022, ry: 0.026, s: 1.0 }
+          ]
+        : [
+            { center: [innerX, 0.10, innerZ - 0.01], rx: 0.030, ry: 0.028, s: 0.0 },
+            { center: [innerX, 0.17, innerZ + 0.03], rx: 0.027, ry: 0.026, s: 0.35 },
+            { center: [innerX, 0.24, innerZ + 0.07], rx: 0.024, ry: 0.025, s: 0.72 },
+            { center: [innerX, 0.28, innerZ + 0.095], rx: 0.022, ry: 0.026, s: 1.0 }
+          ];
+      mb.addSculptedCone(
+        phalanxPts,
+        { u0: 0.34, u1: 0.46, v0: 0.44, v1: 0.62 },
+        () => [[footB, 1.0]],
+        'toe',
+        side,
+        isLod1 ? 6 : 10
+      );
+
+      // Recurved Digit-II killing talon pitched ~60 deg up then hooking forward/down
+      const talonPts = isLod1
+        ? [
+            { center: [innerX, 0.28, innerZ + 0.095], rx: 0.016, ry: 0.028, s: 0.0 },
+            { center: [innerX, 0.31, innerZ + 0.155], rx: 0.012, ry: 0.024, s: 0.5 },
+            { center: [innerX, 0.18, innerZ + 0.225], rx: 0.004, ry: 0.008, s: 1.0, tipExtend: 0.02 }
+          ]
+        : [
+            { center: [innerX, 0.275, innerZ + 0.092], rx: 0.018, ry: 0.030, s: 0.0 },
+            { center: [innerX, 0.320, innerZ + 0.132], rx: 0.016, ry: 0.032, s: 0.25 },
+            { center: [innerX, 0.312, innerZ + 0.175], rx: 0.013, ry: 0.027, s: 0.52 },
+            { center: [innerX, 0.255, innerZ + 0.212], rx: 0.009, ry: 0.019, s: 0.78 },
+            { center: [innerX, 0.170, innerZ + 0.224], rx: 0.003, ry: 0.007, s: 1.0, tipExtend: 0.022 }
+          ];
+      mb.addSculptedCone(
+        talonPts,
+        UV_KERATIN,
+        () => [[footB, 1.0]],
+        'claw',
+        side,
+        isLod1 ? 6 : 12,
+        (a) => (Math.cos(a) < 0 ? 1.15 : 0.92) // Sharp inner cutting keel
+      );
+
+      // Raised inner Hallux (Digit I) dewclaw above heel
       if (!isLod1) {
-        for (let ti = 0; ti < 4; ti += 1) {
-          const ang = (ti - 1.5) * 0.42;
-          const toeBase = [footPos[0] + Math.sin(ang) * 0.18, 0.08, footPos[2] + Math.cos(ang) * 0.18];
-          buildDigitToeAndClaw(mb, toeBase, [Math.sin(ang) * 0.7, 0, Math.cos(ang)], 0.16, 0.078, 0.10, footB, side, isLod1, true);
-        }
-      } else {
-        // Broad grounded forefoot silhouette pad on LOD1
-        buildDigitToeAndClaw(mb, [footPos[0], 0.07, footPos[2] + 0.08], [0, 0, 1], 0.18, 0.18, 0.06, footB, side, true, true, true);
-      }
-    } else if (isLod1) {
-      if (species === 'trex') {
-        for (let ti = -1; ti <= 1; ti += 1) {
-          const toeLen = ti === 0 ? 0.42 : 0.32;
-          const toeBase = [footPos[0] + ti * 0.145, 0.085, footPos[2] + 0.04];
-          buildDigitToeAndClaw(mb, toeBase, [ti * 0.22, 0, 1], toeLen, 0.08, 0.18, footB, side, true, false, true);
-        }
-      } else {
-        // Single clean broad clawed foot silhouette on LOD1
-        buildDigitToeAndClaw(mb, [footPos[0], isRaptor ? 0.045 : 0.08, footPos[2] + 0.04], [0, 0, 1], isRaptor ? 0.22 : 0.42, isRaptor ? 0.07 : 0.15, isRaptor ? 0.10 : 0.18, footB, side, true, false, true);
-      }
-      if (isRaptor) {
-        const innerX = footPos[0] - side * 0.095;
-        const innerZ = footPos[2] + 0.02;
-        mb.addSculptedBlade(
+        mb.addSculptedCone(
           [
-            { center: [innerX, 0.14, innerZ], widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.022, thickScale: 0.028, s: 0.0 },
-            { center: [innerX, 0.26, innerZ + 0.14], widthVec: [1, 0, 0], thickVec: [0, 0.35, -0.94], widthScale: 0.014, thickScale: 0.026, s: 0.65 },
-            { center: [innerX, 0.18, innerZ + 0.22], widthVec: [1, 0, 0], thickVec: [0, -0.45, -0.89], widthScale: 0.005, thickScale: 0.010, s: 1.0 }
+            { center: [innerX + side * 0.015, 0.15, innerZ - 0.12], rx: 0.016, ry: 0.018, s: 0.0 },
+            { center: [innerX + side * 0.020, 0.19, innerZ - 0.15], rx: 0.011, ry: 0.014, s: 0.5 },
+            { center: [innerX + side * 0.022, 0.16, innerZ - 0.19], rx: 0.003, ry: 0.005, s: 1.0 }
           ],
           UV_KERATIN,
           () => [[footB, 1.0]],
           'claw',
-          side
+          side,
+          8
         );
       }
     } else {
+      // T. rex 3 broad weight-bearing cursorial toes + small inner hallux dewclaw
       for (let ti = -1; ti <= 1; ti += 1) {
-        const toeLen = ti === 0 ? (isRaptor ? 0.24 : 0.44) : (isRaptor ? 0.18 : 0.34);
-        const clawLen = isRaptor ? 0.11 : 0.20;
-        const toeRad = isRaptor ? 0.045 : 0.085;
-        const spreadX = ti * (isRaptor ? 0.072 : 0.145);
-        const toeBase = [footPos[0] + spreadX, isRaptor ? 0.045 : 0.085, footPos[2] + 0.04];
-        buildDigitToeAndClaw(mb, toeBase, [ti * 0.22, 0, 1], toeLen, toeRad, clawLen, footB, side, false, false, isRaptor);
+        const toeLen = ti === 0 ? 0.44 : 0.34;
+        const toeBase = [footPos[0] + ti * 0.145, 0.085, footPos[2] + 0.04];
+        buildDigitToeAndClaw(mb, toeBase, [ti * 0.22, 0, 1], toeLen, 0.085, 0.20, footB, side, isLod1, false, false);
       }
-
-      // Dakotaraptor raised curved pedal sickle claw (Digit II, inner side)
-      if (isRaptor) {
-        const innerX = footPos[0] - side * 0.095;
-        const innerZ = footPos[2] + 0.02;
-        const sickleStations = [
-          { center: [innerX, 0.14, innerZ], widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.022, thickScale: 0.028, s: 0.0 },
-          { center: [innerX, 0.22, innerZ + 0.06], widthVec: [1, 0, 0], thickVec: [0, 0.85, -0.52], widthScale: 0.020, thickScale: 0.032, s: 0.35 },
-          { center: [innerX, 0.26, innerZ + 0.15], widthVec: [1, 0, 0], thickVec: [0, 0.35, -0.94], widthScale: 0.014, thickScale: 0.026, s: 0.72 },
-          { center: [innerX, 0.18, innerZ + 0.22], widthVec: [1, 0, 0], thickVec: [0, -0.45, -0.89], widthScale: 0.005, thickScale: 0.010, s: 1.0 }
-        ];
-        mb.addSculptedBlade(sickleStations, UV_KERATIN, () => [[footB, 1.0]], 'claw', side);
+      if (!isLod1) {
+        const dewX = footPos[0] - side * 0.14;
+        const dewZ = footPos[2] - 0.18;
+        mb.addSculptedCone(
+          [
+            { center: [dewX, 0.26, dewZ], rx: 0.032, ry: 0.036, s: 0.0 },
+            { center: [dewX, 0.22, dewZ - 0.07], rx: 0.022, ry: 0.026, s: 0.55 },
+            { center: [dewX, 0.15, dewZ - 0.13], rx: 0.006, ry: 0.008, s: 1.0 }
+          ],
+          UV_KERATIN,
+          () => [[footB, 1.0]],
+          'claw',
+          side,
+          8
+        );
       }
     }
   }
@@ -1411,7 +1701,7 @@ function buildSpeciesHindLegs(mb, spec) {
 function buildSpeciesForelimbs(mb, spec) {
   const { id: species, bones, isLod1 } = spec;
   const isRaptor = species === 'dakotaraptor';
-  const radSegs = isLod1 ? 5 : isRaptor ? 6 : 10;
+  const radSegs = isLod1 ? 8 : isRaptor ? 14 : species === 'triceratops' ? 20 : 14;
 
   for (const side of [1, -1]) {
     const suf = side > 0 ? 'L' : 'R';
@@ -1422,32 +1712,47 @@ function buildSpeciesForelimbs(mb, spec) {
 
     if (species === 'triceratops') {
       const wristPos = [el[0] - side * 0.05, isLod1 ? 0.08 : 0.11, el[2] + 0.06];
-      const stations = [
-        { pos: [sh[0] * 0.72, sh[1] + 0.14, sh[2]], rx: 0.28, rz: 0.34 },
-        { pos: [sh[0] * 0.98, sh[1] - 0.08, sh[2]], rx: 0.31, rz: 0.36 },
-        { pos: lerp3(sh, el, 0.55), rx: 0.23, rz: 0.26 },
+      const ctrlArm = [
+        { pos: [sh[0] * 0.72, sh[1] + 0.14, sh[2]], rx: 0.28, rz: 0.34, muscleSplit: 0.5 },
+        { pos: [sh[0] * 0.98, sh[1] - 0.08, sh[2]], rx: 0.31, rz: 0.37, muscleSplit: 0.8 },
+        { pos: lerp3(sh, el, 0.55), rx: 0.23, rz: 0.26, muscleSplit: 0.5 },
         { pos: el, rx: 0.21, rz: 0.23 },
         { pos: lerp3(el, wristPos, 0.55), rx: 0.19, rz: 0.20 },
-        { pos: wristPos, rx: 0.27, rz: 0.27, groundClamp: true }
+        { pos: wristPos, rx: 0.28, rz: 0.28, groundClamp: true }
       ];
+      const stations = isLod1 ? ctrlArm : [];
+      if (!isLod1) {
+        const steps = 16;
+        for (let si = 0; si < steps; si += 1) {
+          const u = si / (steps - 1);
+          const fIdx = u * (ctrlArm.length - 1);
+          const i0 = Math.min(ctrlArm.length - 2, Math.floor(fIdx));
+          const lt = fIdx - i0;
+          stations.push({
+            pos: lerp3(ctrlArm[i0].pos, ctrlArm[i0 + 1].pos, lt),
+            rx: lerp(ctrlArm[i0].rx, ctrlArm[i0 + 1].rx, lt),
+            rz: lerp(ctrlArm[i0].rz, ctrlArm[i0 + 1].rz, lt),
+            muscleSplit: lerp(ctrlArm[i0].muscleSplit || 0, ctrlArm[i0 + 1].muscleSplit || 0, lt),
+            groundClamp: ctrlArm[i0].groundClamp || ctrlArm[i0 + 1].groundClamp
+          });
+        }
+      }
       const armW = (t) => {
         if (t < 0.2) return [['Spine_01', 0.65], [armB, 0.35]];
         if (t < 0.58) return [[armB, 0.85], [wingB, 0.15]];
         return [[armB, 0.20], [wingB, 0.80]];
       };
       buildLimbChainLoft(mb, stations, radSegs, armW, 0.58, 0.74, 'arm', side);
-      if (!isLod1) {
-        for (let ti = 0; ti < 4; ti += 1) {
-          const ang = (ti - 1.5) * 0.44;
-          const toeBase = [wristPos[0] + Math.sin(ang) * 0.16, 0.08, wristPos[2] + Math.cos(ang) * 0.16];
-          buildDigitToeAndClaw(mb, toeBase, [Math.sin(ang) * 0.7, 0, Math.cos(ang)], 0.14, 0.072, 0.09, wingB, side, isLod1, true);
-        }
-      } else {
-        buildDigitToeAndClaw(mb, [wristPos[0], 0.07, wristPos[2] + 0.06], [0, 0, 1], 0.16, 0.16, 0.06, wingB, side, true, true, true);
+
+      // 3 hoofed weight-bearing pillar toes per forefoot
+      for (let ti = -1; ti <= 1; ti += 1) {
+        const ang = ti * 0.48;
+        const toeBase = [wristPos[0] + Math.sin(ang) * 0.155, 0.09, wristPos[2] + Math.cos(ang) * 0.155];
+        buildDigitToeAndClaw(mb, toeBase, [Math.sin(ang) * 0.65, 0, Math.cos(ang)], 0.16, ti === 0 ? 0.088 : 0.080, 0.10, wingB, side, isLod1, true);
       }
     } else if (species === 'dakotaraptor') {
       const handPos = [el[0] - side * 0.05, el[1] - 0.16, el[2] + 0.26];
-      const stations = [
+      const ctrlArm = [
         { pos: [sh[0] * 0.76, sh[1] + 0.04, sh[2]], rx: 0.09, rz: 0.11 },
         { pos: sh, rx: 0.09, rz: 0.10 },
         { pos: lerp3(sh, el, 0.55), rx: 0.068, rz: 0.075 },
@@ -1455,55 +1760,122 @@ function buildSpeciesForelimbs(mb, spec) {
         { pos: lerp3(el, handPos, 0.6), rx: 0.048, rz: 0.055 },
         { pos: handPos, rx: 0.042, rz: 0.050 }
       ];
+      const stations = isLod1 ? ctrlArm : [];
+      if (!isLod1) {
+        const steps = 14;
+        for (let si = 0; si < steps; si += 1) {
+          const u = si / (steps - 1);
+          const fIdx = u * (ctrlArm.length - 1);
+          const i0 = Math.min(ctrlArm.length - 2, Math.floor(fIdx));
+          const lt = fIdx - i0;
+          stations.push({
+            pos: lerp3(ctrlArm[i0].pos, ctrlArm[i0 + 1].pos, lt),
+            rx: lerp(ctrlArm[i0].rx, ctrlArm[i0 + 1].rx, lt),
+            rz: lerp(ctrlArm[i0].rz, ctrlArm[i0 + 1].rz, lt)
+          });
+        }
+      }
       const armW = (t) => (t < 0.22 ? [['Spine_01', 0.6], [armB, 0.4]] : t < 0.58 ? [[armB, 0.85], [wingB, 0.15]] : [[wingB, 1.0]]);
       buildLimbChainLoft(mb, stations, radSegs, armW, 0.55, 0.70, 'arm', side);
 
-      const claws = isLod1 ? 1 : 2;
+      const claws = isLod1 ? 1 : 3;
       for (let ci = 0; ci < claws; ci += 1) {
-        const cBase = [handPos[0] + (ci - 0.5) * 0.025 * side, handPos[1], handPos[2]];
-        buildDigitToeAndClaw(mb, cBase, [-side * 0.15, -0.55, 0.82], 0.08, 0.018, 0.085, wingB, side, isLod1, false, true);
+        const spread = claws === 1 ? 0 : (ci - 1) * 0.028;
+        const cBase = [handPos[0] + spread * side, handPos[1] - ci * 0.01, handPos[2]];
+        buildDigitToeAndClaw(mb, cBase, [-side * 0.15, -0.55, 0.82], 0.085 - ci * 0.01, 0.018, 0.095 - ci * 0.012, wingB, side, isLod1, false, true);
       }
 
-      // Layered primary & secondary wing feather fan!
-      const fanCount = isLod1 ? 3 : 5;
-      for (let fi = 0; fi < fanCount; fi += 1) {
-        const ft = fi / Math.max(1, fanCount - 1);
-        const anchor = lerp3(el, handPos, ft * 0.92);
-        const fLen = lerp(0.42, 0.68, Math.sin(ft * Math.PI * 0.82));
-        const fDir = norm3([side * (0.28 + ft * 0.16), -0.42, -0.86]);
+      // Multi-layered wing primary, secondary & upper covert feather cards (sharp tapered vanes)
+      const addFeatherCard = (anchor, fDir, fLen, maxW, weightFn) => {
+        const p1 = add3(anchor, scale3(fDir, fLen * 0.26));
+        const p2 = add3(anchor, scale3(fDir, fLen * 0.58));
+        const p3 = add3(anchor, scale3(fDir, fLen * 0.84));
         const tip = add3(anchor, scale3(fDir, fLen));
-        const mid = lerp3(anchor, tip, 0.5);
-        const widthV = norm3(cross3(fDir, [side * 0.3, 1, 0]));
+        const widthV = norm3(cross3(fDir, [side * 0.28, 1, 0]));
         const thickV = norm3(cross3(fDir, widthV));
-        mb.addSculptedBlade(
-          [
-            { center: anchor, widthVec: widthV, thickVec: thickV, widthScale: 0.032, thickScale: 0.009, s: 0.0 },
-            { center: mid, widthVec: widthV, thickVec: thickV, widthScale: 0.058, thickScale: 0.010, s: 0.55 },
-            { center: tip, widthVec: widthV, thickVec: thickV, widthScale: 0.020, thickScale: 0.004, s: 1.0 }
-          ],
-          UV_CREST,
-          () => (ft < 0.25 ? [[armB, 0.35], [wingB, 0.65]] : [[wingB, 1.0]]),
-          'feather',
-          side
-        );
+        const sts = isLod1
+          ? [
+              { center: anchor, widthVec: widthV, thickVec: thickV, widthScale: maxW * 0.45, thickScale: 0.008, s: 0.0 },
+              { center: p2, widthVec: widthV, thickVec: thickV, widthScale: maxW, thickScale: 0.010, s: 0.55 },
+              { center: tip, widthVec: widthV, thickVec: thickV, widthScale: maxW * 0.16, thickScale: 0.003, s: 1.0 }
+            ]
+          : [
+              { center: anchor, widthVec: widthV, thickVec: thickV, widthScale: maxW * 0.42, thickScale: 0.008, s: 0.0 },
+              { center: p1, widthVec: widthV, thickVec: thickV, widthScale: maxW * 0.86, thickScale: 0.010, s: 0.26 },
+              { center: p2, widthVec: widthV, thickVec: thickV, widthScale: maxW, thickScale: 0.009, s: 0.58 },
+              { center: p3, widthVec: widthV, thickVec: thickV, widthScale: maxW * 0.62, thickScale: 0.006, s: 0.84 },
+              { center: tip, widthVec: widthV, thickVec: thickV, widthScale: maxW * 0.12, thickScale: 0.002, s: 1.0 }
+            ];
+        if (isLod1) mb.addSculptedBlade(sts, UV_CREST, weightFn, 'feather', side);
+        else mb.addSculptedAirfoil(sts, UV_CREST, weightFn, 'feather', side);
+      };
+
+      // Primary remiges (outer hand -> wrist)
+      const primCount = isLod1 ? 4 : 11;
+      for (let fi = 0; fi < primCount; fi += 1) {
+        const ft = fi / Math.max(1, primCount - 1);
+        const anchor = lerp3(el, handPos, 0.35 + ft * 0.62);
+        const fLen = lerp(0.50, 0.78, Math.sin((0.25 + ft * 0.75) * Math.PI * 0.78));
+        const fDir = norm3([side * (0.30 + ft * 0.20), -0.38 - ft * 0.06, -0.84]);
+        addFeatherCard(anchor, fDir, fLen, 0.052, () => [[wingB, 1.0]]);
+      }
+
+      // Secondary remiges (along forearm from elbow -> mid-ulna)
+      const secCount = isLod1 ? 3 : 9;
+      for (let fi = 0; fi < secCount; fi += 1) {
+        const ft = fi / Math.max(1, secCount - 1);
+        const anchor = lerp3(lerp3(sh, el, 0.55), el, ft);
+        const fLen = lerp(0.32, 0.52, ft);
+        const fDir = norm3([side * (0.22 + ft * 0.08), -0.45, -0.86]);
+        addFeatherCard(anchor, fDir, fLen, 0.048, () => (ft < 0.45 ? [[armB, 0.45], [wingB, 0.55]] : [[wingB, 1.0]]));
+      }
+
+      // Upper wing covert plumes (layered dorsal plumage)
+      if (!isLod1) {
+        const covCount = 8;
+        for (let fi = 0; fi < covCount; fi += 1) {
+          const ft = fi / (covCount - 1);
+          const anchor = lerp3(el, handPos, ft * 0.85);
+          anchor[1] += 0.022;
+          anchor[0] += side * 0.015;
+          const fLen = lerp(0.22, 0.34, Math.sin(ft * Math.PI * 0.85));
+          const fDir = norm3([side * (0.28 + ft * 0.14), -0.34, -0.88]);
+          addFeatherCard(anchor, fDir, fLen, 0.044, () => (ft < 0.3 ? [[armB, 0.35], [wingB, 0.65]] : [[wingB, 1.0]]));
+        }
       }
     } else {
       // T. rex diminutive muscular 2-fingered forelimb
       const handPos = [el[0] - side * 0.02, el[1] - 0.18, el[2] + 0.18];
-      const stations = [
-        { pos: [sh[0] * 0.78, sh[1] + 0.06, sh[2]], rx: 0.13, rz: 0.16 },
-        { pos: sh, rx: 0.115, rz: 0.135 },
-        { pos: lerp3(sh, el, 0.55), rx: 0.085, rz: 0.095 },
+      const ctrlArm = [
+        { pos: [sh[0] * 0.78, sh[1] + 0.06, sh[2]], rx: 0.135, rz: 0.165, muscleSplit: 0.5 },
+        { pos: sh, rx: 0.118, rz: 0.138, muscleSplit: 0.6 },
+        { pos: lerp3(sh, el, 0.55), rx: 0.088, rz: 0.098 },
         { pos: el, rx: 0.075, rz: 0.082 },
         { pos: handPos, rx: 0.058, rz: 0.065 }
       ];
+      const stations = isLod1 ? ctrlArm : [];
+      if (!isLod1) {
+        const steps = 14;
+        for (let si = 0; si < steps; si += 1) {
+          const u = si / (steps - 1);
+          const fIdx = u * (ctrlArm.length - 1);
+          const i0 = Math.min(ctrlArm.length - 2, Math.floor(fIdx));
+          const lt = fIdx - i0;
+          stations.push({
+            pos: lerp3(ctrlArm[i0].pos, ctrlArm[i0 + 1].pos, lt),
+            rx: lerp(ctrlArm[i0].rx, ctrlArm[i0 + 1].rx, lt),
+            rz: lerp(ctrlArm[i0].rz, ctrlArm[i0 + 1].rz, lt),
+            muscleSplit: lerp(ctrlArm[i0].muscleSplit || 0, ctrlArm[i0 + 1].muscleSplit || 0, lt)
+          });
+        }
+      }
       const armW = (t) => (t < 0.22 ? [['Spine_01', 0.6], [armB, 0.4]] : t < 0.58 ? [[armB, 0.85], [wingB, 0.15]] : [[wingB, 1.0]]);
       buildLimbChainLoft(mb, stations, radSegs, armW, 0.58, 0.72, 'arm', side);
 
       if (!isLod1) {
         for (let ci = 0; ci < 2; ci += 1) {
           const cBase = [handPos[0] + (ci - 0.5) * 0.04 * side, handPos[1], handPos[2]];
-          buildDigitToeAndClaw(mb, cBase, [-side * 0.15, -0.65, 0.74], 0.08, 0.022, 0.085, wingB, side, false, false, true);
+          buildDigitToeAndClaw(mb, cBase, [-side * 0.15, -0.65, 0.74], 0.08, 0.022, 0.09, wingB, side, false, false, true);
         }
       }
     }
@@ -1518,7 +1890,7 @@ function buildLowerJawAndTeeth(mb, spec) {
   const { id: species, bones, isLod1 } = spec;
   const jawPivot = bones.Jaw;
   const isRaptor = species === 'dakotaraptor';
-  const jawRad = isLod1 ? 5 : isRaptor ? 8 : 10;
+  const jawRad = isLod1 ? 10 : isRaptor ? 18 : 20;
 
   let jawLen, baseW, baseH, tipW, tipH, tipDrop;
   if (species === 'trex') {
@@ -1529,20 +1901,38 @@ function buildLowerJawAndTeeth(mb, spec) {
     jawLen = 1.26; baseW = 0.34; baseH = 0.22; tipW = 0.12; tipH = 0.11; tipDrop = -0.08;
   }
 
-  const jawStations = species === 'trex'
+  const ctrlJaw = species === 'trex'
     ? [
-        { pos: [0, jawPivot[1] + 0.05, jawPivot[2] - 0.16], rx: baseW * 0.68, rz: baseH * 0.62 },
-        { pos: [0, jawPivot[1] + 0.05, jawPivot[2] + 0.02], rx: baseW * 0.96, rz: baseH * 0.92 },
-        { pos: [0, jawPivot[1] + 0.03, jawPivot[2] + jawLen * 0.30], rx: baseW, rz: baseH },
-        { pos: [0, jawPivot[1] + tipDrop * 0.45, jawPivot[2] + jawLen * 0.65], rx: lerp(baseW, tipW, 0.55), rz: lerp(baseH, tipH, 0.50) },
-        { pos: [0, jawPivot[1] + tipDrop, jawPivot[2] + jawLen], rx: tipW, rz: tipH }
+        { pos: [0, jawPivot[1] + 0.05, jawPivot[2] - 0.16], rx: baseW * 0.68, rz: baseH * 0.62, jawFlange: true },
+        { pos: [0, jawPivot[1] + 0.05, jawPivot[2] + 0.02], rx: baseW * 0.96, rz: baseH * 0.92, jawFlange: true },
+        { pos: [0, jawPivot[1] + 0.03, jawPivot[2] + jawLen * 0.30], rx: baseW, rz: baseH, jawFlange: true },
+        { pos: [0, jawPivot[1] + tipDrop * 0.45, jawPivot[2] + jawLen * 0.65], rx: lerp(baseW, tipW, 0.55), rz: lerp(baseH, tipH, 0.50), jawFlange: true },
+        { pos: [0, jawPivot[1] + tipDrop, jawPivot[2] + jawLen], rx: tipW, rz: tipH, jawFlange: true }
       ]
     : [
-        { pos: [0, jawPivot[1] + 0.04, jawPivot[2] - 0.08], rx: baseW * 0.92, rz: baseH * 0.9 },
-        { pos: [0, jawPivot[1] + 0.02, jawPivot[2] + jawLen * 0.25], rx: baseW, rz: baseH },
-        { pos: [0, jawPivot[1] + tipDrop * 0.4, jawPivot[2] + jawLen * 0.62], rx: lerp(baseW, tipW, 0.52), rz: lerp(baseH, tipH, 0.48) },
-        { pos: [0, jawPivot[1] + tipDrop, jawPivot[2] + jawLen], rx: tipW, rz: tipH }
+        { pos: [0, jawPivot[1] + 0.04, jawPivot[2] - 0.08], rx: baseW * 0.92, rz: baseH * 0.9, jawFlange: true },
+        { pos: [0, jawPivot[1] + 0.02, jawPivot[2] + jawLen * 0.25], rx: baseW, rz: baseH, jawFlange: true },
+        { pos: [0, jawPivot[1] + tipDrop * 0.4, jawPivot[2] + jawLen * 0.62], rx: lerp(baseW, tipW, 0.52), rz: lerp(baseH, tipH, 0.48), jawFlange: true },
+        { pos: [0, jawPivot[1] + tipDrop, jawPivot[2] + jawLen], rx: tipW, rz: tipH, jawFlange: true }
       ];
+
+  const jawStations = isLod1 ? ctrlJaw : [];
+  if (!isLod1) {
+    const jSteps = 16;
+    for (let si = 0; si < jSteps; si += 1) {
+      const u = si / (jSteps - 1);
+      const fIdx = u * (ctrlJaw.length - 1);
+      const i0 = Math.min(ctrlJaw.length - 2, Math.floor(fIdx));
+      const lt = fIdx - i0;
+      jawStations.push({
+        pos: lerp3(ctrlJaw[i0].pos, ctrlJaw[i0 + 1].pos, lt),
+        rx: lerp(ctrlJaw[i0].rx, ctrlJaw[i0 + 1].rx, lt),
+        rz: lerp(ctrlJaw[i0].rz, ctrlJaw[i0 + 1].rz, lt),
+        jawFlange: true
+      });
+    }
+  }
+
   const jawWeights = (t) => (
     species === 'trex' && t < 0.22
       ? [['Neck_02', 0.22], ['Head', 0.48], ['Jaw', 0.30]]
@@ -1550,78 +1940,106 @@ function buildLowerJawAndTeeth(mb, spec) {
   );
   buildLimbChainLoft(mb, jawStations, jawRad, jawWeights, 0.78, 0.94, 'jaw', 0);
 
-  // Curved teeth rows on carnivores (omit tiny teeth on LOD1 to save tris)
+  // Muscular Tongue + Vascular Gum Ridges on LOD0
+  if (!isLod1) {
+    const tongueLen = jawLen * 0.68;
+    const tW = baseW * 0.42;
+    const tH = baseH * 0.28;
+    const tonguePts = [];
+    const tongueSteps = 8;
+    for (let ti = 0; ti < tongueSteps; ti += 1) {
+      const f = ti / (tongueSteps - 1);
+      const bulge = Math.sin(f * Math.PI * 0.85);
+      tonguePts.push({
+        center: [0, jawPivot[1] + baseH * 0.58 + f * tipDrop * 0.4, jawPivot[2] + jawLen * 0.12 + f * tongueLen],
+        rx: lerp(tW * 0.75, tW * 0.22, f) * (0.85 + 0.30 * bulge),
+        ry: lerp(tH, tH * 0.32, f) * (0.85 + 0.25 * bulge),
+        s: f
+      });
+    }
+    mb.addSculptedCone(tonguePts, UV_MUCOSA, () => [['Jaw', 1.0]], 'mucosa', 0, 10);
+
+    // Paired mucosal gum ridges along upper maxilla & lower dentary
+    if (species !== 'triceratops') {
+      const gumZ0 = species === 'trex' ? 3.82 : 1.88;
+      const gumZ1 = species === 'trex' ? 4.86 : 2.38;
+      const gumW = species === 'trex' ? 0.24 : 0.095;
+      const gumUY = species === 'trex' ? 3.65 : 1.99;
+      const gumLY = species === 'trex' ? 3.60 : 1.93;
+      const gumRad = species === 'trex' ? 0.036 : 0.017;
+
+      for (const side of [1, -1]) {
+        const uPts = [];
+        const lPts = [];
+        for (let gi = 0; gi < 8; gi += 1) {
+          const f = gi / 7;
+          const gz = lerp(gumZ0, gumZ1, f);
+          const gx = side * gumW * (1 - f * 0.38);
+          uPts.push({ center: [gx, gumUY - f * 0.02, gz], rx: gumRad * (1 - f * 0.25), ry: gumRad * 0.78, s: f });
+          lPts.push({ center: [gx * 0.85, gumLY - f * 0.02, gz - 0.03], rx: gumRad * 0.88 * (1 - f * 0.25), ry: gumRad * 0.70, s: f });
+        }
+        mb.addSculptedCone(uPts, UV_MUCOSA, () => [['Snout', 1.0]], 'mucosa', side, 8);
+        mb.addSculptedCone(lPts, UV_MUCOSA, () => [['Jaw', 1.0]], 'mucosa', side, 8);
+      }
+    }
+  }
+
+  // Jagged curved conical teeth rows on carnivores (omit tiny teeth on LOD1 to save tris)
   if (species !== 'triceratops' && !isLod1) {
-    const tCount = species === 'trex' ? 6 : 4;
-    const tRadius = species === 'trex' ? 0.030 : 0.015;
-    const tHeight = species === 'trex' ? 0.14 : 0.068;
+    const tCount = species === 'trex' ? 11 : 10;
+    const tRadius = species === 'trex' ? 0.029 : 0.014;
+    const tHeight = species === 'trex' ? 0.145 : 0.068;
     const widthCurve = species === 'trex' ? 0.24 : 0.095;
-    const zStart = species === 'trex' ? 3.85 : 1.90;
-    const zEnd = species === 'trex' ? 4.82 : 2.38;
-    const upperY = species === 'trex' ? 3.63 : 1.98;
-    const lowerY = species === 'trex' ? 3.61 : 1.94;
+    const zStart = species === 'trex' ? 3.84 : 1.89;
+    const zEnd = species === 'trex' ? 4.84 : 2.38;
+    const upperY = species === 'trex' ? 3.635 : 1.98;
+    const lowerY = species === 'trex' ? 3.605 : 1.938;
+    const toothSegs = species === 'trex' ? 8 : 6;
 
     for (let i = 0; i < tCount; i += 1) {
       const f = i / (tCount - 1);
       const zPos = lerp(zStart, zEnd, f);
       const taper = 1 - f * 0.38;
-      const fangMult = (i === 1 || i === 2) ? 1.25 : 0.90;
+      // Alternating tooth replacement pattern (jagged realistic heterodont profile!)
+      const fangMult = (i === 2 || i === 3 || i === 5) ? 1.26 : (i % 2 === 0 ? 0.96 : 0.78);
       const xOff = widthCurve * taper;
 
       for (const side of [1, -1]) {
         const uBase = [side * xOff, upperY - f * 0.02, zPos];
-        const uTip = [side * xOff * 0.95, uBase[1] - tHeight * fangMult, zPos - tHeight * 0.28];
-        if (isRaptor) {
-          mb.addSculptedBlade(
-            [
-              { center: uBase, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: tRadius * 0.78, thickScale: tRadius, s: 0.0 },
-              { center: uTip, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.003, thickScale: 0.004, s: 1.0 }
-            ],
-            UV_KERATIN,
-            () => [['Snout', 1.0]],
-            'tooth',
-            side
-          );
-        } else {
-          const uMid = [side * xOff * 0.98, uBase[1] - tHeight * 0.52 * fangMult, zPos - tHeight * 0.14];
-          mb.addSculptedBlade(
-            [
-              { center: uBase, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: tRadius * 0.78, thickScale: tRadius, s: 0.0 },
-              { center: uMid, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: tRadius * 0.48, thickScale: tRadius * 0.65, s: 0.55 },
-              { center: uTip, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.003, thickScale: 0.004, s: 1.0 }
-            ],
-            UV_KERATIN,
-            () => [['Snout', 1.0]],
-            'tooth',
-            side
-          );
-        }
+        const uTip = [side * xOff * 0.94, uBase[1] - tHeight * fangMult, zPos - tHeight * 0.30];
+        const uMid1 = [side * xOff * 0.98, uBase[1] - tHeight * 0.34 * fangMult, zPos - tHeight * 0.06];
+        const uMid2 = [side * xOff * 0.96, uBase[1] - tHeight * 0.68 * fangMult, zPos - tHeight * 0.16];
+        mb.addSculptedCone(
+          [
+            { center: uBase, rx: tRadius * 0.74, ry: tRadius, s: 0.0 },
+            { center: uMid1, rx: tRadius * 0.56, ry: tRadius * 0.80, s: 0.34 },
+            { center: uMid2, rx: tRadius * 0.34, ry: tRadius * 0.50, s: 0.68 },
+            { center: uTip, rx: 0.0025, ry: 0.0035, s: 1.0, tipExtend: 0.006 }
+          ],
+          UV_TEETH,
+          () => [['Snout', 1.0]],
+          'tooth',
+          side,
+          toothSegs
+        );
 
-        const lBase = [side * xOff * 0.84, lowerY - f * 0.02, zPos - 0.03];
-        const lTip = [side * xOff * 0.84, lBase[1] + tHeight * 0.78 * fangMult, zPos - 0.03 - tHeight * 0.20];
-        if (isRaptor) {
-          mb.addSculptedBlade(
+        if (i < tCount - 1) {
+          const lBase = [side * xOff * 0.84, lowerY - f * 0.02, zPos - 0.025];
+          const lTip = [side * xOff * 0.84, lBase[1] + tHeight * 0.80 * fangMult, zPos - 0.025 - tHeight * 0.22];
+          const lMid1 = [side * xOff * 0.84, lBase[1] + tHeight * 0.28 * fangMult, zPos - 0.025 - tHeight * 0.05];
+          const lMid2 = [side * xOff * 0.84, lBase[1] + tHeight * 0.55 * fangMult, zPos - 0.025 - tHeight * 0.13];
+          mb.addSculptedCone(
             [
-              { center: lBase, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: tRadius * 0.68, thickScale: tRadius * 0.85, s: 0.0 },
-              { center: lTip, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.003, thickScale: 0.004, s: 1.0 }
+              { center: lBase, rx: tRadius * 0.64, ry: tRadius * 0.84, s: 0.0 },
+              { center: lMid1, rx: tRadius * 0.48, ry: tRadius * 0.66, s: 0.34 },
+              { center: lMid2, rx: tRadius * 0.28, ry: tRadius * 0.42, s: 0.68 },
+              { center: lTip, rx: 0.002, ry: 0.003, s: 1.0, tipExtend: 0.005 }
             ],
-            UV_KERATIN,
+            UV_TEETH,
             () => [['Jaw', 1.0]],
             'tooth',
-            side
-          );
-        } else {
-          const lMid = [side * xOff * 0.84, lBase[1] + tHeight * 0.40 * fangMult, zPos - 0.03 - tHeight * 0.10];
-          mb.addSculptedBlade(
-            [
-              { center: lBase, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: tRadius * 0.68, thickScale: tRadius * 0.85, s: 0.0 },
-              { center: lMid, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: tRadius * 0.42, thickScale: tRadius * 0.55, s: 0.55 },
-              { center: lTip, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.003, thickScale: 0.004, s: 1.0 }
-            ],
-            UV_KERATIN,
-            () => [['Jaw', 1.0]],
-            'tooth',
-            side
+            side,
+            toothSegs
           );
         }
       }
@@ -1633,28 +2051,27 @@ function buildEyes(mb, spec) {
   const { id: species, bones, isLod1 } = spec;
   const eyeRadius = species === 'dakotaraptor' ? 0.056 : species === 'triceratops' ? 0.095 : 0.105;
   const isTrike = species === 'triceratops';
-  const isRaptor = species === 'dakotaraptor';
-  const rings = isLod1 ? 4 : isRaptor ? 5 : 8;
-  const segs = isLod1 ? 6 : isRaptor ? 8 : 12;
+  const rings = isLod1 ? 6 : 14;
+  const segs = isLod1 ? 10 : 20;
 
   for (const side of [1, -1]) {
     const boneName = side > 0 ? 'Eye_L' : 'Eye_R';
     const center = bones[boneName];
 
-    // Recessed dark orbital socket collar on Head
+    // Recessed dark orbital socket collar & sculpted eyelid crease ring on Head
     if (!isLod1) {
-      const sockSegs = isRaptor ? 6 : 10;
+      const sockSegs = 16;
       const sockRing = [];
       for (let i = 0; i < sockSegs; i += 1) {
         const a = (i / sockSegs) * Math.PI * 2;
-        const c = [center[0] - side * 0.03 + Math.cos(a) * eyeRadius * 0.15, center[1] + Math.sin(a) * eyeRadius * 1.18, center[2] + Math.cos(a) * eyeRadius * 1.18];
+        const c = [center[0] - side * 0.03 + Math.cos(a) * eyeRadius * 0.16, center[1] + Math.sin(a) * eyeRadius * 1.18, center[2] + Math.cos(a) * eyeRadius * 1.18];
         sockRing.push({
           center: c,
           points: [
-            [c[0] + side * 0.04, c[1], c[2]],
-            [c[0], c[1] + Math.sin(a) * 0.032, c[2] + Math.cos(a) * 0.032],
-            [c[0] - side * 0.03, c[1], c[2]],
-            [c[0], c[1] - Math.sin(a) * 0.025, c[2] - Math.cos(a) * 0.025]
+            [c[0] + side * 0.042, c[1], c[2]],
+            [c[0] + side * 0.01, c[1] + Math.sin(a) * 0.036, c[2] + Math.cos(a) * 0.036],
+            [c[0] - side * 0.032, c[1], c[2]],
+            [c[0], c[1] - Math.sin(a) * 0.028, c[2] - Math.cos(a) * 0.028]
           ],
           uvs: [UV_EYE_DARK, UV_EYE_DARK, UV_EYE_DARK, UV_EYE_DARK],
           weights: Array(4).fill([['Head', 1.0]]),
@@ -1675,134 +2092,255 @@ function buildEyes(mb, spec) {
 
 function buildTrexDetails(mb, spec) {
   if (spec.isLod1) {
-    // Simple lacrimal brow bosses for silhouette readability
+    // Lacrimal brow bosses & dorsal ridge osteoderms for crisp silhouette readability
     for (const side of [1, -1]) {
       const b0 = [side * 0.28, 4.10, 3.85];
       const b1 = [side * 0.34, 4.24, 3.74];
-      mb.addSculptedBlade(
+      mb.addSculptedCone(
         [
-          { center: b0, widthVec: [0, 0, 1], thickVec: [1, 0, 0], widthScale: 0.14, thickScale: 0.08, s: 0.0 },
-          { center: b1, widthVec: [0, 0, 1], thickVec: [1, 0, 0], widthScale: 0.07, thickScale: 0.05, s: 1.0 }
+          { center: b0, rx: 0.08, ry: 0.14, s: 0.0 },
+          { center: b1, rx: 0.04, ry: 0.07, s: 1.0 }
         ],
         UV_CREST,
         () => [['Head', 1.0]],
         'crest',
-        side
+        side,
+        8
+      );
+    }
+    for (let i = 0; i < 10; i += 1) {
+      const z = 2.85 - i * 0.52;
+      const spineK = sampleKeyframes(spec.spineKeys, clamp((z + 5.56) / 10.54, 0.05, 0.95));
+      const y = spineK.y + spineK.rTop + (spineK.ridge || 0) * 0.45;
+      const bName = z > 2.45 ? 'Neck_02' : z > 1.85 ? 'Neck_01' : z > 0.90 ? 'Torso' : z > 0.05 ? 'Spine_01' : z > -0.75 ? 'Pelvis' : 'Tail_01';
+      mb.addSculptedBlade(
+        [
+          { center: [0, y - 0.03, z], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.038, thickScale: 0.095, s: 0.0 },
+          { center: [0, y + 0.13, z - 0.16], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.010, thickScale: 0.025, s: 1.0 }
+        ],
+        UV_CREST,
+        () => [[bName, 1.0]],
+        'osteoderm',
+        0
       );
     }
     return;
   }
 
-  // Paired lacrimal supraorbital brow horns & postorbital ridges
+  // 1. Paired lacrimal supraorbital brow horns & postorbital crests
   for (const side of [1, -1]) {
-    const stations = [
-      { center: [side * 0.26, 4.08, 3.92], widthVec: [0, 0, 1], thickVec: [1, 0, 0], widthScale: 0.15, thickScale: 0.08, s: 0.0 },
-      { center: [side * 0.32, 4.22, 3.84], widthVec: [0, 0, 1], thickVec: [1, 0, 0], widthScale: 0.12, thickScale: 0.07, s: 0.5 },
-      { center: [side * 0.35, 4.30, 3.72], widthVec: [0, 0, 1], thickVec: [1, 0, 0], widthScale: 0.06, thickScale: 0.04, s: 1.0 }
-    ];
-    mb.addSculptedBlade(stations, UV_CREST, () => [['Head', 1.0]], 'crest', side);
+    mb.addSculptedCone(
+      [
+        { center: [side * 0.25, 4.06, 3.96], rx: 0.075, ry: 0.12, s: 0.0 },
+        { center: [side * 0.29, 4.16, 3.90], rx: 0.082, ry: 0.15, s: 0.35 },
+        { center: [side * 0.33, 4.25, 3.81], rx: 0.068, ry: 0.12, s: 0.70 },
+        { center: [side * 0.36, 4.32, 3.71], rx: 0.032, ry: 0.055, s: 1.0 }
+      ],
+      UV_CREST,
+      () => [['Head', 1.0]],
+      'crest',
+      side,
+      12
+    );
+    // Postorbital temporal arch ridge behind eye socket
+    mb.addSculptedCone(
+      [
+        { center: [side * 0.36, 4.10, 3.72], rx: 0.045, ry: 0.065, s: 0.0 },
+        { center: [side * 0.42, 3.96, 3.60], rx: 0.052, ry: 0.070, s: 0.55 },
+        { center: [side * 0.45, 3.80, 3.55], rx: 0.035, ry: 0.045, s: 1.0 }
+      ],
+      UV_CREST,
+      () => [['Head', 1.0]],
+      'crest',
+      side,
+      10
+    );
   }
 
-  // Sculpted nasal rugose boss ridge
-  for (let i = 0; i < 3; i += 1) {
-    const z = 4.25 + i * 0.20;
-    const c = [0, 4.02 - i * 0.03, z];
-    mb.addSculptedBlade(
+  // 2. Sculpted rugose nasal boss nodules along upper maxilla bridge
+  for (let i = 0; i < 5; i += 1) {
+    const z = 4.16 + i * 0.15;
+    const cY = 4.04 - i * 0.028;
+    mb.addSculptedCone(
       [
-        { center: [0, c[1] - 0.04, z - 0.08], widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.11, thickScale: 0.06, s: 0.0 },
-        { center: [0, c[1] + 0.04, z], widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.10, thickScale: 0.07, s: 0.5 },
-        { center: [0, c[1] - 0.03, z + 0.08], widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.08, thickScale: 0.04, s: 1.0 }
+        { center: [0, cY - 0.04, z - 0.06], rx: 0.105 - i * 0.01, ry: 0.055, s: 0.0 },
+        { center: [0, cY + 0.045, z], rx: 0.095 - i * 0.01, ry: 0.068, s: 0.5 },
+        { center: [0, cY - 0.03, z + 0.06], rx: 0.072 - i * 0.008, ry: 0.040, s: 1.0 }
       ],
       UV_CREST,
       () => [['Snout', 1.0]],
       'osteoderm',
-      0
+      0,
+      10
     );
   }
 
-  // Dorsal osteoderm/scute ridge along neck, back, pelvis, and tail base
-  for (let i = 0; i < 9; i += 1) {
-    const z = 2.85 - i * 0.56;
+  // 3. Dorsal keeled osteoderm/scute ridge along neck, back, pelvis & tail base
+  for (let i = 0; i < 20; i += 1) {
+    const z = 2.95 - i * 0.32;
     const spineK = sampleKeyframes(spec.spineKeys, clamp((z + 5.56) / 10.54, 0.05, 0.95));
     const y = spineK.y + spineK.rTop + (spineK.ridge || 0) * 0.45;
-    const bName = z > 2.45 ? 'Neck_02' : z > 1.85 ? 'Neck_01' : z > 0.90 ? 'Torso' : z > 0.05 ? 'Spine_01' : z > -0.75 ? 'Pelvis' : 'Tail_01';
-    mb.addSculptedBlade(
+    const bName = z > 2.45 ? 'Neck_02' : z > 1.85 ? 'Neck_01' : z > 0.90 ? 'Torso' : z > 0.05 ? 'Spine_01' : z > -0.75 ? 'Pelvis' : z > -1.85 ? 'Tail_01' : 'Tail_02';
+    const scuteScale = 0.72 + 0.36 * Math.sin((i / 19) * Math.PI);
+    mb.addSculptedCone(
       [
-        { center: [0, y - 0.04, z], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.038, thickScale: 0.095, s: 0.0 },
-        { center: [0, y + 0.11, z - 0.10], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.022, thickScale: 0.065, s: 0.6 },
-        { center: [0, y + 0.16, z - 0.22], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.007, thickScale: 0.022, s: 1.0 }
+        { center: [0, y - 0.04, z + 0.04], rx: 0.045 * scuteScale, ry: 0.095 * scuteScale, s: 0.0 },
+        { center: [0, y + 0.08 * scuteScale, z - 0.06], rx: 0.032 * scuteScale, ry: 0.075 * scuteScale, s: 0.45 },
+        { center: [0, y + 0.145 * scuteScale, z - 0.15], rx: 0.018 * scuteScale, ry: 0.042 * scuteScale, s: 0.80 },
+        { center: [0, y + 0.165 * scuteScale, z - 0.22], rx: 0.006, ry: 0.014, s: 1.0 }
       ],
       UV_CREST,
       () => [[bName, 1.0]],
       'osteoderm',
-      0
+      0,
+      8
     );
+  }
+
+  // 4. Lateral osteoderm tubercle rows flanking torso & hips
+  for (const side of [1, -1]) {
+    for (let i = 0; i < 10; i += 1) {
+      const z = 1.95 - i * 0.34;
+      const spineK = sampleKeyframes(spec.spineKeys, clamp((z + 5.56) / 10.54, 0.05, 0.95));
+      const x = side * spineK.rx * 0.86;
+      const y = spineK.y + spineK.rTop * 0.46;
+      const bName = z > 0.90 ? 'Torso' : z > 0.05 ? 'Spine_01' : z > -0.75 ? 'Pelvis' : 'Tail_01';
+      mb.addSculptedCone(
+        [
+          { center: [x - side * 0.03, y, z], rx: 0.055, ry: 0.075, s: 0.0 },
+          { center: [x + side * 0.035, y + 0.02, z - 0.03], rx: 0.030, ry: 0.045, s: 0.6 },
+          { center: [x + side * 0.06, y + 0.025, z - 0.06], rx: 0.010, ry: 0.015, s: 1.0 }
+        ],
+        UV_CREST,
+        () => [[bName, 1.0]],
+        'osteoderm',
+        side,
+        8
+      );
+    }
   }
 }
 
 function buildDakotaraptorDetails(mb, spec) {
   const { isLod1 } = spec;
 
-  // Swept-back occipital head crest plumes
-  const headPlumeCount = isLod1 ? 2 : 4;
+  // 1. Swept-back occipital head crest plumes
+  const headPlumeCount = isLod1 ? 3 : 8;
   for (let i = 0; i < headPlumeCount; i += 1) {
-    const sideOff = (i % 2 === 0 ? 1 : -1) * (i === 0 ? 0.0 : 0.045);
-    const base = [sideOff, 2.22 + i * 0.01, 1.72 - i * 0.06];
-    const mid = [sideOff * 1.1, base[1] + 0.10, base[2] - 0.18];
-    const tip = [sideOff * 1.2, base[1] + 0.12, base[2] - 0.36];
-    mb.addSculptedBlade(
-      [
-        { center: base, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.026, thickScale: 0.015, s: 0.0 },
-        { center: mid, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.032, thickScale: 0.012, s: 0.55 },
-        { center: tip, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.008, thickScale: 0.004, s: 1.0 }
-      ],
-      UV_CREST,
-      () => [['Head', 1.0]],
-      'feather',
-      0
-    );
+    const f = headPlumeCount === 1 ? 0 : (i / (headPlumeCount - 1)) * 2 - 1;
+    const sideOff = f * 0.068;
+    const layer = (i % 2) * 0.025;
+    const base = [sideOff, 2.22 + (1 - Math.abs(f)) * 0.025, 1.74 - layer];
+    const p1 = [sideOff * 1.06, base[1] + 0.065, base[2] - 0.10];
+    const p2 = [sideOff * 1.15, base[1] + 0.11, base[2] - 0.24];
+    const tip = [sideOff * 1.25, base[1] + 0.125, base[2] - 0.40 + Math.abs(f) * 0.05];
+    const sts = isLod1
+      ? [
+          { center: base, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.024, thickScale: 0.014, s: 0.0 },
+          { center: p2, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.030, thickScale: 0.011, s: 0.55 },
+          { center: tip, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.007, thickScale: 0.003, s: 1.0 }
+        ]
+      : [
+          { center: base, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.022, thickScale: 0.012, s: 0.0 },
+          { center: p1, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.032, thickScale: 0.011, s: 0.32 },
+          { center: p2, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.026, thickScale: 0.009, s: 0.68 },
+          { center: tip, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.005, thickScale: 0.003, s: 1.0 }
+        ];
+    if (isLod1) mb.addSculptedBlade(sts, UV_CREST, () => [['Head', 1.0]], 'feather', 0);
+    else mb.addSculptedAirfoil(sts, UV_CREST, () => [['Head', 1.0]], 'feather', 0);
   }
 
-  // Dorsal spine feather ridge
-  const dorsalCount = isLod1 ? 4 : 7;
+  // 2. Supraorbital brow ridges on aerodynamic skull
+  if (!isLod1) {
+    for (const side of [1, -1]) {
+      mb.addSculptedCone(
+        [
+          { center: [side * 0.12, 2.21, 2.02], rx: 0.022, ry: 0.036, s: 0.0 },
+          { center: [side * 0.16, 2.24, 1.94], rx: 0.024, ry: 0.040, s: 0.5 },
+          { center: [side * 0.17, 2.23, 1.84], rx: 0.016, ry: 0.024, s: 1.0 }
+        ],
+        UV_CREST,
+        () => [['Head', 1.0]],
+        'crest',
+        side,
+        8
+      );
+    }
+  }
+
+  // 3. Dorsal cervical & spinal feather hackle plumes
+  const dorsalCount = isLod1 ? 6 : 16;
   for (let i = 0; i < dorsalCount; i += 1) {
     const f = i / Math.max(1, dorsalCount - 1);
-    const z = lerp(1.32, -0.32, f);
-    const y = lerp(2.02, 1.84, f) - Math.sin(f * Math.PI) * 0.05;
+    const z = lerp(1.42, -0.45, f);
+    const spineK = sampleKeyframes(spec.spineKeys, clamp((z + 2.92) / 5.37, 0.05, 0.95));
+    const y = spineK.y + spineK.rTop + (spineK.ridge || 0) * 0.4;
     const bName = z > 1.15 ? 'Neck_02' : z > 0.85 ? 'Neck_01' : z > 0.30 ? 'Torso' : z > -0.15 ? 'Spine_01' : 'Pelvis';
-    mb.addSculptedBlade(
-      [
-        { center: [0, y - 0.02, z], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.025, thickScale: 0.06, s: 0.0 },
-        { center: [0, y + 0.11, z - 0.09], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.016, thickScale: 0.04, s: 0.6 },
-        { center: [0, y + 0.17, z - 0.18], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.005, thickScale: 0.012, s: 1.0 }
-      ],
-      UV_CREST,
-      () => [[bName, 1.0]],
-      'feather',
-      0
-    );
+    const sts = isLod1
+      ? [
+          { center: [0, y - 0.02, z], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.024, thickScale: 0.055, s: 0.0 },
+          { center: [0, y + 0.14, z - 0.15], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.005, thickScale: 0.014, s: 1.0 }
+        ]
+      : [
+          { center: [0, y - 0.02, z], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.024, thickScale: 0.052, s: 0.0 },
+          { center: [0, y + 0.07, z - 0.06], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.028, thickScale: 0.044, s: 0.40 },
+          { center: [0, y + 0.13, z - 0.13], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.016, thickScale: 0.028, s: 0.75 },
+          { center: [0, y + 0.17, z - 0.20], widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.004, thickScale: 0.010, s: 1.0 }
+        ];
+    if (isLod1) mb.addSculptedBlade(sts, UV_CREST, () => [[bName, 1.0]], 'feather', 0);
+    else mb.addSculptedAirfoil(sts, UV_CREST, () => [[bName, 1.0]], 'feather', 0);
   }
 
-  // Diamond multi-vane tail fan at Tail_03 / Tail_04
-  const fanVanes = isLod1 ? 3 : 5;
+  // 4. Sculpted pennaceous tail fan plumes (rectrices + dorsal coverts) at Tail_03 / Tail_04
+  const fanVanes = isLod1 ? 5 : 13;
   for (let vi = 0; vi < fanVanes; vi += 1) {
     const u = fanVanes === 1 ? 0 : (vi / (fanVanes - 1)) * 2 - 1; // -1 .. +1
-    const base = [u * 0.04, 1.49, -2.28 - (1 - Math.abs(u)) * 0.12];
-    const fLen = lerp(0.76, 0.44, Math.abs(u));
-    const dir = norm3([u * 0.38, 0.02, -1]);
-    const mid = add3(base, scale3(dir, fLen * 0.55));
+    const base = [u * 0.055, 1.49, -2.18 - (1 - Math.abs(u)) * 0.18];
+    const fLen = lerp(0.84, 0.42, Math.abs(u));
+    const dir = norm3([u * 0.44, 0.03, -1]);
+    const p1 = add3(base, scale3(dir, fLen * 0.30));
+    const p2 = add3(base, scale3(dir, fLen * 0.62));
     const tip = add3(base, scale3(dir, fLen));
-    mb.addSculptedBlade(
-      [
-        { center: base, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.055, thickScale: 0.012, s: 0.0 },
-        { center: mid, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.11, thickScale: 0.012, s: 0.55 },
-        { center: tip, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.03, thickScale: 0.005, s: 1.0 }
-      ],
-      UV_CREST,
-      () => (Math.abs(u) > 0.6 ? [['Tail_03', 0.4], ['Tail_04', 0.6]] : [['Tail_04', 1.0]]),
-      'feather',
-      Math.sign(u)
-    );
+    const wVec = norm3(cross3(dir, [0, 1, 0]));
+    const tVec = norm3(cross3(wVec, dir));
+    const wFn = () => (Math.abs(u) > 0.55 ? [['Tail_03', 0.45], ['Tail_04', 0.55]] : [['Tail_04', 1.0]]);
+    const sts = isLod1
+      ? [
+          { center: base, widthVec: wVec, thickVec: tVec, widthScale: 0.052, thickScale: 0.011, s: 0.0 },
+          { center: p2, widthVec: wVec, thickVec: tVec, widthScale: 0.095, thickScale: 0.010, s: 0.55 },
+          { center: tip, widthVec: wVec, thickVec: tVec, widthScale: 0.025, thickScale: 0.004, s: 1.0 }
+        ]
+      : [
+          { center: base, widthVec: wVec, thickVec: tVec, widthScale: 0.042, thickScale: 0.010, s: 0.0 },
+          { center: p1, widthVec: wVec, thickVec: tVec, widthScale: 0.082, thickScale: 0.011, s: 0.30 },
+          { center: p2, widthVec: wVec, thickVec: tVec, widthScale: 0.088, thickScale: 0.009, s: 0.62 },
+          { center: tip, widthVec: wVec, thickVec: tVec, widthScale: 0.016, thickScale: 0.003, s: 1.0 }
+        ];
+    if (isLod1) mb.addSculptedBlade(sts, UV_CREST, wFn, 'feather', Math.sign(u));
+    else mb.addSculptedAirfoil(sts, UV_CREST, wFn, 'feather', Math.sign(u));
+  }
+
+  // Overlapping dorsal tail covert plumes
+  if (!isLod1) {
+    for (let ci = 0; ci < 6; ci += 1) {
+      const u = (ci / 5) * 2 - 1;
+      const base = [u * 0.045, 1.52, -1.96 - (1 - Math.abs(u)) * 0.10];
+      const fLen = lerp(0.46, 0.28, Math.abs(u));
+      const dir = norm3([u * 0.32, 0.06, -1]);
+      const p1 = add3(base, scale3(dir, fLen * 0.50));
+      const tip = add3(base, scale3(dir, fLen));
+      mb.addSculptedAirfoil(
+        [
+          { center: base, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.036, thickScale: 0.009, s: 0.0 },
+          { center: p1, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.062, thickScale: 0.009, s: 0.52 },
+          { center: tip, widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.014, thickScale: 0.003, s: 1.0 }
+        ],
+        UV_CREST,
+        () => [['Tail_03', 0.6], ['Tail_04', 0.4]],
+        'feather',
+        Math.sign(u)
+      );
+    }
   }
 }
 
@@ -1837,9 +2375,9 @@ function evalTrikeBrowHornPoint(hornT, side, morphAlpha) {
 function buildTriceratopsDetails(mb, spec) {
   const { isLod1 } = spec;
 
-  // 1. Concave Dish Frill (sculpted double-sided curved dome shield welded along thick rolled rim)
-  const frillCols = isLod1 ? 9 : 17;
-  const frillRows = isLod1 ? 4 : 7;
+  // 1. Wide Swept Concave Dish Frill (double-sided sculpted dome shield welded along thick rolled rim)
+  const frillCols = isLod1 ? 15 : 32;
+  const frillRows = isLod1 ? 6 : 16;
   const frillRings = [];
 
   for (let r = 0; r < frillRows; r += 1) {
@@ -1849,23 +2387,23 @@ function buildTriceratopsDetails(mb, spec) {
     const rowW = [];
     const rowMeta = [];
 
-    // Perimeter sweep around frill from left cheek (-1) -> crown (0) -> right cheek (+1) and back along rear face!
-    // Use closed cross-section loop at radius rt: front surface (cols) + back surface (cols reversed)
     const radSteps = frillCols * 2;
     const center = [0, 2.55 + rt * 0.58, 2.55 - rt * 0.25];
     for (let j = 0; j < radSteps; j += 1) {
       const isFront = j < frillCols;
       const colFrac = isFront ? j / (frillCols - 1) : 1 - (j - frillCols) / (frillCols - 1);
-      const ang = (colFrac - 0.5) * Math.PI * 1.18; // -106 deg .. +106 deg
+      const ang = (colFrac - 0.5) * Math.PI * 1.22; // Wide swept lateral arc (-110 deg .. +110 deg)
 
-      const radW = lerp(0.42, 1.08, rt) * (0.92 + 0.14 * Math.sin(colFrac * Math.PI));
-      const radH = lerp(0.32, 0.96, rt);
+      const radW = lerp(0.42, 1.14, rt) * (0.92 + 0.15 * Math.sin(colFrac * Math.PI));
+      const radH = lerp(0.32, 0.98, rt);
       const x = Math.sin(ang) * radW;
       const y = 2.46 + Math.cos(ang) * radH + rt * 0.26;
-      // Concave dish curvature: edges curve forward in +Z relative to center!
-      const dishBowl = (x * x) * 0.20 + Math.max(0, y - 2.6) * 0.14;
-      const thickness = (1 - rt * 0.35) * 0.065;
-      const zTilt = 2.66 - (y - 2.46) * 0.42 + dishBowl;
+      // Concave dish curvature + subtle paired parietal fossa contour + thickened outer rim!
+      const dishBowl = (x * x) * 0.21 + Math.max(0, y - 2.6) * 0.15;
+      const fossaIndent = isFront ? -0.022 * Math.exp(-Math.pow((Math.abs(colFrac - 0.5) - 0.22) / 0.11, 2)) * Math.sin(rt * Math.PI) : 0;
+      const rimRoll = rt > 0.85 ? 0.018 * Math.sin(((rt - 0.85) / 0.15) * Math.PI) : 0;
+      const thickness = (1 - rt * 0.30) * 0.068 + rimRoll;
+      const zTilt = 2.66 - (y - 2.46) * 0.42 + dishBowl + fossaIndent;
       const z = zTilt + (isFront ? thickness : -thickness);
 
       rowPts.push([x, y, z]);
@@ -1888,57 +2426,70 @@ function buildTriceratopsDetails(mb, spec) {
       meta: { part: 'frill', s: 0, center: [0, 2.48, 2.62] }
     },
     endPole: {
-      pos: [0, 3.50, 2.38],
+      pos: [0, 3.52, 2.38],
       uv: [0.72, UV_CREST.v1],
       weights: [['Frill', 1.0]],
-      meta: { part: 'frill', s: 1, center: [0, 3.50, 2.38] }
+      meta: { part: 'frill', s: 1, center: [0, 3.52, 2.38] }
     }
   });
 
-  // 2. Epoccipital Hornlets along Frill rim
-  const epCount = isLod1 ? 5 : 11;
+  // 2. 17 Triangular Marginal Epoccipital Osteoderm Scallops along Frill rim (9 on LOD1)
+  const epCount = isLod1 ? 9 : 17;
   for (let ei = 0; ei < epCount; ei += 1) {
     const colFrac = ei / (epCount - 1);
-    const ang = (colFrac - 0.5) * Math.PI * 1.14;
-    const radW = 1.08 * (0.92 + 0.14 * Math.sin(colFrac * Math.PI));
-    const radH = 0.96;
+    const ang = (colFrac - 0.5) * Math.PI * 1.18;
+    const radW = 1.14 * (0.92 + 0.15 * Math.sin(colFrac * Math.PI));
+    const radH = 0.98;
     const bx = Math.sin(ang) * radW;
     const by = 2.46 + Math.cos(ang) * radH + 0.26;
-    const dishBowl = (bx * bx) * 0.20 + Math.max(0, by - 2.6) * 0.14;
+    const dishBowl = (bx * bx) * 0.21 + Math.max(0, by - 2.6) * 0.15;
     const bz = 2.66 - (by - 2.46) * 0.42 + dishBowl;
     const outDir = norm3([Math.sin(ang), Math.cos(ang) * 0.95, 0.28]);
-    const tip = add3([bx, by, bz], scale3(outDir, isLod1 ? 0.16 : 0.22));
-    const mid = lerp3([bx, by, bz], tip, 0.5);
-    const wVec = norm3(cross3(outDir, [0, 0, 1]));
-    const tVec = [0, 0, 1];
+    const epLen = (isLod1 ? 0.16 : 0.22) * (0.85 + 0.25 * Math.sin(colFrac * Math.PI));
+    const p1 = add3([bx, by, bz], scale3(outDir, epLen * 0.48));
+    const tip = add3([bx, by, bz], scale3(outDir, epLen));
 
-    mb.addSculptedBlade(
-      [
-        { center: [bx, by, bz], widthVec: wVec, thickVec: tVec, widthScale: 0.085, thickScale: 0.048, s: 0.0 },
-        { center: mid, widthVec: wVec, thickVec: tVec, widthScale: 0.055, thickScale: 0.032, s: 0.5 },
-        { center: tip, widthVec: wVec, thickVec: tVec, widthScale: 0.012, thickScale: 0.010, s: 1.0 }
-      ],
-      UV_KERATIN,
-      () => [['Frill', 1.0]],
-      'epoccipital',
-      Math.sign(bx)
-    );
+    if (isLod1) {
+      mb.addSculptedBlade(
+        [
+          { center: [bx, by, bz], widthVec: norm3(cross3(outDir, [0, 0, 1])), thickVec: [0, 0, 1], widthScale: 0.088, thickScale: 0.048, s: 0.0 },
+          { center: tip, widthVec: norm3(cross3(outDir, [0, 0, 1])), thickVec: [0, 0, 1], widthScale: 0.012, thickScale: 0.010, s: 1.0 }
+        ],
+        UV_KERATIN,
+        () => [['Frill', 1.0]],
+        'epoccipital',
+        Math.sign(bx)
+      );
+    } else {
+      mb.addSculptedCone(
+        [
+          { center: [bx, by, bz], rx: 0.095, ry: 0.055, s: 0.0, refAxis: [0, 0, 1] },
+          { center: p1, rx: 0.058, ry: 0.036, s: 0.5, refAxis: [0, 0, 1] },
+          { center: tip, rx: 0.012, ry: 0.010, s: 1.0, refAxis: [0, 0, 1] }
+        ],
+        UV_KERATIN,
+        () => [['Frill', 1.0]],
+        'epoccipital',
+        Math.sign(bx),
+        10
+      );
+    }
   }
 
-  // 3. Twin Brow Horns (base = calf -11 deg backward; Morph_CrestHorns = adult +70 deg forward sweep!)
-  const hornRings = isLod1 ? 5 : 8;
-  const hornSegs = isLod1 ? 6 : 10;
+  // 3. Helically Grooved Sweeping Twin Brow Horns (base = calf -11 deg backward; Morph_CrestHorns = adult +70 deg forward sweep!)
+  const hornRings = isLod1 ? 8 : 18;
+  const hornSegs = isLod1 ? 10 : 18;
   for (const side of [1, -1]) {
     const rings = [];
     for (let r = 0; r < hornRings; r += 1) {
       const ht = r / (hornRings - 1);
       const center = evalTrikeBrowHornPoint(ht, side, 0.0);
-      const nextC = evalTrikeBrowHornPoint(Math.min(1, ht + 0.08), side, 0.0);
-      const prevC = evalTrikeBrowHornPoint(Math.max(0, ht - 0.08), side, 0.0);
+      const nextC = evalTrikeBrowHornPoint(Math.min(1, ht + 0.06), side, 0.0);
+      const prevC = evalTrikeBrowHornPoint(Math.max(0, ht - 0.06), side, 0.0);
       const tang = norm3(sub3(nextC, prevC));
       const b1 = norm3(cross3(tang, [0, 0, 1]));
       const b2 = norm3(cross3(b1, tang));
-      const radius = lerp(0.115, 0.018, Math.pow(ht, 0.85));
+      const radius = lerp(0.118, 0.018, Math.pow(ht, 0.85));
 
       const pts = [];
       const uvs = [];
@@ -1946,7 +2497,10 @@ function buildTriceratopsDetails(mb, spec) {
       const metas = [];
       for (let j = 0; j < hornSegs; j += 1) {
         const a = (j / hornSegs) * Math.PI * 2;
-        const pt = add3(center, add3(scale3(b1, Math.cos(a) * radius), scale3(b2, Math.sin(a) * radius)));
+        // 5 longitudinal helical vascular/keratin grooves twisting along the brow horn!
+        const grooveDepth = isLod1 ? 0.025 : 0.048 * (1 - ht * 0.45);
+        const rMod = radius * (1 + grooveDepth * Math.cos(5 * a + side * ht * 11.5));
+        const pt = add3(center, add3(scale3(b1, Math.cos(a) * rMod), scale3(b2, Math.sin(a) * rMod)));
         pts.push(pt);
         uvs.push([lerp(UV_KERATIN.u0, UV_KERATIN.u1, ht), lerp(UV_KERATIN.v0, UV_KERATIN.v1, 0.5 + 0.5 * Math.cos(a))]);
         weights.push([['Head', 1.0]]);
@@ -1962,56 +2516,95 @@ function buildTriceratopsDetails(mb, spec) {
     });
   }
 
-  // 4. Nasal Horn (on Snout)
+  // 4. Fluted Nasal Horn (on Snout)
   const nhBase = [0, 2.24, 3.88];
-  const nhTip = [0, 2.66, 4.02];
-  mb.addSculptedBlade(
-    [
-      { center: nhBase, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.085, thickScale: 0.11, s: 0.0, hornT: 0.0 },
-      { center: lerp3(nhBase, nhTip, 0.55), widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.052, thickScale: 0.068, s: 0.55, hornT: 0.55 },
-      { center: nhTip, widthVec: [1, 0, 0], thickVec: [0, 0, 1], widthScale: 0.012, thickScale: 0.015, s: 1.0, hornT: 1.0 }
-    ],
+  const nhTip = [0, 2.68, 4.04];
+  const nhSteps = isLod1 ? 5 : 12;
+  const nhStations = [];
+  for (let i = 0; i < nhSteps; i += 1) {
+    const ht = i / (nhSteps - 1);
+    const c = lerp3(nhBase, nhTip, ht);
+    c[2] += Math.sin(ht * Math.PI) * 0.035;
+    nhStations.push({
+      center: c,
+      rx: lerp(0.088, 0.012, Math.pow(ht, 0.88)),
+      ry: lerp(0.118, 0.015, Math.pow(ht, 0.88)),
+      s: ht,
+      hornT: ht
+    });
+  }
+  mb.addSculptedCone(
+    nhStations,
     UV_KERATIN,
     () => [['Snout', 1.0]],
     'nasalHorn',
-    0
+    0,
+    isLod1 ? 8 : 16,
+    (a, st) => 1 + (isLod1 ? 0.03 : 0.055 * (1 - st.s * 0.4)) * Math.cos(6 * a)
   );
 
-  // 5. Hooked Keratin Upper & Lower Beak
-  mb.addSculptedBlade(
+  // 5. Sharp Hooked Keratin Upper & Lower Rostral Beak
+  mb.addSculptedCone(
     [
-      { center: [0, 1.94, 4.18], widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.14, thickScale: 0.14, s: 0.0 },
-      { center: [0, 1.88, 4.38], widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.095, thickScale: 0.11, s: 0.6 },
-      { center: [0, 1.72, 4.48], widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.032, thickScale: 0.045, s: 1.0 }
+      { center: [0, 1.94, 4.16], rx: 0.145, ry: 0.145, s: 0.0 },
+      { center: [0, 1.91, 4.30], rx: 0.115, ry: 0.125, s: 0.35 },
+      { center: [0, 1.84, 4.42], rx: 0.072, ry: 0.095, s: 0.70 },
+      { center: [0, 1.71, 4.49], rx: 0.022, ry: 0.034, s: 1.0 }
     ],
     UV_KERATIN,
     () => [['Snout', 1.0]],
     'beak',
-    0
+    0,
+    isLod1 ? 6 : 12
   );
-  mb.addSculptedBlade(
+  mb.addSculptedCone(
     [
-      { center: [0, 1.80, 4.08], widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.10, thickScale: 0.08, s: 0.0 },
-      { center: [0, 1.81, 4.28], widthVec: [1, 0, 0], thickVec: [0, 1, 0], widthScale: 0.055, thickScale: 0.05, s: 1.0 }
+      { center: [0, 1.80, 4.08], rx: 0.105, ry: 0.085, s: 0.0 },
+      { center: [0, 1.805, 4.20], rx: 0.078, ry: 0.068, s: 0.5 },
+      { center: [0, 1.82, 4.30], rx: 0.042, ry: 0.042, s: 1.0 }
     ],
     UV_KERATIN,
     () => [['Jaw', 1.0]],
     'beak',
-    0
+    0,
+    isLod1 ? 6 : 12
   );
 
   // 6. Jugal cheek horns
+  for (const side of [1, -1]) {
+    mb.addSculptedCone(
+      [
+        { center: [side * 0.44, 2.08, 2.95], rx: 0.092, ry: 0.082, s: 0.0, refAxis: [0, 1, 0] },
+        { center: [side * 0.56, 2.03, 2.92], rx: 0.056, ry: 0.050, s: 0.5, refAxis: [0, 1, 0] },
+        { center: [side * 0.67, 1.99, 2.89], rx: 0.018, ry: 0.018, s: 1.0, refAxis: [0, 1, 0] }
+      ],
+      UV_KERATIN,
+      () => [['Head', 1.0]],
+      'epoccipital',
+      side,
+      isLod1 ? 6 : 10
+    );
+  }
+
+  // 7. Dorsal / Rump / Tail Osteoderm Tubercle Rows on LOD0
   if (!isLod1) {
-    for (const side of [1, -1]) {
-      mb.addSculptedBlade(
+    for (let i = 0; i < 16; i += 1) {
+      const z = 1.60 - i * 0.34;
+      const spineK = sampleKeyframes(spec.spineKeys, clamp((z + 4.38) / 8.76, 0.06, 0.94));
+      const y = spineK.y + spineK.rTop + (spineK.ridge || 0) * 0.42;
+      const bName = z > 1.48 ? 'Neck_01' : z > -0.05 ? 'Torso' : z > -0.75 ? 'Spine_01' : z > -1.55 ? 'Pelvis' : z > -2.40 ? 'Tail_01' : 'Tail_02';
+      const sc = 0.8 + 0.35 * Math.sin((i / 15) * Math.PI);
+      mb.addSculptedCone(
         [
-          { center: [side * 0.44, 2.08, 2.95], widthVec: [0, 0, 1], thickVec: [0, 1, 0], widthScale: 0.09, thickScale: 0.08, s: 0.0 },
-          { center: [side * 0.66, 2.00, 2.90], widthVec: [0, 0, 1], thickVec: [0, 1, 0], widthScale: 0.02, thickScale: 0.02, s: 1.0 }
+          { center: [0, y - 0.03, z + 0.03], rx: 0.048 * sc, ry: 0.085 * sc, s: 0.0 },
+          { center: [0, y + 0.06 * sc, z - 0.05], rx: 0.032 * sc, ry: 0.060 * sc, s: 0.55 },
+          { center: [0, y + 0.11 * sc, z - 0.12], rx: 0.012 * sc, ry: 0.022 * sc, s: 1.0 }
         ],
-        UV_KERATIN,
-        () => [['Head', 1.0]],
-        'epoccipital',
-        side
+        UV_CREST,
+        () => [[bName, 1.0]],
+        'osteoderm',
+        0,
+        8
       );
     }
   }
@@ -2062,9 +2655,9 @@ function buildMorphTargetDeltas(mb, spec) {
     }
 
     // 2. Morph_SnoutDeep: deepens upper maxilla, lower jaw & snout vertical profile
-    if (m.part === 'snout' || m.part === 'jaw' || (m.part === 'head' && m.s > 0.84)) {
+    if (m.part === 'snout' || m.part === 'jaw' || m.part === 'mucosa' || (m.part === 'head' && m.s > 0.84)) {
       const snoutStrength = species === 'trex' ? 1.0 : species === 'triceratops' ? 0.45 : 0.38;
-      const depthSign = m.part === 'jaw' ? -1.0 : (Math.cos(m.theta) > 0 ? 0.75 : -0.65);
+      const depthSign = (m.part === 'jaw' || m.part === 'mucosa') ? -0.85 : (Math.cos(m.theta) > 0 ? 0.75 : -0.65);
       const scaleF = (species === 'dakotaraptor' ? 0.035 : 0.115) * snoutStrength;
       targets.Morph_SnoutDeep[k] = outVec[0] * scaleF * 0.32;
       targets.Morph_SnoutDeep[k + 1] = depthSign * scaleF;
@@ -2103,7 +2696,7 @@ function buildMorphTargetDeltas(mb, spec) {
       }
     }
 
-    // 4. Morph_Osteoderms: smooth anatomical nuchal/dorsal spinal ridge (fine scales come from bumpMap)
+    // 4. Morph_Osteoderms: smooth anatomical nuchal/dorsal spinal ridge (fine scales come from normalMap)
     if (m.part === 'osteoderm' || (m.dorsal > 0.35 && (m.part === 'torso' || m.part === 'tail' || m.part === 'head'))) {
       const ridgeProfile = smoothstep(0.10, 0.34, m.s) * (1.0 - smoothstep(0.76, 0.90, m.s));
       const lift = (species === 'dakotaraptor' ? 0.014 : 0.036) * ridgeProfile * m.dorsal;
@@ -2708,7 +3301,8 @@ function assembleSpeciesGlb(speciesId, isLod1) {
   const uvArr = new Float32Array(mb.uvs);
   const jointArr = new Uint8Array(mb.joints);
   const weightArr = new Float32Array(mb.weights);
-  const idxArr = new Uint16Array(mb.indices);
+  const useUint32 = mb.vertexCount > 65534;
+  const idxArr = useUint32 ? new Uint32Array(mb.indices) : new Uint16Array(mb.indices);
 
   const posBv = appendBufferView(Buffer.from(posArr.buffer), 34962);
   const normBv = appendBufferView(Buffer.from(normArr.buffer), 34962);
@@ -2729,7 +3323,7 @@ function assembleSpeciesGlb(speciesId, isLod1) {
   const weightAcc = accessors.length;
   accessors.push({ bufferView: weightBv, componentType: 5126, count: mb.vertexCount, type: 'VEC4' });
   const idxAcc = accessors.length;
-  accessors.push({ bufferView: idxBv, componentType: 5123, count: idxArr.length, type: 'SCALAR' });
+  accessors.push({ bufferView: idxBv, componentType: useUint32 ? 5125 : 5123, count: idxArr.length, type: 'SCALAR' });
 
   const morphTargetDefs = [];
   for (const name of MORPH_TARGET_NAMES) {
@@ -2924,12 +3518,12 @@ function assembleSpeciesGlb(speciesId, isLod1) {
 // ---------------------------------------------------------------------------
 
 const TARGET_RANGES = {
-  'trex.glb': { tier: 'adult', minTris: 4600, maxTris: 6000 },
-  'trex_lod1.glb': { tier: 'lod1', minTris: 950, maxTris: 1350 },
-  'dakotaraptor.glb': { tier: 'juvenile', minTris: 2600, maxTris: 3350 },
-  'dakotaraptor_lod1.glb': { tier: 'lod1', minTris: 850, maxTris: 1250 },
-  'triceratops.glb': { tier: 'adult', minTris: 4600, maxTris: 6000 },
-  'triceratops_lod1.glb': { tier: 'lod1', minTris: 950, maxTris: 1350 }
+  'trex.glb': { tier: 'adult', minTris: 16000, maxTris: 28000 },
+  'trex_lod1.glb': { tier: 'lod1', minTris: 2400, maxTris: 4200 },
+  'dakotaraptor.glb': { tier: 'juvenile', minTris: 16000, maxTris: 26000 },
+  'dakotaraptor_lod1.glb': { tier: 'lod1', minTris: 2400, maxTris: 4200 },
+  'triceratops.glb': { tier: 'adult', minTris: 16000, maxTris: 28000 },
+  'triceratops_lod1.glb': { tier: 'lod1', minTris: 2400, maxTris: 4200 }
 };
 
 function main() {
