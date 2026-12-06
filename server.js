@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '3.0.0';
+const VERSION = '3.1.0';
 const GAME_TITLE = 'Thy Kingdom Come';
 const ROOM_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const PLAYER_COLORS = [

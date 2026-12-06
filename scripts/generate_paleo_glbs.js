@@ -2416,18 +2416,33 @@ function buildCanonicalAnimations(spec) {
     };
   }));
 
-  // 11. Call_Broadcast (full towering neck extension & roar)
+  // 11. Call_Broadcast (deep chest inhale -> full-body towering roar/bellow -> heavy recover)
   clips.push(sampleClip('Call_Broadcast', 1.333, false, (u) => {
-    const arch = Math.sin(smoothstep(0.05, 0.92, u) * Math.PI);
+    const inhale = smoothstep(0.0, 0.14, u) * (1 - smoothstep(0.14, 0.28, u));
+    const arch = Math.sin(smoothstep(0.14, 0.88, u) * Math.PI);
+    const recover = 1 - smoothstep(0.84, 1.0, u);
+    const trem = Math.sin(u * Math.PI * 10) * arch;
+    const sweep = Math.sin(u * Math.PI * 2.2) * arch;
     return {
-      pelvisPos: [hipRest[0], hipRest[1] + arch * 0.10, hipRest[2]],
+      pelvisPos: [
+        hipRest[0],
+        hipRest[1] - inhale * 0.12 + arch * (isQuad ? 0.08 : 0.14),
+        hipRest[2] + arch * 0.12
+      ],
       rot: {
-        Spine_01: [-arch * 0.22, 0, 0],
-        Neck_01: [-arch * 0.34, Math.sin(u * Math.PI * 3) * 0.08, 0],
-        Neck_02: [-arch * 0.28, 0, 0],
-        Head: [-arch * 0.30, Math.sin(u * Math.PI * 3) * 0.12, 0],
-        Jaw: [arch * 0.72, 0, 0],
-        Tail_01: [arch * 0.16, 0, 0]
+        Pelvis: [-arch * 0.07 + inhale * 0.06, sweep * 0.05, 0],
+        Spine_01: [inhale * 0.10 - arch * (isQuad ? 0.14 : 0.24), sweep * 0.06, 0],
+        Neck_01: [inhale * 0.12 - arch * (isQuad ? 0.24 : 0.38), sweep * 0.10 + trem * 0.025, 0],
+        Neck_02: [-arch * (isQuad ? 0.18 : 0.30), sweep * 0.08, 0],
+        Head: [-arch * (isQuad ? 0.34 : 0.32) + trem * 0.03, sweep * 0.14 + trem * 0.035, 0],
+        Jaw: [inhale * 0.12 + arch * (isQuad ? 0.38 : 0.78) * recover + Math.max(0, trem) * 0.05, 0, 0],
+        Frill: [isQuad ? -0.20 * arch : 0, 0, trem * 0.04],
+        Tail_01: [arch * 0.18, -sweep * 0.08, 0],
+        Tail_02: [arch * 0.10, -sweep * 0.12, 0],
+        Arm_L: [isRaptor ? -0.35 * arch : 0.12 * arch, 0, isRaptor ? 0.55 * arch : 0],
+        Wing_L: [isRaptor ? 0.22 * arch : 0, 0, isRaptor ? 0.28 * arch : 0],
+        Arm_R: [isRaptor ? -0.35 * arch : 0.12 * arch, 0, isRaptor ? -0.55 * arch : 0],
+        Wing_R: [isRaptor ? 0.22 * arch : 0, 0, isRaptor ? -0.28 * arch : 0]
       }
     };
   }));
@@ -2448,21 +2463,27 @@ function buildCanonicalAnimations(spec) {
     };
   }));
 
-  // 13. Call_Threat (low intimidating flare / frill shake / hiss)
-  clips.push(sampleClip('Call_Threat', 1.0, false, (u) => {
-    const env = Math.sin(u * Math.PI);
+  // 13. Call_Threat (low intimidating flare / wing spread / frill threat dip & stamp)
+  clips.push(sampleClip('Call_Threat', 0.875, false, (u) => {
+    const env = Math.sin(smoothstep(0.02, 0.96, u) * Math.PI);
     const shake = Math.sin(u * Math.PI * 6) * env;
+    const stampLift = isQuad ? Math.sin(smoothstep(0.18, 0.52, u) * Math.PI) : 0;
+    const snap = smoothstep(0.55, 0.72, u) * (1 - smoothstep(0.72, 0.92, u));
     return {
-      pelvisPos: [hipRest[0], hipRest[1] - env * 0.24, hipRest[2]],
+      pelvisPos: [hipRest[0], hipRest[1] - env * (isQuad ? 0.18 : 0.24) + stampLift * 0.06, hipRest[2]],
       rot: {
-        Spine_01: [env * 0.24, 0, 0],
-        Neck_01: [env * 0.18, shake * 0.14, 0],
-        Head: [-env * 0.16, shake * 0.20, shake * 0.12],
-        Jaw: [isQuad ? 0.12 * env : 0.62 * env, 0, 0],
-        Frill: [isQuad ? -0.22 * env : 0, 0, shake * 0.08],
-        Tail_01: [env * 0.22, shake * 0.15, 0],
-        Arm_L: [-env * 0.25, 0, isRaptor ? env * 0.45 : 0],
-        Arm_R: [-env * 0.25, 0, isRaptor ? -env * 0.45 : 0]
+        Pelvis: [env * 0.08, shake * 0.05, 0],
+        Spine_01: [env * 0.26, shake * 0.07, 0],
+        Neck_01: [env * 0.22, shake * 0.16, 0],
+        Neck_02: [env * 0.12, shake * 0.14, 0],
+        Head: [-env * (isQuad ? 0.08 : 0.16), shake * 0.22, shake * 0.12],
+        Jaw: [isQuad ? 0.24 * env : (0.68 * env * (1 - snap * 0.65)), 0, 0],
+        Frill: [isQuad ? -0.26 * env : 0, shake * 0.12, shake * 0.10],
+        Tail_01: [env * 0.22, shake * 0.16, 0],
+        Arm_L: [isQuad ? (-stampLift * 0.42 + env * 0.12) : -env * 0.42, 0, isRaptor ? env * 0.68 : 0],
+        Wing_L: [isQuad ? stampLift * 0.52 : (isRaptor ? env * 0.25 : 0), 0, isRaptor ? env * 0.30 : 0],
+        Arm_R: [isQuad ? env * 0.10 : -env * 0.42, 0, isRaptor ? -env * 0.68 : 0],
+        Wing_R: [isRaptor ? env * 0.25 : 0, 0, isRaptor ? -env * 0.30 : 0]
       }
     };
   }));

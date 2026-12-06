@@ -93,7 +93,7 @@ describe('Thy Kingdom Come smoke tests', () => {
     assert.equal(data.ok, true);
     assert.equal(data.status, 'ok');
     assert.equal(data.game, 'Thy Kingdom Come');
-    assert.equal(data.version, '3.0.0');
+    assert.equal(data.version, '3.1.0');
     assert.equal(typeof data.rooms, 'number');
   });
 
@@ -712,10 +712,17 @@ describe('Thy Kingdom Come smoke tests', () => {
       '#3B4D3B',
       'applyEvrimaWorldShader',
       'applyWaterShader',
-      'getGlbAtlasTexture'
+      'getGlbAtlasTexture',
+      'heightCanvasToNormalTexture',
+      'getWorldPbrSet',
+      'getGlbGritTextures',
+      'PMREMGenerator',
+      'reverbConvolver',
+      'callLockTimer'
     ]) {
-      assert.ok(html.includes(requiredToken), `Missing Evrima v3.0.0 token/hook: ${requiredToken}`);
+      assert.ok(html.includes(requiredToken), `Missing Evrima v3.1.0 token/hook: ${requiredToken}`);
     }
+    assert.doesNotMatch(html, /id="[^"]*texture-quality/i, 'Unexpected texture quality toggle present');
 
     const expectedModels = [
       { file: 'trex.glb', tier: 'adult' },

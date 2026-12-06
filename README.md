@@ -1,10 +1,16 @@
-# Thy Kingdom Come (v3.0.0 — Evrima Edition)
+# Thy Kingdom Come (v3.1.0 — Evrima Bioacoustics & High-Res PBR Edition)
 
 Standalone 3D Hell Creek Dinosaur Survival multiplayer web game powered by Three.js and a zero-dependency Node.js room & WebRTC signaling server, with a Render Blueprint (`render.yaml`) and automated smoke tests.
 
 > **Branch Note:** The `main` branch hosts **Thy Kingdom Come** (live at **https://atv-red-ball-tag.onrender.com**). The `graphics-lab` branch preserves the tank game and must remain untouched.
 
-## What's New in v3.0.0 (*Evrima* Edition)
+## What's New in v3.1.0 (Bioacoustics, Call Locks & High-Res PBR)
+
+- **Multi-Layer Web Audio Bioacoustic Call Synth**: Replaced basic calls with a procedural sub-glottal + nonlinear formant vocal tract synthesizer (`SoundEngine.playCall`) using pink `noiseBuffer`, asymmetric `WaveShaperNode` brass saturation, growth-scaled pitch (`8%–120%` Prime), distance lowpass filtering, and a `1.45s` stereo Hell Creek forest slapback `ConvolverNode` across all 12 species×call combinations (*T. rex*, *Dakotaraptor*, *Triceratops*), plus tactile footstep/impact/sniff layers.
+- **Brief Call Animation Locks**: Broadcast (`[1]`) and Threat (`[3]`) calls briefly lock locomotion & combat while executing full-body chest-heaving `Call_Broadcast` / `Call_Threat` animations (cancelled immediately if struck, swimming, or killed), while Friendly (`[2]`) and Distress (`[4]`) calls remain usable on the move with additive head/jaw articulation.
+- **Always-On High-Res PBR Textures & Reflection Probe**: Upgraded terrain (`128×128`), bark, sedimentary rock, conifer needle rims (`alphaTest`), foliage, scales/feathers (`1024×1024` atlas + per-species Voronoi normal/roughness maps), and `4`-octave water with Sobel RGB `normalMap`s, `roughnessMap`s, `PMREMGenerator` overcast canopy reflections, close-up GLSL micro-grain, and maximum hardware `anisotropy` (always on, zero downgrade toggles).
+
+## Highlights from v3.0.0 (*Evrima* Edition)
 
 - **Zero-Runtime-CSS *Evrima* Design System (`STYLE_GUIDE.md`)**: Retired Tailwind Play CDN (`~350 KB` JIT) in favor of pure `:root` CSS tokens (`#0B0E0C`, `#1A1815`, `#E2DDD2`, `#9E2A2B`, `#C87D28`, `#3B4D3B`), sharp `0px–2px` chamfered corners, a left-aligned `440px` lobby rail over the foggy 3D Hell Creek diorama, diegetic diamond/blade SVG vitals, and `>=48px` `0.45`-opacity bone line-art mobile thumb controls.
 - **Meshopt-Compressed Single-Draw-Call Rigged `.glb` Dinosaurs**: Shipped `trex.glb`, `dakotaraptor.glb`, and `triceratops.glb` (plus `*_lod1.glb`) via WASM `gltfpack -cc -kn -km -noq` and `src/config/speciesConfig.js`, featuring 26 deform bones, 5 ontogenetic morph targets (`Morph_MuscleBulk`, `Morph_SnoutDeep`, `Morph_CrestHorns`, `Morph_Osteoderms`, `Morph_PrimeScars`), all 16 canonical `24 fps` clips, and seamless live GLB hot-swap on spawn.
@@ -85,7 +91,7 @@ npm test
 The smoke suite (`test/smoke.test.js`) starts the server on an ephemeral port and verifies:
 - Valid JavaScript syntax in `server.js` and every inline `<script>` block in `public/index.html`
 - Valid static DOM element IDs referenced in `public/index.html`
-- `GET /healthz` health check response (`game: "Thy Kingdom Come"`, `version: "3.0.0"`)
+- `GET /healthz` health check response (`game: "Thy Kingdom Come"`, `version: "3.1.0"`)
 - `GET /` serves the **Thy Kingdom Come** client configured for `/api/tkc/v1` with the Hell Creek roster, sculpted anatomy builders, Pack/Herd Aura HUD, Field Guide modal, AI/trait-sync helpers, Dev Mode, and Solo saves
 - Full multiplayer lifecycle (`create`, `join`, WebRTC `rtcOut`/`rtcIn` signaling, `start`, **Late-Join** into an active room, `sync` state & `eventsOut`/`claimsIn` combat/call relay, and **host migration** on `leave`)
 
